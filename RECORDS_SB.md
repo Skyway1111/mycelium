@@ -1,12 +1,11 @@
 # Small Biomes (Default) World Records — Minecraft 26.3
 
-Every seed below was discovered by **mycelium** (`Minecraft 26.3`, bounded within `±30,000,000` world border) and **100% cell-for-cell confirmed** using the canonical [`ImAchievers/MC-Measure`](https://github.com/ImAchievers/MC-Measure) verifier against the [Minecraft Large Biomes Spreadsheet](https://docs.google.com/spreadsheets/d/1uiC9-eObIh16oEemAKQoRGp2elyv5nlDcnu_c5lxOtM) (snapshot: 2026-11-28).
+Every seed below was discovered by **mycelium** (`Minecraft 26.3`, bounded within `±30,000,000` world border) and **100% cell-for-cell confirmed** using the canonical [`ImAchievers/MC-Measure`](https://github.com/ImAchievers/MC-Measure) verifier against **both** the main and `AI Assisted` tabs of the [Minecraft Large Biomes Spreadsheet](https://docs.google.com/spreadsheets/d/1uiC9-eObIh16oEemAKQoRGp2elyv5nlDcnu_c5lxOtM) (snapshot: 2026-11-28).
 
-- **`Overworld` World Records:** **16 / 56** Overworld biomes *(note: Desert beats the main `Overworld` tab at `75,809,808`; the `AI Assisted` tab holds `102,453,408`)*
-- **`Overworld at 0,0` World Records:** **1** origin `(0, 0)` record
+- **`Overworld` World Records:** **15 / 56** Overworld biomes (beating both `Overworld` and `AI Assisted`)
 - **Verification command:** `./measure <seed> <x> <z> [y]` (exact match on every single row)
 
-## Overworld (16 World Records)
+## Overworld (15 World Records)
 
 | # | Biome | Seed | X | Z | Y | Confirmed 1:4 Cells | Confirmed Blocks² | Previous WR (Blocks²) | % of WR |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -25,13 +24,6 @@ Every seed below was discovered by **mycelium** (`Minecraft 26.3`, bounded withi
 | 13 | Lush Caves | `-6576266224443276194` | `15213114` | `-11168570` | `-12` | 1,572,370 | **25,157,920** | 22,879,648 | **109.96%** |
 | 14 | Grove | `-2991070403399348624` | `15843456` | `-11914560` | `256` | 696,059 | **11,136,944** | 10,157,920 | **109.64%** |
 | 15 | Old Growth Pine Taiga | `-7411523420750512085` | `21413346` | `-11039256` | `256` | 174,029 | **2,784,464** | 2,597,440 | **107.20%** |
-| 16 | Desert | `-252033230616340031` | `4182686` | `12652358` | `256` | 5,037,636 | **80,602,176** | 75,809,808 | **106.32%** |
-
-## Overworld at 0,0 (1 World Record)
-
-| # | Biome | Seed | Y | Confirmed 1:4 Cells | Confirmed Blocks² | Previous WR (Blocks²) | % of WR |
-|---:|---|---:|---:|---:|---:|---:|---:|
-| 1 | Frozen River | `7611792233550024628` | `256` | 147,005 | **2,352,080** | 2,244,096 | **104.81%** |
 
 ## Batch Verification (`MC-Measure` Input)
 
@@ -53,6 +45,4 @@ Save the block below as `seeds.txt` and run `./measure list seeds.txt` with [`Im
 -6576266224443276194 15213114 -11168570 -12
 -2991070403399348624 15843456 -11914560
 -7411523420750512085 21413346 -11039256
--252033230616340031 4182686 12652358
-7611792233550024628 0 0
 ```
