@@ -102,6 +102,21 @@ pub const KERNEL_0B: [[[[f32; 2]; 16]; 6]; 6] = [
     ],
 ];
 
+/// Extracts the 4 inner columns (`dnx = 1, 2, 3, 4`) of a 6x6x16x2 kernel into a flat 768-float buffer
+/// for the GPU `scan_0_ulb` 8-term kernel.
+pub fn flatten_kernel_4col(k: &[[[[f32; 2]; 16]; 6]; 6]) -> Vec<f32> {
+    let mut flat = Vec::with_capacity(4 * 6 * 16 * 2);
+    for dnx in 1..=4 {
+        for dnz in 0..6 {
+            for p in 0..16 {
+                flat.push(k[dnx][dnz][p][0]);
+                flat.push(k[dnx][dnz][p][1]);
+            }
+        }
+    }
+    flat
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct TilePeak {
     pub nx: u8,

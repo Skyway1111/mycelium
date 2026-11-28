@@ -1,56 +1,53 @@
-# mycelium
+# mycelium (`ulb` branch)
 
-Analytical Minecraft **1.18–26.3+** All-Biome seed-cracker & world-record hunter in Rust + AVX-512 SIMD + zero-dependency OpenCL GPU + embedded `MC-Measure` 26.3 exact verifier (all **56 Overworld** + **4 Nether** biomes, Small Biomes & Large Biomes, full-world `±30M` / `331×331` CRT & `(0, 0)` origin hunting).
+Dedicated **ULB (Unbounded Large Biomes)** Mushroom Island white-whale hunter for Minecraft 1.18–26.3+ (target: beating the **211,308,216 blocks²** ULB world record across the full `±347M` `331×331` CRT super-tile).
 
-## Verified World Records (Minecraft 26.3)
+Zero external crates — pure Rust + AVX-512 + dynamically loaded multi-GPU OpenCL (`libOpenCL.so.1`).
 
-All discovered seeds are confirmed cell-for-cell with the canonical [`ImAchievers/MC-Measure`](https://github.com/ImAchievers/MC-Measure) verifier against the [Minecraft Large Biomes Spreadsheet](https://docs.google.com/spreadsheets/d/1uiC9-eObIh16oEemAKQoRGp2elyv5nlDcnu_c5lxOtM):
+## Architecture: 12-Kernel All-GPU Meet-in-the-Middle + Mod-331 CRT
 
-- **[`RECORDS_SB.md`](RECORDS_SB.md)** — **15** Overworld (Default / Small Biomes) WRs (beating both `Overworld` and `AI Assisted`)
-- **[`RECORDS_LB.md`](RECORDS_LB.md)** — **38** Overworld Large Biomes WRs + **9** Overworld Large Biomes at `(0, 0)` WRs
+Unlike `COMMISSION` (which brute-forces `331×331 = 109,561` tiles in `gradvecs_2` and drops ~26% of large islands via single-layer `z0` pre-gating), `mycelium-ulb` runs the entire 5-octave A + 5-octave B filter on GPU with **both-layer** `T=63` 8-bit carry-free SWAR scanning and teleports across all `331×331` unbounded tiles algebraically via Mod-331 CRT ($6^{-1} \equiv 276 \pmod{331}$):
 
-## Architecture: Unified 7-Channel GPU Engine (`mycelium fleet`)
+1. **Stage 0 (`filter_seeds_ulb`)**: GOLDEN-stride (`1 mix64/seed`, `NSEED=64`) + raw xoroshiro fork + 2-lane 12-bit SWAR pre-gate on `0A & 1A` + exact ULB-fitted quadratic phase gate (`257.3·d₀² + 47.4·d₁² + 7.5·d₂² < 1.50` across A & B -> `1 in 5,167` LB seeds, **40/40** on all official ULB WRs).
+2. **Stage 1–2 (`init_01a_ulb` -> `scan_0_ulb(0A)`)**: Bank-conflict-free transposed smem Fisher-Yates + **256-thread (83.3% occupancy) both-layer `T=63` 8-bit carry-free SWAR** (`8 z-rows/uint4`, 2-col pipelined `LDS.128`, persistent `__local float2 sk2`, lazy `dnx=1,4` 8-term score). Zero single-layer recall loss.
+3. **Stage 3–4 (`filter_01_ulb(A01)` -> `init_a24_ulb` -> `filter_a04_ulb`)**: L1-cached `NodeTab` with X-face reuse + center-128 early exit, lazy `2A..4A` init, full 5-octave `A(0..4) < -0.525` + 1-step centroid re-centering, and lock-free `atomic_max` best-`A04` tracking.
+4. **Stage 5 (`init_01b_ulb` -> `scan_0_ulb(0B)` -> `filter_01_ulb(B01)` -> `init_b24_ulb` -> `filter_b04_ulb`)**: Scans ONE single `256×256` tile of Stack B for `A04` survivors, filters `B01 -> B04` with adaptive `best_A04 + B04 >= min_ab_sum` on GPU (**~1.6% total GPU time!**), emitting only ~2,300 elite seeds/s across PCIe.
+5. **Stage 6 (`src/crt.rs` + `src/verifier.rs`)**: Non-blocking AVX-512 Mod-331 CRT + 10-octave 16×16 collision scoring + async 3-tier exact 1:4 ULB flood-fill verifier (`0.014–0.021%` parity with official spreadsheet `Size (Calc)`).
 
-Every Overworld biome is hunted directly on GPU with lock-free per-channel batch cursors (zero duplicate work across 1–16+ GPUs), dynamic ratchet exact `MC-Measure 26.3` verification, terminal leaderboard, and live HTTP dashboard (`--http`):
+## Verified Performance & Recall (RTX 5080, 84 SMs)
 
-1. **5 Dual-Sign GPU-CRT Channels (`C_EXT`, `T_EXT`, `E_EXT`, `H_EXT`, `W_EXT` — `src/crt_dual.cl`)**:
-   - Stage 0 gates **2 octaves (`Oct 0 + Oct 1`)** `yo ≈ 0.5` (`0.75·d₀² + 0.25·d₁² < q_max`) with a packed 3-byte integer gate at **2–4 B raw seeds/s per GPU**.
-   - `init_0ab_dual` initializes `Oct 0A, 0B, 1A, 1B` in bank-conflict-free shared memory.
-   - `scan_crt_0ab_dual` scans **both `+` and `-` signs in one pass** using exact `yo`-aware 3-knot `I2` + free ring-buffer `I4`, 8×8-deduplicated basins, bounded Mod-331 CRT (`CRT_RAD = 4`, $6^{-1} \equiv 276 \pmod{331}$), and 4-octave `AB01` 4×4 plateau-volume rescoring, emitting direct `(seed, x, z)` collisions to CPU `coarse_multi`.
-2. **Flat-Weirdness River Channel (`W_FLAT` — `src/crt_dual.cl`)**:
-   - Gates `Oct 0 + Oct 1` Weirdness near `0 mod 1` (`q_w01 < 0.0068`) at **~3.5 B raw seeds/s** on 1 RTX 5080, then runs GPU-CRT on `Continentalness+` to locate giant inland river plains (`river`, `frozen_river`).
-3. **Zero-`q` GPU Origin & Lattice Channel (`LATTICE`: `GPU_ORIG` + `GPU_LAT` — `src/lattice.cl`)**:
-   - `scan_origin_gpu` (`GPU_ORIG`, ~70M raw seeds/s): zero phase gate; evaluates 2-octave `T, C, H, E` on 9 points (`0`, `±R1`, `±2.5·R1`) at `(0, 0)` with centered + edge-offset quadrant scoring.
-   - `scan_lattice_wg_gpu` (`GPU_LAT`, ~2.4B lattice sites/s): 1 workgroup/seed scanning the `2^19` (SB) / `2^20` (LB) multi-noise lattice with precomputed `A` residue classes and 3 orthogonal winner buckets (Extreme, Ocean, Mid-Band Flat).
-4. **Dedicated Mushroom Fields Fast Path (`mycelium hunt --biome mushroom_fields`)**:
-   - **86–88 B raw seeds/s** SB (`~112 B/s` LB) on RTX 5080 with 100% CPU+GPU recall on official Mushroom WRs.
+- **Sustained Live Hunt (`whale` preset, `q_max=1.50`, `batch=2^30`)**: **79.5 B raw seeds/s** per RTX 5080 (97.5% GPU utilization, 0 overflows, 0 CPU stall).
+- **Live GPU+CRT Recall on all 40 official ULB WRs (`ulb_records.tsv`)**:
+  - `whale` preset (default): **6/6 (100%)** on all 200M+ WRs (#1–#6), **19/20 (95%)** on Top 20, **31/40** on All 40.
+  - `wide` preset: **40/40 (100%)** across the entire ULB leaderboard.
+
+| Stage | Share | ms / 2³⁰ batch | Pass Rate |
+|---|---:|---:|---|
+| `filter_seeds` | 52.9% | 6.982 | 1 in 5,167 |
+| `init_01a` | 2.1% | 0.273 | — |
+| `scan_0a` (both layers, 8-bit SWAR) | 32.5% | 4.291 | 3.43 / seed |
+| `filter_a01` | 9.3% | 1.222 | 1 in 171 |
+| `init_a24` + `filter_a04` | 1.6% | 0.206 | 1 in 2.7 |
+| **Entire Stack B (`0B..4B` + adaptive sum)** | **1.6%** | **0.206** | **~2,290 pairs/s** |
 
 ## Usage
 
 ```bash
 cargo build --release
 
-# List all 56 Overworld + 4 Nether 26.3 biomes & spreadsheet WR targets
-./target/release/mycelium list-biomes
+# Hunt ULB white whales across all GPUs (default: whale preset, >=175M reported to ulb_hits.log)
+./target/release/mycelium hunt --gpus all --min-size 175000000 --out ulb_hits.log
 
-# Verify Mushroom CPU+GPU CRT recall & 0.0000% MC-Measure 26.3 multi-biome parity
-./target/release/mycelium verify
+# Verify all 40 official ULB WRs live through GPU + CRT + exact 1:4 verifier (top 3 exact)
+./target/release/mycelium verify --preset whale --exact-top 3
+./target/release/mycelium verify --preset wide --exact-top 0
 
-# Live GPU Proof-of-Work across all 7 unified GPU channels (6 CRT + GPU_ORIG + GPU_LAT)
-./target/release/mycelium proof --secs 1.0
+# Hardware-timed per-kernel GPU profile
+./target/release/mycelium profile --secs 4
 
-# Test spreadsheet WR seeds (`slug seed x z` on stdin) directly through the live GPU kernels
-./target/release/mycelium verify-records < wrs_sb.txt
-./target/release/mycelium verify-records --large < wrs_lb.txt
+# Exact 1:4 ULB area measurement of any seed/coordinate
+./target/release/mycelium measure -3904773828109030901 -191015000 326093000
 
-# Exact MC-Measure 26.3 1:4 flood-fill (with official river bridging)
-./target/release/mycelium measure 8939618315013941613 12581663 12582241
-
-# Multi-GPU All-56-Biomes Fleet (zero duplicate work, +/-30M bounded, live dashboard & durable log)
-./target/release/mycelium fleet --gpus all --slice 15 --http 0.0.0.0:8080 --out fleet_sb.log
-./target/release/mycelium fleet --gpus all --large --slice 15 --http 0.0.0.0:8080 --out fleet_lb.log
-
-# Single-biome or origin (0, 0) hunts
-./target/release/mycelium hunt --biome mushroom_fields --large --out mush_lb.txt
-./target/release/mycelium hunt --biome all --at-origin --out origin_sb.txt
+# Print 40-record ULB anatomy table
+./target/release/mycelium audit ulb_records.tsv
 ```

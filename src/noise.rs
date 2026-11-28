@@ -521,6 +521,6 @@ impl ExactClimate {
             v += self.cont_a[i].sample_y0_f64(px * sa.input_factor, pz * sa.input_factor) * sa.value_factor;
             v += self.cont_b[i].sample_y0_f64(px * sb.input_factor, pz * sb.input_factor) * sb.value_factor;
         }
-        v < -1.05
+        ((10000.0f32 * (v as f32)) as i64) <= -10500
     }
 }
