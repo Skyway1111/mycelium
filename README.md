@@ -7,7 +7,7 @@ Analytical Minecraft **1.18–26.3+** All-Biome seed-cracker & world-record hunt
 All discovered seeds are confirmed cell-for-cell with the canonical [`ImAchievers/MC-Measure`](https://github.com/ImAchievers/MC-Measure) verifier against the [Minecraft Large Biomes Spreadsheet](https://docs.google.com/spreadsheets/d/1uiC9-eObIh16oEemAKQoRGp2elyv5nlDcnu_c5lxOtM):
 
 - **[`RECORDS_SB.md`](RECORDS_SB.md)** — **15** Overworld (Default / Small Biomes) WRs (beating both `Overworld` and `AI Assisted`)
-- **[`RECORDS_LB.md`](RECORDS_LB.md)** — **39** Overworld Large Biomes WRs + **9** Overworld Large Biomes at `(0, 0)` WRs
+- **[`RECORDS_LB.md`](RECORDS_LB.md)** — **38** Overworld Large Biomes WRs + **9** Overworld Large Biomes at `(0, 0)` WRs
 
 ## Architecture: Unified 7-Channel GPU Engine (`mycelium fleet`)
 

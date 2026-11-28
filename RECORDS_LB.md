@@ -2,11 +2,11 @@
 
 Every seed below was discovered by **mycelium** (`Minecraft 26.3`, bounded within `±30,000,000` world border) and **100% cell-for-cell confirmed** using the canonical [`ImAchievers/MC-Measure`](https://github.com/ImAchievers/MC-Measure) verifier against the [Minecraft Large Biomes Spreadsheet](https://docs.google.com/spreadsheets/d/1uiC9-eObIh16oEemAKQoRGp2elyv5nlDcnu_c5lxOtM) (snapshot: 2026-11-28).
 
-- **`Overworld Large Biomes` World Records:** **39 / 56** Overworld biomes
+- **`Overworld Large Biomes` World Records:** **38 / 56** Overworld biomes
 - **`Overworld Large Biomes at 0,0` World Records:** **9** origin `(0, 0)` records
 - **Verification command:** `./measure <seed> <x> <z> LB [y]` (exact match on every single row)
 
-## Overworld Large Biomes (39 World Records)
+## Overworld Large Biomes (38 World Records)
 
 | # | Biome | Seed | X | Z | Y | Confirmed 1:4 Cells | Confirmed Blocks² | Previous WR (Blocks²) | % of WR |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -45,10 +45,9 @@ Every seed below was discovered by **mycelium** (`Minecraft 26.3`, bounded withi
 | 33 | Eroded Badlands | `-2379151765394582988` | `14680064` | `-27262976` | `256` | 2,448,735 | **39,179,760** | 37,537,840 | **104.37%** |
 | 34 | Beach | `1406438144678880402` | `0` | `0` | `256` | 213,635 | **3,418,160** | 3,296,960 | **103.68%** |
 | 35 | Frozen Ocean | `3954399401030153054` | `15079680` | `-11023360` | `256` | 34,462,517 | **551,400,272** | 539,752,160 | **102.16%** |
-| 36 | Wooded Badlands | `7981352055567340703` | `-9764864` | `-10650624` | `256` | 9,351,553 | **149,624,848** | 146,569,408 | **102.08%** |
-| 37 | Savanna | `747764154846878371` | `0` | `0` | `256` | 13,146,113 | **210,337,808** | 206,635,264 | **101.79%** |
-| 38 | Dark Forest | `8015216693147903805` | `4249600` | `-9156608` | `256` | 8,321,209 | **133,139,344** | 131,869,664 | **100.96%** |
-| 39 | Ice Spikes | `-525475494543123636` | `27262976` | `-19922944` | `256` | 693,766 | **11,100,256** | 10,994,576 | **100.96%** |
+| 36 | Savanna | `747764154846878371` | `0` | `0` | `256` | 13,146,113 | **210,337,808** | 206,635,264 | **101.79%** |
+| 37 | Dark Forest | `8015216693147903805` | `4249600` | `-9156608` | `256` | 8,321,209 | **133,139,344** | 131,869,664 | **100.96%** |
+| 38 | Ice Spikes | `-525475494543123636` | `27262976` | `-19922944` | `256` | 693,766 | **11,100,256** | 10,994,576 | **100.96%** |
 
 ## Overworld Large Biomes at 0,0 (9 World Records)
 
@@ -104,7 +103,6 @@ Save the block below as `seeds.txt` and run `./measure list seeds.txt` with [`Im
 -2379151765394582988 14680064 -27262976 LB
 1406438144678880402 0 0 LB
 3954399401030153054 15079680 -11023360 LB
-7981352055567340703 -9764864 -10650624 LB
 747764154846878371 0 0 LB
 8015216693147903805 4249600 -9156608 LB
 -525475494543123636 27262976 -19922944 LB
