@@ -745,8 +745,8 @@ unsafe fn enqueue_batch(
     let zero_gws = 65536usize;
     let filter_gws = ((raw_count / 64) as usize).max(256);
     let init01a_gws = (lim.max_crunchy as usize).min(262_144);
-    let scan0a_gws = (slot.cus * 6) * 256;
-    let a01_gws = (slot.cus * 5) * 256;
+    let scan0a_gws = (slot.cus * 5) * 256;
+    let a01_gws = (slot.cus * 4) * 256;
     let inita24_gws = (lim.max_hits_a01 as usize).min(32768);
     let a04_gws = (slot.cus * 3) * 256;
     let init01b_gws = (lim.max_elite_a as usize).min(16384);
