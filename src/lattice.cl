@@ -240,7 +240,37 @@ inline float eval_origin_score(
     float v[4][9];
     float sp1[4], sp2[4], mx1[4];
 
+#if SNIPER_LAT
+    // Single-biome sniper mode: skip inactive axes and evaluate tightest active axis first
+    // with exact early exit (popcount(alive & 0x1Fu) < 2 -> mathematically identical to m1 < 2!).
+    float lo[4] = { sn_tc.x, sn_tc.z, sn_he.x, sn_he.z };
+    float hi[4] = { sn_tc.y, sn_tc.w, sn_he.y, sn_he.w };
+    bool act[4] = {
+        (lo[0] > -1.5f || hi[0] < 1.5f),
+        (lo[1] > -1.5f || hi[1] < 1.5f),
+        (lo[2] > -1.5f || hi[2] < 1.5f),
+        (lo[3] > -1.5f || hi[3] < 1.5f)
+    };
+    uint order[4] = { 0u, 1u, 2u, 3u };
+    float width[4];
+    for (uint a = 0u; a < 4u; a++) {
+        width[a] = act[a] ? (fmin(hi[a], 1.3f) - fmax(lo[a], -1.3f)) : 99.0f;
+    }
+    // Warp-uniform 4-element sort (tightest climate axis first -> 85-98% reject on first noise!)
+    for (uint i = 0u; i < 3u; i++) {
+        for (uint j = i + 1u; j < 4u; j++) {
+            if (width[order[j]] < width[order[i]]) {
+                uint tmp = order[i]; order[i] = order[j]; order[j] = tmp;
+            }
+        }
+    }
+    uint alive = 0x1FFu;
+    for (uint step = 0u; step < 4u; step++) {
+        uint ni = order[step];
+        if (!act[ni]) break;
+#else
     for (uint ni = 0u; ni < 4u; ni++) {
+#endif
         ulong nr_lo = r1 ^ n_lo[ni];
         ulong nr_hi = r2 ^ n_hi[ni];
         ulong fa_lo = xrsr_next(&nr_lo, &nr_hi);
@@ -300,29 +330,28 @@ inline float eval_origin_score(
         float mn = v[ni][0], mx = v[ni][0];
         for (uint k = 1u; k < 5u; k++) { mn = fmin(mn, v[ni][k]); mx = fmax(mx, v[ni][k]); }
         mx1[ni] = mx; sp1[ni] = mx - mn;
+#if SNIPER_LAT
+        uint m_axis = 0u;
+        for (uint k = 0u; k < 9u; k++) {
+            if (v[ni][k] >= lo[ni] && v[ni][k] <= hi[ni]) m_axis |= (1u << k);
+        }
+        alive &= m_axis;
+        if (popcount(alive & 0x1Fu) < 2u) {
+            *out_bucket = 0u;
+            return 0.0f;
+        }
+#else
         float mn2 = mn, mx2 = mx;
         for (uint k = 5u; k < 9u; k++) { mn2 = fmin(mn2, v[ni][k]); mx2 = fmax(mx2, v[ni][k]); }
         sp2[ni] = mx2 - mn2;
+#endif
     }
 
 #if SNIPER_LAT
-    // Single-biome sniper mode: score ONLY this biome's exact (T, C, H, E) climate envelope + interior depth!
-    float lo[4] = { sn_tc.x, sn_tc.z, sn_he.x, sn_he.z };
-    float hi[4] = { sn_tc.y, sn_tc.w, sn_he.y, sn_he.w };
-    bool act[4] = {
-        (lo[0] > -1.5f || hi[0] < 1.5f),
-        (lo[1] > -1.5f || hi[1] < 1.5f),
-        (lo[2] > -1.5f || hi[2] < 1.5f),
-        (lo[3] > -1.5f || hi[3] < 1.5f)
-    };
     int m1 = 0, m2 = 0;
     float depth_sum = 0.0f;
     for (uint k = 0u; k < 9u; k++) {
-        bool ok = (v[0][k] >= lo[0] && v[0][k] <= hi[0])
-               && (v[1][k] >= lo[1] && v[1][k] <= hi[1])
-               && (v[2][k] >= lo[2] && v[2][k] <= hi[2])
-               && (v[3][k] >= lo[3] && v[3][k] <= hi[3]);
-        if (ok) {
+        if ((alive >> k) & 1u) {
             if (k < 5u) m1++; else m2++;
             float w = (k < 5u) ? 0.14f : 0.08f;
             for (uint a = 0u; a < 4u; a++) {

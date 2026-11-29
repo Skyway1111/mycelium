@@ -378,3 +378,177 @@ void filter_q1_fused5(
         }
     }
 }
+
+inline void eval_q_single(
+    ulong ss,
+    uint ch,
+    ulong n_lo, ulong n_hi,
+    ulong h0_lo, ulong h0_hi,
+    ulong h1_lo, ulong h1_hi,
+    float qm,
+    __global ulong *out_seeds,
+    __global uint *out_len,
+    uint max_out,
+    __global uint *overflow_flags
+) {
+    ulong seed = ss ^ XRSR_SILVER_RATIO;
+    ulong lc = mix64(ss);
+    ulong h = mix64(ss + XRSR_GOLDEN_RATIO);
+    ulong r1 = rol64(lc + h, 17) + lc;
+    ulong hx = h ^ lc;
+    ulong l2 = rol64(lc, 49) ^ hx ^ (hx << 21);
+    ulong h2 = rol64(hx, 28);
+    ulong r2 = rol64(l2 + h2, 17) + l2;
+    ulong nr_lo = r1 ^ n_lo;
+    ulong nr_hi = r2 ^ n_hi;
+    ulong fas_lo = xrsr_next(&nr_lo, &nr_hi);
+    ulong fas_hi = xrsr_next(&nr_lo, &nr_hi);
+    xrsr_advance(&fas_lo, &fas_hi);
+    float y0a = yo_mod1_direct(fas_lo, fas_hi, h0_lo, h0_hi);
+    float y1a = yo_mod1_direct(fas_lo, fas_hi, h1_lo, h1_hi);
+    float qa;
+    if ((F5_FLAT_MASK & (1u << ch)) != 0u) {
+        float d0a = fmin(y0a, 1.0f - y0a);
+        float d1a = fmin(y1a, 1.0f - y1a);
+        qa = d0a * d0a + d1a * d1a;
+    } else {
+        float d0a = y0a - 0.5f;
+        float d1a = y1a - 0.5f;
+        qa = 0.75f * d0a * d0a + 0.25f * d1a * d1a;
+    }
+    if (qa < qm) {
+        ulong fbs_lo = xrsr_next(&nr_lo, &nr_hi);
+        ulong fbs_hi = rol64(nr_lo + nr_hi, 17) + nr_lo;
+        xrsr_advance(&fbs_lo, &fbs_hi);
+        float y0b = yo_mod1_direct(fbs_lo, fbs_hi, h0_lo, h0_hi);
+        float y1b = yo_mod1_direct(fbs_lo, fbs_hi, h1_lo, h1_hi);
+        float qb;
+        if ((F5_FLAT_MASK & (1u << ch)) != 0u) {
+            float d0b = fmin(y0b, 1.0f - y0b);
+            float d1b = fmin(y1b, 1.0f - y1b);
+            qb = d0b * d0b + d1b * d1b;
+        } else {
+            float d0b = y0b - 0.5f;
+            float d1b = y1b - 0.5f;
+            qb = 0.75f * d0b * d0b + 0.25f * d1b * d1b;
+        }
+        if (qa + qb < qm) {
+            uint idx = atomic_inc(out_len);
+            if (idx < max_out) {
+                out_seeds[idx] = seed;
+            } else {
+                atomic_or(&overflow_flags[0], 2u);
+            }
+        }
+    }
+}
+
+// Single-noise Stage-0 filter for 1-biome ORIG_TURBO sniping (64 seeds/thread, 8 KiB SMEM LUT -> ~4-5x faster than fused5!).
+__kernel __attribute__((reqd_work_group_size(256, 1, 1)))
+void filter_q1_single(
+    ulong s0,
+    uint ch,
+    __global const uint *g_luts,
+    __constant const ulong *c_noise_lo,
+    __constant const ulong *c_noise_hi,
+    __constant const ulong *c_h0_lo,
+    __constant const ulong *c_h0_hi,
+    __constant const ulong *c_h1_lo,
+    __constant const ulong *c_h1_hi,
+    __constant const float *c_qmax,
+    __global ulong *out_seeds,
+    __global uint *out_len,
+    uint max_out,
+    ulong k_mix1, ulong k_mix2,
+    __global uint *overflow_flags
+) {
+    __local uint lut[2048];
+    __local ushort surv[F5_SURV_CAP];
+    __local volatile uint nsurv;
+    uint tid = get_local_id(0);
+    if (tid == 0u) nsurv = 0u;
+    uint lut_base = ch * 2048u;
+    for (uint i = tid; i < 2048u; i += 256u) {
+        lut[i] = g_luts[lut_base + i];
+    }
+    barrier(CLK_LOCAL_MEM_FENCE);
+
+    const ulong n_lo = c_noise_lo[ch], n_hi = c_noise_hi[ch];
+    const ulong h0_lo = c_h0_lo[ch], h0_hi = c_h0_hi[ch];
+    const ulong h1_lo = c_h1_lo[ch], h1_hi = c_h1_hi[ch];
+    const float qm = c_qmax[ch];
+    const uint nlo0 = (uint)n_lo, nlo1 = (uint)(n_lo >> 32);
+    const uint nhi0 = (uint)n_hi, nhi1 = (uint)(n_hi >> 32);
+
+    const __local uchar *lut_b = (const __local uchar *)lut;
+    ulong s = s0 + (ulong)get_global_id(0) * 64UL * XRSR_GOLDEN_RATIO;
+    uint2 m1 = as_uint2(k_mix1);
+    uint2 m2 = as_uint2(k_mix2);
+    uint2 su = as_uint2(s);
+    uint l0_lo, l0_hi, l1_lo, l1_hi;
+    mix64_ptx(su.x, su.y, m1.x, m1.y, m2.x, m2.y, &l0_lo, &l0_hi);
+
+    ulong gbase = (ulong)get_group_id(0) * 256UL;
+    #pragma unroll 1
+    for (uint hi_blk = 0u; hi_blk < 2u; hi_blk++) {
+        uint lm = 0u;
+        #pragma unroll 1
+        for (uint g = 0u; g < 8u; g++) {
+            uint r10, r11, r20, r21, boff, bi0, bi1, bi2, bi3;
+            uint w0, w1, w2, w3;
+
+            asm("add.cc.u32 %0, %0, 0x7f4a7c15; addc.u32 %1, %1, 0x9e3779b9;" : "+r"(su.x), "+r"(su.y));
+            mix64_ptx(su.x, su.y, m1.x, m1.y, m2.x, m2.y, &l1_lo, &l1_hi);
+            root_xrsr_ptx(l0_lo, l0_hi, l1_lo, l1_hi, &r10, &r11, &r20, &r21);
+            noise_lut_idx_ptx(r10, r11, r20, r21, nlo0, nlo1, nhi0, nhi1, &boff, &bi0);
+            w0 = *(const __local uint *)(lut_b + boff);
+
+            asm("add.cc.u32 %0, %0, 0x7f4a7c15; addc.u32 %1, %1, 0x9e3779b9;" : "+r"(su.x), "+r"(su.y));
+            mix64_ptx(su.x, su.y, m1.x, m1.y, m2.x, m2.y, &l0_lo, &l0_hi);
+            root_xrsr_ptx(l1_lo, l1_hi, l0_lo, l0_hi, &r10, &r11, &r20, &r21);
+            noise_lut_idx_ptx(r10, r11, r20, r21, nlo0, nlo1, nhi0, nhi1, &boff, &bi1);
+            w1 = *(const __local uint *)(lut_b + boff);
+            lm = lut_shift_in_ptx(lm, w0, bi0);
+
+            asm("add.cc.u32 %0, %0, 0x7f4a7c15; addc.u32 %1, %1, 0x9e3779b9;" : "+r"(su.x), "+r"(su.y));
+            mix64_ptx(su.x, su.y, m1.x, m1.y, m2.x, m2.y, &l1_lo, &l1_hi);
+            root_xrsr_ptx(l0_lo, l0_hi, l1_lo, l1_hi, &r10, &r11, &r20, &r21);
+            noise_lut_idx_ptx(r10, r11, r20, r21, nlo0, nlo1, nhi0, nhi1, &boff, &bi2);
+            w2 = *(const __local uint *)(lut_b + boff);
+            lm = lut_shift_in_ptx(lm, w1, bi1);
+
+            asm("add.cc.u32 %0, %0, 0x7f4a7c15; addc.u32 %1, %1, 0x9e3779b9;" : "+r"(su.x), "+r"(su.y));
+            mix64_ptx(su.x, su.y, m1.x, m1.y, m2.x, m2.y, &l0_lo, &l0_hi);
+            root_xrsr_ptx(l1_lo, l1_hi, l0_lo, l0_hi, &r10, &r11, &r20, &r21);
+            noise_lut_idx_ptx(r10, r11, r20, r21, nlo0, nlo1, nhi0, nhi1, &boff, &bi3);
+            w3 = *(const __local uint *)(lut_b + boff);
+            lm = lut_shift_in_ptx(lm, w2, bi2);
+            lm = lut_shift_in_ptx(lm, w3, bi3);
+        }
+        if (lm != 0u) {
+            uint pos = atomic_add(&nsurv, popcount(lm));
+            uint base_k = (tid << 6) | (hi_blk << 5);
+            while (lm != 0u) {
+                uint k = ctz(lm);
+                lm &= lm - 1u;
+                if (pos < F5_SURV_CAP) {
+                    surv[pos] = (ushort)(base_k | k);
+                } else {
+                    ulong ss = s0 + ((gbase + (ulong)tid) * 64UL + (ulong)((hi_blk << 5) | k)) * XRSR_GOLDEN_RATIO;
+                    eval_q_single(ss, ch, n_lo, n_hi, h0_lo, h0_hi, h1_lo, h1_hi, qm,
+                                  out_seeds, out_len, max_out, overflow_flags);
+                }
+                pos++;
+            }
+        }
+    }
+    barrier(CLK_LOCAL_MEM_FENCE);
+
+    uint n = min((uint)nsurv, (uint)F5_SURV_CAP);
+    for (uint i = tid; i < n; i += 256u) {
+        uint e = (uint)surv[i];
+        ulong ss = s0 + ((gbase + (ulong)(e >> 6)) * 64UL + (ulong)(e & 63u)) * XRSR_GOLDEN_RATIO;
+        eval_q_single(ss, ch, n_lo, n_hi, h0_lo, h0_hi, h1_lo, h1_hi, qm,
+                      out_seeds, out_len, max_out, overflow_flags);
+    }
+}

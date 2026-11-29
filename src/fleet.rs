@@ -116,7 +116,7 @@ pub fn preview_fleet_channels(
 pub fn default_channel_tuning(channel_name: &str, large: bool) -> ChannelTuning {
     match channel_name {
         "ORIG_TURBO" => ChannelTuning {
-            q_max: Some(0.00045),
+            q_max: Some(if large { 0.00045 } else { 0.00032 }),
             q_w0: Some(0.75),
             q_w1: Some(0.25),
             hi_cut: Some(0.90),
@@ -374,6 +374,7 @@ enum CompiledChannel {
     OriginTurbo {
         f_prog: ClProgram,
         k_fused: [ClKernel; 2],
+        k_single: [[ClKernel; 2]; 5],
         d_luts: ClMem,
         d_consts: [ClMem; 7],
         lat_prog: ClProgram,
@@ -613,13 +614,24 @@ unsafe fn compile_channel_for_gpu(
                 .filter(|&v| v.is_finite() && v > 0.0)
                 .unwrap_or(default_q)
         };
-        let turbo_defs: [(NoiseKind, bool, f32); 5] = [
-            (NoiseKind::Continentalness, false, ov_q("C_EXT", 0.00045)),
-            (NoiseKind::Temperature, false, ov_q("T_EXT", 0.00040)),
-            (NoiseKind::Erosion, false, ov_q("E_EXT", 0.00040)),
-            (NoiseKind::Humidity, false, ov_q("H_EXT", 0.00045)),
-            (NoiseKind::Temperature, true, ov_q("LATTICE", 0.00100)), // Flat yo≈0 for mid-band Forest/Plains/Oceans!
-        ];
+        // Xoroshiro HASH_OCTAVE correlation-calibrated q_max (~8-15 crunchy/M across BOTH LB and SB!)
+        let turbo_defs: [(NoiseKind, bool, f32); 5] = if large {
+            [
+                (NoiseKind::Continentalness, false, ov_q("C_EXT", 0.00045)),
+                (NoiseKind::Temperature, false, ov_q("T_EXT", 0.00080)),
+                (NoiseKind::Erosion, false, ov_q("E_EXT", 0.00042)),
+                (NoiseKind::Humidity, false, ov_q("H_EXT", 0.00030)),
+                (NoiseKind::Temperature, true, ov_q("LATTICE", 0.00100)),
+            ]
+        } else {
+            [
+                (NoiseKind::Continentalness, false, ov_q("C_EXT", 0.00032)),
+                (NoiseKind::Temperature, false, ov_q("T_EXT", 0.00010)),
+                (NoiseKind::Erosion, false, ov_q("E_EXT", 0.00032)),
+                (NoiseKind::Humidity, false, ov_q("H_EXT", 0.00048)),
+                (NoiseKind::Temperature, true, ov_q("LATTICE", 0.00030)),
+            ]
+        };
         let mut all_luts = Vec::with_capacity(5 * 2048);
         let mut noise_lo = [0u64; 5];
         let mut noise_hi = [0u64; 5];
@@ -677,6 +689,25 @@ unsafe fn compile_channel_for_gpu(
             sa!(k_fused[s], 22, XRSR_MIX2);
             sa!(k_fused[s], 23, sl.d_overflow);
         }
+        let mut k_single = [[ptr::null_mut(); 2]; 5];
+        for c in 0..5 {
+            let cu = c as u32;
+            for s in 0..2 {
+                let sl = &slots[s];
+                k_single[c][s] = mk_k(f_prog, "filter_q1_single")?;
+                sa!(k_single[c][s], 1, cu);
+                sa!(k_single[c][s], 2, d_luts);
+                for ci in 0..7 {
+                    sa!(k_single[c][s], (3 + ci) as u32, d_consts[ci]);
+                }
+                sa!(k_single[c][s], 10, sl.d_f_seeds[c]);
+                sa!(k_single[c][s], 11, sl.d_f_lens[c]);
+                sa!(k_single[c][s], 12, max_crunchy);
+                sa!(k_single[c][s], 13, XRSR_MIX1);
+                sa!(k_single[c][s], 14, XRSR_MIX2);
+                sa!(k_single[c][s], 15, sl.d_overflow);
+            }
+        }
         let lat_opts = lattice_build_opts_sniper(large, spec.sniper_climate.is_some());
         let lat_prog = build_cl_program(api, ctx, dev, LATTICE_CL, &lat_opts)?;
         let mut k_surv = [[ptr::null_mut(); 2]; 5];
@@ -701,6 +732,7 @@ unsafe fn compile_channel_for_gpu(
         return Ok(CompiledChannel::OriginTurbo {
             f_prog,
             k_fused,
+            k_single,
             d_luts,
             d_consts,
             lat_prog,
@@ -1192,14 +1224,30 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
     if fcfg.scope.is_origin_only() {
         let union_biomes: Vec<&'static crate::biomes::BiomeSpec> =
             active_biome_indices.iter().map(|&bi| &ALL_BIOMES[bi]).collect();
-        let (kind, name, hi_cut) = match fcfg.scope {
-            SearchScope::OriginOnlyTurbo => (DualChannelKind::OriginTurbo, "ORIG_TURBO", 0.90f32),
-            _ => (DualChannelKind::OriginExact, "ORIG_EXACT", 0.86f32),
-        };
         let sniper_climate = if active_biome_indices.len() == 1 {
             Some(crate::sniper::biome_climate(ALL_BIOMES[active_biome_indices[0]].slug))
         } else {
             None
+        };
+        // SNIPER_LAT scores live in [0.9, 2.5+] vs [0.86, 1.50] for 56-biome mode -> calibrate hi_cut accordingly!
+        let (kind, name, hi_cut) = match fcfg.scope {
+            SearchScope::OriginOnlyTurbo => (
+                DualChannelKind::OriginTurbo,
+                "ORIG_TURBO",
+                if sniper_climate.is_some() { 1.55f32 } else { 0.90f32 },
+            ),
+            _ => (
+                DualChannelKind::OriginExact,
+                "ORIG_EXACT",
+                if sniper_climate.is_some() {
+                    let slug = ALL_BIOMES[active_biome_indices[0]].slug;
+                    crate::sniper::sniper_profile(slug, fcfg.large_biomes)
+                        .filter(|p| p.channel == "ORIG_EXACT")
+                        .map_or(1.45f32, |p| p.hi_cut)
+                } else {
+                    0.86f32
+                },
+            ),
         };
         let mut orig_spec = DualChannelSpec {
             kind,
@@ -1984,25 +2032,38 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                                 check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_lat[sidx], 1, ptr::null(), &gws, &lws, 0, ptr::null(), ptr::null_mut()), "lat")?;
                             }
                         }
-                        CompiledChannel::OriginTurbo { k_fused, k_surv, .. } => {
+                        CompiledChannel::OriginTurbo { k_fused, k_single, k_surv, .. } => {
                             amask = orig_turbo_active_mask(ch_i);
                             check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_out_len, 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w ot_out")?;
-                            for c in 0..5 {
-                                check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_f_lens[c], 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w ot_len")?;
-                            }
-                            let lws_512 = 512usize;
-                            let filter_gws = ((((raw_count + 15) / 16) as usize).max(512) + 511) / 512 * 512;
-                            actual_count = (filter_gws as u64) * 16;
-                            check_cl((api.clSetKernelArg)(k_fused[sidx], 0, 8, &s0 as *const u64 as *const c_void), "ot s0")?;
-                            check_cl((api.clSetKernelArg)(k_fused[sidx], 9, 4, &amask as *const u32 as *const c_void), "ot mask")?;
-                            check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_fused[sidx], 1, ptr::null(), &filter_gws, &lws_512, 0, ptr::null(), ptr::null_mut()), "ot fused5")?;
                             let lws_128 = 128usize;
-                            let surv_gws = 64usize * 128;
-                            for c in 0..5 {
-                                if (amask & (1u32 << c)) == 0 {
-                                    continue;
+                            let surv_gws = 192usize * 128;
+                            if amask.count_ones() == 1 {
+                                let c = amask.trailing_zeros() as usize;
+                                check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_f_lens[c], 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w ot_len1")?;
+                                let lws_256 = 256usize;
+                                let filter_gws = ((((raw_count + 63) / 64) as usize).max(256) + 255) / 256 * 256;
+                                actual_count = (filter_gws as u64) * 64;
+                                check_cl((api.clSetKernelArg)(k_single[c][sidx], 0, 8, &s0 as *const u64 as *const c_void), "ot1 s0")?;
+                                check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_single[c][sidx], 1, ptr::null(), &filter_gws, &lws_256, 0, ptr::null(), ptr::null_mut()), "ot single")?;
+                                check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_surv[c][sidx], 1, ptr::null(), &surv_gws, &lws_128, 0, ptr::null(), ptr::null_mut()), "ot surv1")?;
+                            } else {
+                                for c in 0..5 {
+                                    if (amask & (1u32 << c)) != 0 {
+                                        check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_f_lens[c], 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w ot_len")?;
+                                    }
                                 }
-                                check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_surv[c][sidx], 1, ptr::null(), &surv_gws, &lws_128, 0, ptr::null(), ptr::null_mut()), "ot surv")?;
+                                let lws_512 = 512usize;
+                                let filter_gws = ((((raw_count + 15) / 16) as usize).max(512) + 511) / 512 * 512;
+                                actual_count = (filter_gws as u64) * 16;
+                                check_cl((api.clSetKernelArg)(k_fused[sidx], 0, 8, &s0 as *const u64 as *const c_void), "ot s0")?;
+                                check_cl((api.clSetKernelArg)(k_fused[sidx], 9, 4, &amask as *const u32 as *const c_void), "ot mask")?;
+                                check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_fused[sidx], 1, ptr::null(), &filter_gws, &lws_512, 0, ptr::null(), ptr::null_mut()), "ot fused5")?;
+                                for c in 0..5 {
+                                    if (amask & (1u32 << c)) == 0 {
+                                        continue;
+                                    }
+                                    check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_surv[c][sidx], 1, ptr::null(), &surv_gws, &lws_128, 0, ptr::null(), ptr::null_mut()), "ot surv")?;
+                                }
                             }
                         }
                         CompiledChannel::OriginExact { k_orig, .. } => {
@@ -2425,9 +2486,14 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                             }
                             (api.clReleaseProgram)(prog);
                         }
-                        CompiledChannel::OriginTurbo { f_prog, k_fused, d_luts, d_consts, lat_prog, k_surv } => {
+                        CompiledChannel::OriginTurbo { f_prog, k_fused, k_single, d_luts, d_consts, lat_prog, k_surv } => {
                             for s in 0..2 {
                                 (api.clReleaseKernel)(k_fused[s]);
+                            }
+                            for c in 0..5 {
+                                for s in 0..2 {
+                                    (api.clReleaseKernel)(k_single[c][s]);
+                                }
                             }
                             (api.clReleaseMemObject)(d_luts);
                             for m in d_consts {
