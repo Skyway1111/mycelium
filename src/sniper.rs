@@ -9,8 +9,8 @@
 
 use crate::engine_control::{BiomeRule, ChannelTuning, SearchScope};
 
-/// 2-octave `(T, C, H, E)` climate envelope for GPU Lattice/Origin single-biome sniping
-/// (includes ±0.14 margin over 5-octave Minecraft thresholds for Oct 2+ variance).
+/// 2-octave `(T, C, H, E, W)` climate envelope for GPU Lattice/Origin single-biome sniping
+/// (includes ±0.14–0.17 margin over 5-octave Minecraft thresholds for Oct 2+ variance).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SniperClimate {
     pub t_min: f32,
@@ -21,6 +21,8 @@ pub struct SniperClimate {
     pub h_max: f32,
     pub e_min: f32,
     pub e_max: f32,
+    pub w_min: f32,
+    pub w_max: f32,
 }
 
 impl SniperClimate {
@@ -30,11 +32,17 @@ impl SniperClimate {
         h_min: f32, h_max: f32,
         e_min: f32, e_max: f32,
     ) -> Self {
-        Self { t_min, t_max, c_min, c_max, h_min, h_max, e_min, e_max }
+        Self { t_min, t_max, c_min, c_max, h_min, h_max, e_min, e_max, w_min: -2.0, w_max: 2.0 }
+    }
+
+    pub const fn with_w(mut self, w_min: f32, w_max: f32) -> Self {
+        self.w_min = w_min;
+        self.w_max = w_max;
+        self
     }
 }
 
-/// Exact Minecraft 26.3 `(T, C, H, E)` climate envelope (±0.14 Oct-2+ safety margin) for any Overworld biome.
+/// Exact Minecraft 26.3 `(T, C, H, E, W)` climate envelope (±0.14–0.17 Oct-2+ safety margin) for any Overworld biome.
 pub fn biome_climate(slug: &str) -> SniperClimate {
     const ALL: (f32, f32) = (-2.0, 2.0);
     // Temperature bands with ±0.14 margin:
@@ -43,27 +51,30 @@ pub fn biome_climate(slug: &str) -> SniperClimate {
     // H0: [-2.0, -0.21], H1: [-0.49, 0.04], H2: [-0.24, 0.24], H3: [-0.04, 0.44], H4: [0.16, 2.0]
     // Continentalness: Mushroom [-2.0,-0.91], DeepOcn [-1.19,-0.31], Ocn [-0.60,-0.05], Coast [-0.33,0.17], Land [-0.30,2.0], Inland [-0.11,2.0]
     // Erosion: E0..1 [-2.0,-0.08], E2..4 [-0.51,0.69], E5..6 [0.31,2.0]
+    // Weirdness: River [-0.05,0.05], Sulfur [-1.10,-0.85], Jagged [-0.93,-0.40], Frozen [0.40,0.93], Cherry [0.27,1.0]
     match slug {
         "mushroom_fields" => SniperClimate::new(ALL.0, ALL.1, -2.0, -0.88, ALL.0, ALL.1, ALL.0, ALL.1),
-        "dripstone_caves" => SniperClimate::new(ALL.0, ALL.1, 0.58, 2.0, ALL.0, ALL.1, ALL.0, ALL.1),
-        "deep_dark" => SniperClimate::new(ALL.0, ALL.1, -0.30, 2.0, ALL.0, ALL.1, -2.0, -0.22),
-        "lush_caves" => SniperClimate::new(ALL.0, ALL.1, -0.30, 2.0, 0.52, 2.0, ALL.0, ALL.1),
-        "sulfur_caves" => SniperClimate::new(ALL.0, ALL.1, -0.30, 2.0, ALL.0, ALL.1, 0.30, 2.0),
+        // Underground caves win Minecraft's 6D Euclidean Voronoi tree whenever dist(axis) < Depth (~0.55 at y=-4..0):
+        // Dripstone: C > 0.80 - D (~0.25); Lush: H > 0.70 - D (~0.15); Sulfur: W < -0.85 + D (~-0.25)!
+        "dripstone_caves" => SniperClimate::new(ALL.0, ALL.1, 0.35, 2.0, ALL.0, ALL.1, ALL.0, ALL.1),
+        "deep_dark" => SniperClimate::new(ALL.0, ALL.1, ALL.0, ALL.1, ALL.0, ALL.1, -2.0, -0.22),
+        "lush_caves" => SniperClimate::new(ALL.0, ALL.1, ALL.0, ALL.1, 0.30, 2.0, ALL.0, ALL.1),
+        "sulfur_caves" => SniperClimate::new(ALL.0, ALL.1, -0.33, 0.70, ALL.0, ALL.1, 0.30, 2.0).with_w(-2.0, -0.15),
         "desert" => SniperClimate::new(0.40, 2.0, -0.28, 2.0, ALL.0, ALL.1, -0.52, 0.72),
         "warm_ocean" => SniperClimate::new(0.40, 2.0, -1.20, -0.05, ALL.0, ALL.1, ALL.0, ALL.1),
         "badlands" => SniperClimate::new(0.40, 2.0, -0.28, 2.0, -2.0, 0.05, -0.52, 0.72),
         "wooded_badlands" => SniperClimate::new(0.40, 2.0, -0.28, 2.0, -0.25, 2.0, -0.52, 0.72),
-        "eroded_badlands" => SniperClimate::new(0.40, 2.0, -0.28, 2.0, -2.0, 0.05, -0.90, 0.72),
+        "eroded_badlands" => SniperClimate::new(0.40, 2.0, -0.28, 2.0, -2.0, 0.05, -0.90, 0.72).with_w(-0.20, 2.0),
         "frozen_ocean" => SniperClimate::new(-2.0, -0.30, -0.60, -0.05, ALL.0, ALL.1, ALL.0, ALL.1),
         "deep_frozen_ocean" => SniperClimate::new(-2.0, -0.30, -1.20, -0.30, ALL.0, ALL.1, ALL.0, ALL.1),
         "snowy_plains" => SniperClimate::new(-2.0, -0.30, -0.30, 2.0, -2.0, 0.25, -0.52, 0.72),
-        "ice_spikes" => SniperClimate::new(-2.0, -0.30, -0.30, 2.0, -2.0, 0.25, -0.52, 0.72),
+        "ice_spikes" => SniperClimate::new(-2.0, -0.30, -0.30, 2.0, -2.0, 0.25, -0.52, 0.72).with_w(-0.20, 2.0),
         "snowy_taiga" => SniperClimate::new(-2.0, -0.30, -0.30, 2.0, -0.05, 2.0, -0.52, 0.72),
         "snowy_beach" => SniperClimate::new(-2.0, -0.30, -0.34, 0.16, ALL.0, ALL.1, -0.38, 0.85),
         "snowy_slopes" => SniperClimate::new(-2.0, -0.30, -0.25, 2.0, ALL.0, ALL.1, -2.0, -0.06),
         "grove" => SniperClimate::new(-2.0, -0.30, -0.25, 2.0, -0.25, 2.0, -2.0, 0.20),
-        "frozen_peaks" => SniperClimate::new(-2.0, 0.02, -0.25, 2.0, ALL.0, ALL.1, -2.0, -0.08),
-        "jagged_peaks" => SniperClimate::new(-2.0, 0.02, -0.25, 2.0, ALL.0, ALL.1, -2.0, -0.08),
+        "frozen_peaks" => SniperClimate::new(-2.0, 0.02, -0.25, 2.0, ALL.0, ALL.1, -2.0, -0.08).with_w(0.24, 1.10),
+        "jagged_peaks" => SniperClimate::new(-2.0, 0.02, -0.25, 2.0, ALL.0, ALL.1, -2.0, -0.08).with_w(-1.10, -0.24),
         "stony_peaks" => SniperClimate::new(-0.30, 0.70, -0.25, 2.0, ALL.0, ALL.1, -2.0, -0.08),
         "stony_shore" => SniperClimate::new(ALL.0, ALL.1, -0.34, 0.18, ALL.0, ALL.1, -2.0, -0.08),
         "swamp" => SniperClimate::new(-0.58, 0.35, -0.28, 2.0, ALL.0, ALL.1, 0.36, 2.0),
@@ -77,28 +88,28 @@ pub fn biome_climate(slug: &str) -> SniperClimate {
         "beach" => SniperClimate::new(-0.60, 0.70, -0.34, 0.16, ALL.0, ALL.1, -0.38, 0.85),
         "forest" => SniperClimate::new(-0.30, 0.35, -0.30, 2.0, -0.25, 0.45, -0.52, 0.72),
         "plains" => SniperClimate::new(-0.60, 0.35, -0.30, 2.0, -2.0, 0.25, -0.52, 0.72),
-        "sunflower_plains" => SniperClimate::new(-0.30, 0.35, -0.30, 2.0, -2.0, -0.20, -0.52, 0.72),
-        "flower_forest" => SniperClimate::new(-0.30, 0.35, -0.30, 2.0, -2.0, -0.20, -0.52, 0.72),
-        "dappled_forest" => SniperClimate::new(-0.30, 0.35, -0.30, 2.0, -2.0, -0.20, -0.52, 0.72),
+        "sunflower_plains" => SniperClimate::new(-0.30, 0.35, -0.30, 2.0, -2.0, -0.20, -0.52, 0.72).with_w(-0.20, 2.0),
+        "flower_forest" => SniperClimate::new(-0.30, 0.35, -0.30, 2.0, -2.0, -0.20, -0.52, 0.72).with_w(-2.0, 0.12),
+        "dappled_forest" => SniperClimate::new(-0.60, 0.00, -0.30, 2.0, -2.0, -0.20, -0.52, 0.72).with_w(-0.20, 2.0),
         "birch_forest" => SniperClimate::new(-0.30, 0.35, -0.30, 2.0, -0.05, 0.45, -0.52, 0.72),
-        "old_growth_birch_forest" => SniperClimate::new(-0.30, 0.35, -0.30, 2.0, -0.05, 0.45, -0.52, 0.72),
+        "old_growth_birch_forest" => SniperClimate::new(-0.30, 0.35, -0.30, 2.0, -0.05, 0.45, -0.52, 0.72).with_w(-0.20, 2.0),
         "dark_forest" => SniperClimate::new(-0.30, 0.35, -0.30, 2.0, 0.15, 2.0, -0.52, 0.72),
         "pale_garden" => SniperClimate::new(-0.30, 0.35, -0.30, 2.0, 0.15, 2.0, -2.0, 0.22),
         "taiga" => SniperClimate::new(-0.60, 0.00, -0.30, 2.0, -0.25, 0.45, -0.52, 0.72),
-        "old_growth_pine_taiga" => SniperClimate::new(-0.60, 0.00, -0.30, 2.0, 0.15, 2.0, -0.52, 0.72),
-        "old_growth_spruce_taiga" => SniperClimate::new(-0.60, 0.00, -0.30, 2.0, 0.15, 2.0, -0.52, 0.72),
+        "old_growth_pine_taiga" => SniperClimate::new(-0.60, 0.00, -0.30, 2.0, 0.15, 2.0, -0.52, 0.72).with_w(-0.20, 2.0),
+        "old_growth_spruce_taiga" => SniperClimate::new(-0.60, 0.00, -0.30, 2.0, 0.15, 2.0, -0.52, 0.72).with_w(-2.0, 0.12),
         "savanna" => SniperClimate::new(0.05, 0.70, -0.30, 2.0, -2.0, 0.05, -0.52, 0.72),
         "savanna_plateau" => SniperClimate::new(0.05, 0.70, -0.25, 2.0, -2.0, 0.05, -2.0, 0.22),
         "jungle" => SniperClimate::new(0.05, 0.70, -0.30, 2.0, -0.05, 2.0, -0.52, 0.72),
-        "sparse_jungle" => SniperClimate::new(0.05, 0.70, -0.30, 2.0, -0.25, 0.45, -0.52, 0.72),
-        "bamboo_jungle" => SniperClimate::new(0.05, 0.70, -0.30, 2.0, 0.15, 2.0, -0.52, 0.72),
-        "cherry_grove" => SniperClimate::new(-0.60, 0.35, -0.25, 2.0, -2.0, 0.25, -2.0, 0.22),
+        "sparse_jungle" => SniperClimate::new(0.05, 0.70, -0.30, 2.0, -0.25, 0.45, -0.52, 0.72).with_w(-0.20, 2.0),
+        "bamboo_jungle" => SniperClimate::new(0.05, 0.70, -0.30, 2.0, 0.15, 2.0, -0.52, 0.72).with_w(-0.20, 2.0),
+        "cherry_grove" => SniperClimate::new(-0.60, 0.35, -0.25, 2.0, -2.0, 0.25, -2.0, 0.22).with_w(0.12, 2.0),
         "meadow" => SniperClimate::new(-0.60, 0.35, -0.25, 2.0, -2.0, 0.25, -2.0, 0.22),
         "windswept_hills" | "windswept_forest" | "windswept_gravelly_hills" =>
             SniperClimate::new(-2.0, 0.35, -0.28, 2.0, ALL.0, ALL.1, 0.10, 2.0),
-        "windswept_savanna" => SniperClimate::new(0.05, 0.70, -0.28, 2.0, -2.0, 0.25, 0.10, 2.0),
-        "river" => SniperClimate::new(-0.58, 2.0, -0.28, 2.0, ALL.0, ALL.1, ALL.0, ALL.1),
-        "frozen_river" => SniperClimate::new(-2.0, -0.30, -0.28, 2.0, ALL.0, ALL.1, ALL.0, ALL.1),
+        "windswept_savanna" => SniperClimate::new(0.05, 0.70, -0.28, 2.0, -2.0, 0.25, 0.10, 2.0).with_w(-0.10, 2.0),
+        "river" => SniperClimate::new(-0.58, 2.0, -0.28, 2.0, ALL.0, ALL.1, ALL.0, ALL.1).with_w(-0.22, 0.22),
+        "frozen_river" => SniperClimate::new(-2.0, -0.30, -0.28, 2.0, ALL.0, ALL.1, ALL.0, ALL.1).with_w(-0.22, 0.22),
         _ => SniperClimate::new(ALL.0, ALL.1, ALL.0, ALL.1, ALL.0, ALL.1, ALL.0, ALL.1),
     }
 }
@@ -195,7 +206,7 @@ pub const SNIPER_LB: &[SniperProfile] = &[
     sp!("dripstone_caves", true, "C_EXT", SearchScope::Bounded30M, 0.0014, 0.82, 0.18, 0.245, 0.19, 0.48, 0.48, 12, 0.65, 1106000000560557890, 18212101, 24351139, 1441033968),
     sp!("deep_dark", true, "E_EXT", SearchScope::Bounded30M, 0.0010, 0.75, 0.25, 0.245, 0.19, 0.48, 0.46, 12, 0.65, 1106301594718122056, -10014007, 12895952, 884940016),
     sp!("lush_caves", true, "H_EXT", SearchScope::Bounded30M, 0.00117, 0.75, 0.25, 0.245, 0.19, 0.48, 0.437, 8, 0.65, 4275338061395257496, 16258560, -12727552, 349248176),
-    sp!("sulfur_caves", true, "ORIG_EXACT", SearchScope::OriginOnlyExact, 0.0, 0.75, 0.25, 1.70, 0.0, 0.0, 0.0, 6, 0.55, 6179951971, 0, 0, 2653136),
+    sp!("sulfur_caves", true, "W_EXT", SearchScope::Bounded30M, 0.0018, 0.75, 0.25, 0.235, 0.180, 0.455, 0.44, 12, 0.55, 2490249030581251451, 0, 0, 2990112),
     sp!("desert", true, "T_EXT", SearchScope::Bounded30M, 0.00069, 0.75, 0.25, 0.25, 0.195, 0.495, 0.615, 8, 0.65, 3525903943977271733, -24493568, -20514304, 1195188368),
     sp!("warm_ocean", true, "T_EXT", SearchScope::Bounded30M, 0.00507, 0.98, 0.02, 0.25, 0.195, 0.495, 0.403, 12, 0.6, 1106900020451295567, -28198910, -12732414, 1240020464),
     sp!("badlands", true, "T_EXT", SearchScope::Bounded30M, 0.00108, 0.75, 0.25, 0.25, 0.195, 0.495, 0.591, 8, 0.65, -6807371691819154084, -18780160, 29892608, 229534384),
@@ -254,7 +265,7 @@ pub const SNIPER_SB: &[SniperProfile] = &[
     sp!("dripstone_caves", false, "C_EXT", SearchScope::Bounded30M, 0.0016, 0.82, 0.18, 0.245, 0.19, 0.48, 0.46, 12, 0.55, -8496815296395079884, 13789194, 22772650, 105207328),
     sp!("deep_dark", false, "E_EXT", SearchScope::Bounded30M, 0.00099, 0.75, 0.25, 0.245, 0.19, 0.48, 0.511, 8, 0.55, 8081868004210071212, 12793056, 10953398, 68768624),
     sp!("lush_caves", false, "H_EXT", SearchScope::Bounded30M, 0.00135, 0.75, 0.25, 0.201, 0.148, 0.384, 0.299, 24, 0.45, -6576266224443276194, 15213114, -11168570, 25157920),
-    sp!("sulfur_caves", false, "ORIG_EXACT", SearchScope::OriginOnlyExact, 0.0, 0.75, 0.25, 1.60, 0.0, 0.0, 0.0, 6, 0.48, 3357098820419192750, 0, 0, 2718160),
+    sp!("sulfur_caves", false, "W_EXT", SearchScope::Bounded30M, 0.0018, 0.75, 0.25, 0.235, 0.180, 0.455, 0.44, 12, 0.50, 3357098820419192750, 0, 0, 2718160),
     sp!("desert", false, "T_EXT", SearchScope::Bounded30M, 0.00282, 0.92, 0.08, 0.25, 0.195, 0.495, 0.467, 8, 0.55, -8125596009223775875, -22905721, 2297132, 102453408),
     sp!("warm_ocean", false, "T_EXT", SearchScope::Bounded30M, 0.00675, 0.98, 0.02, 0.230, 0.175, 0.440, 0.370, 64, 0.45, 1106900090181922716, 17309186, 13437954, 79948384),
     sp!("badlands", false, "LATTICE", SearchScope::Bounded30M, 0.0, 0.75, 0.25, 1.60, 3.10, 0.0, 0.0, 6, 0.48, 8939618315013941613, 12581663, 12582241, 15300464),

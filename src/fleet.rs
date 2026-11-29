@@ -235,15 +235,19 @@ fn canonical_salt_index(kind: DualChannelKind) -> u64 {
 /// Bitmask of the 5 fused Stage-0 channels for `ORIG_TURBO`:
 /// bit 0 = C ext, bit 1 = T ext, bit 2 = E ext, bit 3 = H ext, bit 4 = T flat (mid-band).
 fn origin_turbo_bit_for_biome(spec: &crate::biomes::BiomeSpec) -> u32 {
-    if spec.mode == GateMode::MidBandFlat {
-        1u32 << 4
+    if spec.river() {
+        1u32 << 6 // W_FLAT (Weirdness yo≈0 for River & Frozen River!)
+    } else if spec.primary == NoiseKind::Weirdness {
+        1u32 << 5 // W_EXT (Weirdness yo≈0.5 for Sulfur Caves, Peaks, Meadow, Cherry, Windswept!)
+    } else if spec.mode == GateMode::MidBandFlat {
+        1u32 << 4 // T_FLAT (Temperature yo≈0 for mid-band Forest/Plains/Oceans)
     } else {
         match spec.primary {
             NoiseKind::Continentalness => 1u32 << 0,
             NoiseKind::Temperature => 1u32 << 1,
             NoiseKind::Erosion => 1u32 << 2,
             NoiseKind::Humidity => 1u32 << 3,
-            NoiseKind::Weirdness => 1u32 << 4,
+            NoiseKind::Weirdness => 1u32 << 5,
         }
     }
 }
@@ -374,7 +378,7 @@ enum CompiledChannel {
     OriginTurbo {
         f_prog: ClProgram,
         k_fused: [ClKernel; 2],
-        k_single: [[ClKernel; 2]; 5],
+        k_single: [[ClKernel; 2]; 7],
         d_luts: ClMem,
         d_consts: [ClMem; 7],
         lat_prog: ClProgram,
@@ -599,12 +603,13 @@ unsafe fn compile_channel_for_gpu(
     }
 
     if spec.kind == DualChannelKind::OriginTurbo {
+        // Bit 4 = T_FLAT, Bit 6 = W_FLAT -> (1<<4)|(1<<6) = 80u
         let f_prog = build_cl_program(
             api,
             ctx,
             dev,
             FUSED5_CL,
-            "-DF5_FLAT_MASK=16u -cl-mad-enable -cl-fast-relaxed-math",
+            "-DF5_FLAT_MASK=80u -cl-mad-enable -cl-fast-relaxed-math",
         )?;
         let ov_q = |key: &str, default_q: f32| -> f32 {
             channel_overrides
@@ -615,13 +620,16 @@ unsafe fn compile_channel_for_gpu(
                 .unwrap_or(default_q)
         };
         // Xoroshiro HASH_OCTAVE correlation-calibrated q_max (~8-15 crunchy/M across BOTH LB and SB!)
-        let turbo_defs: [(NoiseKind, bool, f32); 5] = if large {
+        // Slots 0..4 = fused5 (C/T/E/H crunchy + T flat), 5 = W crunchy (Sulfur/Peaks/etc.), 6 = W flat (River/Frozen River)
+        let turbo_defs: [(NoiseKind, bool, f32); 7] = if large {
             [
                 (NoiseKind::Continentalness, false, ov_q("C_EXT", 0.00045)),
                 (NoiseKind::Temperature, false, ov_q("T_EXT", 0.00080)),
                 (NoiseKind::Erosion, false, ov_q("E_EXT", 0.00042)),
                 (NoiseKind::Humidity, false, ov_q("H_EXT", 0.00030)),
                 (NoiseKind::Temperature, true, ov_q("LATTICE", 0.00100)),
+                (NoiseKind::Weirdness, false, ov_q("W_EXT", 0.00048)),
+                (NoiseKind::Weirdness, true, ov_q("W_FLAT", 0.00680)),
             ]
         } else {
             [
@@ -630,16 +638,18 @@ unsafe fn compile_channel_for_gpu(
                 (NoiseKind::Erosion, false, ov_q("E_EXT", 0.00032)),
                 (NoiseKind::Humidity, false, ov_q("H_EXT", 0.00048)),
                 (NoiseKind::Temperature, true, ov_q("LATTICE", 0.00030)),
+                (NoiseKind::Weirdness, false, ov_q("W_EXT", 0.00045)),
+                (NoiseKind::Weirdness, true, ov_q("W_FLAT", 0.00400)),
             ]
         };
-        let mut all_luts = Vec::with_capacity(5 * 2048);
-        let mut noise_lo = [0u64; 5];
-        let mut noise_hi = [0u64; 5];
-        let mut h0_lo = [0u64; 5];
-        let mut h0_hi = [0u64; 5];
-        let mut h1_lo = [0u64; 5];
-        let mut h1_hi = [0u64; 5];
-        let mut qmax = [0.0f32; 5];
+        let mut all_luts = Vec::with_capacity(7 * 2048);
+        let mut noise_lo = [0u64; 7];
+        let mut noise_hi = [0u64; 7];
+        let mut h0_lo = [0u64; 7];
+        let mut h0_hi = [0u64; 7];
+        let mut h1_lo = [0u64; 7];
+        let mut h1_hi = [0u64; 7];
+        let mut qmax = [0.0f32; 7];
         for (c, &(nk, flat, qm)) in turbo_defs.iter().enumerate() {
             let nh = nk.fork_hash(large);
             noise_lo[c] = nh.lo;
@@ -664,13 +674,13 @@ unsafe fn compile_channel_for_gpu(
         };
         let d_luts = mk_ro(all_luts.as_ptr() as *const c_void, all_luts.len() * 4, "ot_luts")?;
         let d_consts = [
-            mk_ro(noise_lo.as_ptr() as *const c_void, 40, "ot_nlo")?,
-            mk_ro(noise_hi.as_ptr() as *const c_void, 40, "ot_nhi")?,
-            mk_ro(h0_lo.as_ptr() as *const c_void, 40, "ot_h0lo")?,
-            mk_ro(h0_hi.as_ptr() as *const c_void, 40, "ot_h0hi")?,
-            mk_ro(h1_lo.as_ptr() as *const c_void, 40, "ot_h1lo")?,
-            mk_ro(h1_hi.as_ptr() as *const c_void, 40, "ot_h1hi")?,
-            mk_ro(qmax.as_ptr() as *const c_void, 20, "ot_qmax")?,
+            mk_ro(noise_lo.as_ptr() as *const c_void, 56, "ot_nlo")?,
+            mk_ro(noise_hi.as_ptr() as *const c_void, 56, "ot_nhi")?,
+            mk_ro(h0_lo.as_ptr() as *const c_void, 56, "ot_h0lo")?,
+            mk_ro(h0_hi.as_ptr() as *const c_void, 56, "ot_h0hi")?,
+            mk_ro(h1_lo.as_ptr() as *const c_void, 56, "ot_h1lo")?,
+            mk_ro(h1_hi.as_ptr() as *const c_void, 56, "ot_h1hi")?,
+            mk_ro(qmax.as_ptr() as *const c_void, 28, "ot_qmax")?,
         ];
         let mut k_fused = [ptr::null_mut(); 2];
         for s in 0..2 {
@@ -689,9 +699,10 @@ unsafe fn compile_channel_for_gpu(
             sa!(k_fused[s], 22, XRSR_MIX2);
             sa!(k_fused[s], 23, sl.d_overflow);
         }
-        let mut k_single = [[ptr::null_mut(); 2]; 5];
-        for c in 0..5 {
+        let mut k_single = [[ptr::null_mut(); 2]; 7];
+        for c in 0..7 {
             let cu = c as u32;
+            let buf_c = if c < 5 { c } else { 0 };
             for s in 0..2 {
                 let sl = &slots[s];
                 k_single[c][s] = mk_k(f_prog, "filter_q1_single")?;
@@ -700,8 +711,8 @@ unsafe fn compile_channel_for_gpu(
                 for ci in 0..7 {
                     sa!(k_single[c][s], (3 + ci) as u32, d_consts[ci]);
                 }
-                sa!(k_single[c][s], 10, sl.d_f_seeds[c]);
-                sa!(k_single[c][s], 11, sl.d_f_lens[c]);
+                sa!(k_single[c][s], 10, sl.d_f_seeds[buf_c]);
+                sa!(k_single[c][s], 11, sl.d_f_lens[buf_c]);
                 sa!(k_single[c][s], 12, max_crunchy);
                 sa!(k_single[c][s], 13, XRSR_MIX1);
                 sa!(k_single[c][s], 14, XRSR_MIX2);
@@ -726,6 +737,7 @@ unsafe fn compile_channel_for_gpu(
                 if let Some(cl) = spec.sniper_climate {
                     sa!(k_surv[c][s], 8, [cl.t_min, cl.t_max, cl.c_min, cl.c_max]);
                     sa!(k_surv[c][s], 9, [cl.h_min, cl.h_max, cl.e_min, cl.e_max]);
+                    sa!(k_surv[c][s], 10, [cl.w_min, cl.w_max]);
                 }
             }
         }
@@ -755,6 +767,7 @@ unsafe fn compile_channel_for_gpu(
             if let Some(cl) = spec.sniper_climate {
                 sa!(k_orig[s], 7, [cl.t_min, cl.t_max, cl.c_min, cl.c_max]);
                 sa!(k_orig[s], 8, [cl.h_min, cl.h_max, cl.e_min, cl.e_max]);
+                sa!(k_orig[s], 9, [cl.w_min, cl.w_max]);
             }
         }
         return Ok(CompiledChannel::OriginExact { prog, k_orig });
@@ -783,6 +796,7 @@ unsafe fn compile_channel_for_gpu(
             if let Some(cl) = spec.sniper_climate {
                 sa!(k_orig[s], 7, [cl.t_min, cl.t_max, cl.c_min, cl.c_max]);
                 sa!(k_orig[s], 8, [cl.h_min, cl.h_max, cl.e_min, cl.e_max]);
+                sa!(k_orig[s], 9, [cl.w_min, cl.w_max]);
                 sa!(k_lat[s], 7, [cl.t_min, cl.t_max, cl.c_min, cl.c_max]);
                 sa!(k_lat[s], 8, [cl.h_min, cl.h_max, cl.e_min, cl.e_max]);
             }
@@ -1234,7 +1248,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
             SearchScope::OriginOnlyTurbo => (
                 DualChannelKind::OriginTurbo,
                 "ORIG_TURBO",
-                if sniper_climate.is_some() { 1.55f32 } else { 0.90f32 },
+                if sniper_climate.is_some() { 1.35f32 } else { 0.90f32 },
             ),
             _ => (
                 DualChannelKind::OriginExact,
@@ -2037,32 +2051,50 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                             check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_out_len, 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w ot_out")?;
                             let lws_128 = 128usize;
                             let surv_gws = 192usize * 128;
+                            let lws_256 = 256usize;
+                            let single_gws = ((((raw_count + 63) / 64) as usize).max(256) + 255) / 256 * 256;
                             if amask.count_ones() == 1 {
                                 let c = amask.trailing_zeros() as usize;
-                                check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_f_lens[c], 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w ot_len1")?;
-                                let lws_256 = 256usize;
-                                let filter_gws = ((((raw_count + 63) / 64) as usize).max(256) + 255) / 256 * 256;
-                                actual_count = (filter_gws as u64) * 64;
+                                let sc = if c < 5 { c } else { 0 };
+                                check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_f_lens[sc], 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w ot_len1")?;
+                                actual_count = (single_gws as u64) * 64;
                                 check_cl((api.clSetKernelArg)(k_single[c][sidx], 0, 8, &s0 as *const u64 as *const c_void), "ot1 s0")?;
-                                check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_single[c][sidx], 1, ptr::null(), &filter_gws, &lws_256, 0, ptr::null(), ptr::null_mut()), "ot single")?;
-                                check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_surv[c][sidx], 1, ptr::null(), &surv_gws, &lws_128, 0, ptr::null(), ptr::null_mut()), "ot surv1")?;
+                                check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_single[c][sidx], 1, ptr::null(), &single_gws, &lws_256, 0, ptr::null(), ptr::null_mut()), "ot single")?;
+                                check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_surv[sc][sidx], 1, ptr::null(), &surv_gws, &lws_128, 0, ptr::null(), ptr::null_mut()), "ot surv1")?;
                             } else {
-                                for c in 0..5 {
-                                    if (amask & (1u32 << c)) != 0 {
-                                        check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_f_lens[c], 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w ot_len")?;
-                                    }
-                                }
+                                let fused_mask = amask & 0x1Fu32;
                                 let lws_512 = 512usize;
                                 let filter_gws = ((((raw_count + 15) / 16) as usize).max(512) + 511) / 512 * 512;
-                                actual_count = (filter_gws as u64) * 16;
-                                check_cl((api.clSetKernelArg)(k_fused[sidx], 0, 8, &s0 as *const u64 as *const c_void), "ot s0")?;
-                                check_cl((api.clSetKernelArg)(k_fused[sidx], 9, 4, &amask as *const u32 as *const c_void), "ot mask")?;
-                                check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_fused[sidx], 1, ptr::null(), &filter_gws, &lws_512, 0, ptr::null(), ptr::null_mut()), "ot fused5")?;
-                                for c in 0..5 {
+                                actual_count = if fused_mask != 0 {
+                                    (filter_gws as u64) * 16
+                                } else {
+                                    (single_gws as u64) * 64
+                                };
+                                if fused_mask != 0 {
+                                    for c in 0..5 {
+                                        if (fused_mask & (1u32 << c)) != 0 {
+                                            check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_f_lens[c], 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w ot_len")?;
+                                        }
+                                    }
+                                    check_cl((api.clSetKernelArg)(k_fused[sidx], 0, 8, &s0 as *const u64 as *const c_void), "ot s0")?;
+                                    check_cl((api.clSetKernelArg)(k_fused[sidx], 9, 4, &fused_mask as *const u32 as *const c_void), "ot mask")?;
+                                    check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_fused[sidx], 1, ptr::null(), &filter_gws, &lws_512, 0, ptr::null(), ptr::null_mut()), "ot fused5")?;
+                                    for c in 0..5 {
+                                        if (fused_mask & (1u32 << c)) == 0 {
+                                            continue;
+                                        }
+                                        check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_surv[c][sidx], 1, ptr::null(), &surv_gws, &lws_128, 0, ptr::null(), ptr::null_mut()), "ot surv")?;
+                                    }
+                                }
+                                // Sequentially run W_EXT (bit 5) and W_FLAT (bit 6) reusing d_f_seeds[0] on the in-order queue!
+                                for c in 5..7 {
                                     if (amask & (1u32 << c)) == 0 {
                                         continue;
                                     }
-                                    check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_surv[c][sidx], 1, ptr::null(), &surv_gws, &lws_128, 0, ptr::null(), ptr::null_mut()), "ot surv")?;
+                                    check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_f_lens[0], 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w ot_lenw")?;
+                                    check_cl((api.clSetKernelArg)(k_single[c][sidx], 0, 8, &s0 as *const u64 as *const c_void), "otw s0")?;
+                                    check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_single[c][sidx], 1, ptr::null(), &single_gws, &lws_256, 0, ptr::null(), ptr::null_mut()), "ot single_w")?;
+                                    check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_surv[0][sidx], 1, ptr::null(), &surv_gws, &lws_128, 0, ptr::null(), ptr::null_mut()), "ot surv_w")?;
                                 }
                             }
                         }
@@ -2490,7 +2522,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                             for s in 0..2 {
                                 (api.clReleaseKernel)(k_fused[s]);
                             }
-                            for c in 0..5 {
+                            for c in 0..7 {
                                 for s in 0..2 {
                                     (api.clReleaseKernel)(k_single[c][s]);
                                 }

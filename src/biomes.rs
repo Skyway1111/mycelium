@@ -230,6 +230,7 @@ impl BiomeSpec {
         match (self.id, large, origin) {
             (175, true, _) => -4,
             (175, false, true) => -16,
+            (187, true, _) => -4,
             _ => self.sample_y,
         }
     }
@@ -321,7 +322,7 @@ pub const ALL_BIOMES: &[BiomeSpec] = &[
     ow!("dripstone_caves",         "Dripstone Caves",        174,    0, C, HI,  0.26,  9.0,   105_207_328,  72_284_336, 1_441_033_968, 1_002_453_232),
     ow!("deep_dark",               "Deep Dark",              183,  -64, E, LO, -9.0,  -0.22,     68_768_624,  54_694_912,   884_940_016,   520_025_392),
     ow!("lush_caves",              "Lush Caves",             175,  -12, H, HI,  0.20,  9.0,      25_157_920,  23_369_888,   354_524_912,   205_141_232),
-    ow!("sulfur_caves",            "Sulfur Caves",           187,    0, E, HI,  0.24,  9.0,         2_718_160,   2_718_160,     2_894_688,     2_990_112),
+    ow!("sulfur_caves",            "Sulfur Caves",           187,    0, W, LO, -9.0,  -0.45,      2_718_160,   2_718_160,     2_894_688,     2_990_112),
 
     // --- Extreme Hot Temperature Biomes (T > 0.55 => physical half-threshold +0.30) ---
     ow!("desert",                  "Desert",                   2,  256, T, HI,  0.30,  9.0,   102_453_408,  75_809_808, 1_195_188_368, 1_034_833_888),

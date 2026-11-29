@@ -213,7 +213,8 @@ inline float eval_origin_score(
     uint *out_bucket
 #if SNIPER_LAT
     , float4 sn_tc,
-    float4 sn_he
+    float4 sn_he,
+    float2 sn_w
 #endif
 ) {
     ulong ss = seed ^ XRSR_SILVER_RATIO;
@@ -225,47 +226,49 @@ inline float eval_origin_score(
     ulong h2 = rol64(hx, 28);
     ulong r2 = rol64(l2 + h2, 17) + l2;
 
-    const ulong n_lo[4]  = { T_NOISE_LO, C_NOISE_LO, H_NOISE_LO, E_NOISE_LO };
-    const ulong n_hi[4]  = { T_NOISE_HI, C_NOISE_HI, H_NOISE_HI, E_NOISE_HI };
-    const ulong o0_lo[4] = { T_OCT0_LO,  C_OCT0_LO,  H_OCT0_LO,  E_OCT0_LO  };
-    const ulong o0_hi[4] = { T_OCT0_HI,  C_OCT0_HI,  H_OCT0_HI,  E_OCT0_HI  };
-    const ulong o1_lo[4] = { T_OCT1_LO,  C_OCT1_LO,  H_OCT1_LO,  E_OCT1_LO  };
-    const ulong o1_hi[4] = { T_OCT1_HI,  C_OCT1_HI,  H_OCT1_HI,  E_OCT1_HI  };
-    const float vf0[4]   = { T_VF0, C_VF0, H_VF0, E_VF0 };
-    const float vf1[4]   = { T_VF1, C_VF1, H_VF1, E_VF1 };
-    const float r0a[4]   = { T_RAD0, C_RAD0, H_RAD0, E_RAD0 };
-    const float r1a[4]   = { T_RAD1, C_RAD1, H_RAD1, E_RAD1 };
+    const ulong n_lo[5]  = { T_NOISE_LO, C_NOISE_LO, H_NOISE_LO, E_NOISE_LO, W_NOISE_LO };
+    const ulong n_hi[5]  = { T_NOISE_HI, C_NOISE_HI, H_NOISE_HI, E_NOISE_HI, W_NOISE_HI };
+    const ulong o0_lo[5] = { T_OCT0_LO,  C_OCT0_LO,  H_OCT0_LO,  E_OCT0_LO,  W_OCT0_LO  };
+    const ulong o0_hi[5] = { T_OCT0_HI,  C_OCT0_HI,  H_OCT0_HI,  E_OCT0_HI,  W_OCT0_HI  };
+    const ulong o1_lo[5] = { T_OCT1_LO,  C_OCT1_LO,  H_OCT1_LO,  E_OCT1_LO,  W_OCT1_LO  };
+    const ulong o1_hi[5] = { T_OCT1_HI,  C_OCT1_HI,  H_OCT1_HI,  E_OCT1_HI,  W_OCT1_HI  };
+    const float vf0[5]   = { T_VF0, C_VF0, H_VF0, E_VF0, W_VF0 };
+    const float vf1[5]   = { T_VF1, C_VF1, H_VF1, E_VF1, W_VF1 };
+    const float r0a[5]   = { T_RAD0, C_RAD0, H_RAD0, E_RAD0, W_RAD0 };
+    const float r1a[5]   = { T_RAD1, C_RAD1, H_RAD1, E_RAD1, W_RAD1 };
 
-    // 9 points: 0=(0,0), 1..4=(+-R1), 5..8=(+-2.5*R1 = 640b SB / 2560b LB)
-    float v[4][9];
-    float sp1[4], sp2[4], mx1[4];
+    // 9 points: 0=(0,0), 1..4=(+-R1), 5..8=(+-2.5*R1 = 640b SB / 2560b LB; W always 256b/640b)
+    float v[5][9];
+    float sp1[5], sp2[5], mx1[5];
 
 #if SNIPER_LAT
     // Single-biome sniper mode: skip inactive axes and evaluate tightest active axis first
+    // (including Weirdness W for Sulfur Caves, Peaks, Rivers, Cherry Grove, etc.)
     // with exact early exit (popcount(alive & 0x1Fu) < 2 -> mathematically identical to m1 < 2!).
-    float lo[4] = { sn_tc.x, sn_tc.z, sn_he.x, sn_he.z };
-    float hi[4] = { sn_tc.y, sn_tc.w, sn_he.y, sn_he.w };
-    bool act[4] = {
+    float lo[5] = { sn_tc.x, sn_tc.z, sn_he.x, sn_he.z, sn_w.x };
+    float hi[5] = { sn_tc.y, sn_tc.w, sn_he.y, sn_he.w, sn_w.y };
+    bool act[5] = {
         (lo[0] > -1.5f || hi[0] < 1.5f),
         (lo[1] > -1.5f || hi[1] < 1.5f),
         (lo[2] > -1.5f || hi[2] < 1.5f),
-        (lo[3] > -1.5f || hi[3] < 1.5f)
+        (lo[3] > -1.5f || hi[3] < 1.5f),
+        (lo[4] > -1.5f || hi[4] < 1.5f)
     };
-    uint order[4] = { 0u, 1u, 2u, 3u };
-    float width[4];
-    for (uint a = 0u; a < 4u; a++) {
+    uint order[5] = { 0u, 1u, 2u, 3u, 4u };
+    float width[5];
+    for (uint a = 0u; a < 5u; a++) {
         width[a] = act[a] ? (fmin(hi[a], 1.3f) - fmax(lo[a], -1.3f)) : 99.0f;
     }
-    // Warp-uniform 4-element sort (tightest climate axis first -> 85-98% reject on first noise!)
-    for (uint i = 0u; i < 3u; i++) {
-        for (uint j = i + 1u; j < 4u; j++) {
+    // Warp-uniform 5-element sort (tightest climate axis first -> 85-99.5% reject on first noise!)
+    for (uint i = 0u; i < 4u; i++) {
+        for (uint j = i + 1u; j < 5u; j++) {
             if (width[order[j]] < width[order[i]]) {
                 uint tmp = order[i]; order[i] = order[j]; order[j] = tmp;
             }
         }
     }
     uint alive = 0x1FFu;
-    for (uint step = 0u; step < 4u; step++) {
+    for (uint step = 0u; step < 5u; step++) {
         uint ni = order[step];
         if (!act[ni]) break;
 #else
@@ -354,7 +357,7 @@ inline float eval_origin_score(
         if ((alive >> k) & 1u) {
             if (k < 5u) m1++; else m2++;
             float w = (k < 5u) ? 0.14f : 0.08f;
-            for (uint a = 0u; a < 4u; a++) {
+            for (uint a = 0u; a < 5u; a++) {
                 if (act[a]) depth_sum += w * fmax(axis_margin(v[a][k], lo[a], hi[a]), 0.0f);
             }
         }
@@ -362,7 +365,8 @@ inline float eval_origin_score(
     *out_bucket = 0u;
     if (m1 < 2) return 0.0f;
     float act_sp = (act[0] ? sp1[0] : 0.0f) + (act[1] ? sp1[1] : 0.0f)
-                 + (act[2] ? sp1[2] : 0.0f) + (act[3] ? sp1[3] : 0.0f);
+                 + (act[2] ? sp1[2] : 0.0f) + (act[3] ? sp1[3] : 0.0f)
+                 + (act[4] ? sp1[4] : 0.0f);
     return 0.24f * (float)m1 + 0.16f * (float)m2 + 0.55f * depth_sum - 0.26f * act_sp;
 #else
 
@@ -486,7 +490,8 @@ void scan_origin_gpu(
     __global uint *overflow_flags
 #if SNIPER_LAT
     , float4 sn_tc,
-    float4 sn_he
+    float4 sn_he,
+    float2 sn_w
 #endif
 ) {
     __local uchar sp[256][128];
@@ -505,7 +510,7 @@ void scan_origin_gpu(
         ulong seed = (s0 + (ulong)idx * XRSR_GOLDEN_RATIO) ^ XRSR_SILVER_RATIO;
         uint bkt = 0u;
 #if SNIPER_LAT
-        float sc = eval_origin_score(sp, lane, seed, &bkt, sn_tc, sn_he);
+        float sc = eval_origin_score(sp, lane, seed, &bkt, sn_tc, sn_he, sn_w);
 #else
         float sc = eval_origin_score(sp, lane, seed, &bkt);
 #endif
@@ -558,7 +563,8 @@ void scan_origin_survivors_gpu(
     __global uint *overflow_flags
 #if SNIPER_LAT
     , float4 sn_tc,
-    float4 sn_he
+    float4 sn_he,
+    float2 sn_w
 #endif
 ) {
     __local uchar sp[256][128];
@@ -576,7 +582,7 @@ void scan_origin_survivors_gpu(
         ulong seed = in_seeds[idx];
         uint bkt = 0u;
 #if SNIPER_LAT
-        float sc = eval_origin_score(sp, lane, seed, &bkt, sn_tc, sn_he);
+        float sc = eval_origin_score(sp, lane, seed, &bkt, sn_tc, sn_he, sn_w);
 #else
         float sc = eval_origin_score(sp, lane, seed, &bkt);
 #endif
@@ -628,7 +634,8 @@ void scan_origin_seeds(
     __global uint *overflow_flags
 #if SNIPER_LAT
     , float4 sn_tc,
-    float4 sn_he
+    float4 sn_he,
+    float2 sn_w
 #endif
 ) {
     __local uchar sp[256][128];
@@ -637,7 +644,7 @@ void scan_origin_seeds(
     if (gid >= count) return;
     uint bkt = 0u;
 #if SNIPER_LAT
-    float sc = eval_origin_score(sp, lane, seeds[gid], &bkt, sn_tc, sn_he);
+    float sc = eval_origin_score(sp, lane, seeds[gid], &bkt, sn_tc, sn_he, sn_w);
 #else
     float sc = eval_origin_score(sp, lane, seeds[gid], &bkt);
 #endif

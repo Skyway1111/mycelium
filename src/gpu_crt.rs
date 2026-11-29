@@ -180,7 +180,7 @@ pub fn build_dual_channels(focus: Option<&[String]>, large: bool) -> Vec<DualCha
             sum: 0.480,
             ab01: 0.54,
             ab_cut: 0.30,
-            pos: &["swamp", "mangrove_swamp", "sulfur_caves", "windswept_savanna", "windswept_hills", "windswept_forest", "windswept_gravelly_hills"],
+            pos: &["swamp", "mangrove_swamp", "windswept_savanna", "windswept_hills", "windswept_forest", "windswept_gravelly_hills"],
             neg: &["deep_dark", "grove", "snowy_slopes", "cherry_grove", "meadow", "savanna_plateau", "frozen_peaks", "jagged_peaks", "stony_peaks", "stony_shore"],
         },
         Def {
@@ -213,7 +213,7 @@ pub fn build_dual_channels(focus: Option<&[String]>, large: bool) -> Vec<DualCha
             ab01: 0.62,
             ab_cut: 0.30,
             pos: &["cherry_grove", "meadow", "jagged_peaks", "stony_peaks", "frozen_peaks", "windswept_savanna", "windswept_hills", "windswept_forest", "windswept_gravelly_hills", "savanna_plateau", "pale_garden"],
-            neg: &["cherry_grove", "meadow", "jagged_peaks", "stony_peaks", "frozen_peaks", "windswept_savanna", "windswept_hills", "windswept_forest", "windswept_gravelly_hills", "savanna_plateau", "pale_garden"],
+            neg: &["sulfur_caves", "cherry_grove", "meadow", "jagged_peaks", "stony_peaks", "frozen_peaks", "windswept_savanna", "windswept_hills", "windswept_forest", "windswept_gravelly_hills", "savanna_plateau", "pale_garden"],
         },
         Def {
             kind: DualChannelKind::WFlat,
@@ -496,8 +496,11 @@ pub fn lattice_build_opts_sniper(large: bool, sniper_mode: bool) -> String {
     let nhs: Vec<_> = kinds.iter().map(|k| k.fork_hash(large)).collect();
     let sp0: Vec<_> = kinds.iter().map(|k| k.build_specs(large, false)[0]).collect();
     let sp1: Vec<_> = kinds.iter().map(|k| k.build_specs(large, false)[1]).collect();
-    // 3x3 grid step: 64 quarts (256 blocks) SB, 256 quarts (1024 blocks) LB
+    // 3x3 grid step: 64 quarts (256 blocks) SB, 256 quarts (1024 blocks) LB.
+    // Weirdness (W) is NOT shifted in Large Biomes (first_octave = -7 in BOTH SB & LB),
+    // so W always uses 64 quarts (256b R1, 640b R2) instead of 256 quarts (2560b R2)!
     let cross_q = if large { 256.0f64 } else { 64.0f64 };
+    let w_cross_q = 64.0f64;
     let sniper_defs = if sniper_mode { " -DSNIPER_LAT=1" } else { "" };
     format!(
         "-DT_NOISE_LO={}UL -DT_NOISE_HI={}UL -DC_NOISE_LO={}UL -DC_NOISE_HI={}UL \
@@ -523,9 +526,9 @@ pub fn lattice_build_opts_sniper(large: bool, sniper_mode: bool) -> String {
         sp0[0].input_factor, sp0[1].input_factor, sp0[2].input_factor, sp0[3].input_factor,
         sp1[0].input_factor, sp1[1].input_factor, sp1[2].input_factor, sp1[3].input_factor,
         cross_q * sp0[0].input_factor, cross_q * sp0[1].input_factor,
-        cross_q * sp0[2].input_factor, cross_q * sp0[3].input_factor, cross_q * sp0[4].input_factor,
+        cross_q * sp0[2].input_factor, cross_q * sp0[3].input_factor, w_cross_q * sp0[4].input_factor,
         cross_q * sp1[0].input_factor, cross_q * sp1[1].input_factor,
-        cross_q * sp1[2].input_factor, cross_q * sp1[3].input_factor, cross_q * sp1[4].input_factor,
+        cross_q * sp1[2].input_factor, cross_q * sp1[3].input_factor, w_cross_q * sp1[4].input_factor,
         if large { 0 } else { 1 },
         sniper_defs,
     )
@@ -1896,6 +1899,10 @@ pub fn verify_sniper_profiles_gpu(large: bool) -> Result<(), String> {
                 sa!(k, 6, d_ovf);
                 sa!(k, 7, sn_tc);
                 sa!(k, 8, sn_he);
+                if is_orig {
+                    let sn_w = [cl.w_min, cl.w_max];
+                    sa!(k, 9, sn_w);
+                }
                 let lws = if is_orig { 128usize } else { 256usize };
                 let gws = lws;
                 check_cl((api.clEnqueueNDRangeKernel)(queue, k, 1, ptr::null(), &gws, &lws, 0, ptr::null(), ptr::null_mut()), kname)?;
