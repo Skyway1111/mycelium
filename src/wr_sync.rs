@@ -37,11 +37,21 @@ fn meta_map() -> &'static RwLock<HashMap<(&'static str, bool, bool), WrRecordMet
 
 pub fn get_wr_meta(slug: &str, large: bool, origin: bool) -> Option<WrRecordMeta> {
     let spec = find_biome(slug)?;
-    meta_map()
-        .read()
-        .ok()?
-        .get(&(spec.slug, large, origin))
-        .cloned()
+    let map = meta_map().read().ok()?;
+    let cur = map.get(&(spec.slug, large, origin)).cloned();
+    if !origin {
+        if let Some(mut og) = map.get(&(spec.slug, large, true)).cloned() {
+            let cur_area = cur.as_ref().map_or(0, |m| m.area);
+            if og.area > cur_area {
+                if og.x.is_none() && og.z.is_none() {
+                    og.x = Some(0);
+                    og.z = Some(0);
+                }
+                return Some(og);
+            }
+        }
+    }
+    cur
 }
 
 pub fn wr_meta_count() -> usize {

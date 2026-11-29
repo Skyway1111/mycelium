@@ -248,7 +248,7 @@ impl BiomeSpec {
         }
     }
 
-    pub fn wr_target(&self, large: bool, at_origin: bool) -> u64 {
+    fn wr_raw(&self, large: bool, at_origin: bool) -> u64 {
         if let Some(idx) = biome_slot_index(self) {
             if idx < 64 {
                 let ov = WR_OVERRIDES[idx * 4 + wr_bucket(large, at_origin)].load(Ordering::Relaxed);
@@ -258,6 +258,18 @@ impl BiomeSpec {
             }
         }
         self.wr_default(large, at_origin)
+    }
+
+    /// Effective WR target. Since `(0, 0)` is inside `±30M`, Overall ("Anywhere") is always
+    /// at least as large as the `(0, 0)` record — preventing false WR alerts when a spreadsheet's
+    /// `(0, 0)` tab is ahead of its Overall tab.
+    pub fn wr_target(&self, large: bool, at_origin: bool) -> u64 {
+        let v = self.wr_raw(large, at_origin);
+        if !at_origin {
+            v.max(self.wr_raw(large, true))
+        } else {
+            v
+        }
     }
 
     pub fn mode_short(&self) -> &'static str {

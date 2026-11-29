@@ -190,18 +190,42 @@ pub fn render_monitor(
         }
 
         let live_bps = if snap.phase == SearchPhase::Running { snap.inst_bps } else { snap.agg_bps };
+        let is_orig = snap.scope.is_origin_only();
+        let (rec_val, rec_sub, rec_col) = if is_orig {
+            (
+                snap.orig_wr_broken.to_string(),
+                if snap.wr_broken > 0 {
+                    format!("at spawn · {} overall", snap.wr_broken)
+                } else {
+                    "at spawn (0, 0)".to_string()
+                },
+                if snap.orig_wr_broken > 0 { WARN } else { TEXT },
+            )
+        } else {
+            (
+                snap.wr_broken.to_string(),
+                format!("{} at spawn", snap.orig_wr_broken),
+                if snap.wr_broken + snap.orig_wr_broken > 0 { WARN } else { TEXT },
+            )
+        };
+        let (found_val, found_sub) = if is_orig {
+            (
+                format!("{} / {}", snap.orig_populated, snap.total_biomes),
+                "at spawn (0, 0)".to_string(),
+            )
+        } else {
+            (
+                format!("{} / {}", snap.populated, snap.total_biomes),
+                format!("{} at spawn", snap.orig_populated),
+            )
+        };
         stat_strip(
             ui,
             &[
                 ("Speed", format!("{live_bps:.2} B/s"), format!("avg {:.2} · peak {:.2}", snap.agg_bps, state.peak_bps), TEXT),
                 ("Seeds searched", fmt_seeds(snap.tot_raw), format!("in {}", fmt_duration(snap.elapsed_secs)), TEXT),
-                (
-                    "Records broken",
-                    snap.wr_broken.to_string(),
-                    format!("{} at spawn", snap.orig_wr_broken),
-                    if snap.wr_broken + snap.orig_wr_broken > 0 { WARN } else { TEXT },
-                ),
-                ("Biomes found", format!("{} / {}", snap.populated, snap.total_biomes), format!("{} at spawn", snap.orig_populated), TEXT),
+                ("Records broken", rec_val, rec_sub, rec_col),
+                ("Biomes found", found_val, found_sub, TEXT),
                 (
                     "Verified",
                     fmt_seeds(snap.crt_total),
