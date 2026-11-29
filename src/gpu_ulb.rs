@@ -1297,8 +1297,8 @@ pub fn run_ulb_hunt(
 
     // Reserve 1 core per GPU driver thread + 1 core for main/HTTP; scale CRT workers for multi-GPU pods!
     let max_workers = cpu_threads.saturating_sub(devs.len() + 1).max(2);
-    let n_crt_workers = (devs.len() * 2).min((max_workers * 2 / 3).max(1)).clamp(1, 16);
-    let n_ver_workers = (max_workers.saturating_sub(n_crt_workers)).clamp(1, 8);
+    let n_crt_workers = (devs.len() * 8).min((max_workers * 3 / 4).max(1)).clamp(1, 48);
+    let n_ver_workers = (max_workers.saturating_sub(n_crt_workers)).clamp(1, 16);
 
     println!(
         "=== MYCELIUM ULB WHITE-WHALE HUNTER [{}] | preset={} | {} GPU(s) + {} AVX-512 workers ({} CRT + {} verify) ===",
@@ -1359,7 +1359,7 @@ pub fn run_ulb_hunt(
         let mut max_area = 0u64;
         for line in existing.lines() {
             let parts: Vec<&str> = line.split_whitespace().collect();
-            if parts.len() >= 6 && parts[0] == "ULB" {
+            if parts.len() >= 6 && (parts[0] == "ULB" || parts[0] == "LB!") {
                 if let (Ok(seed), Ok(x), Ok(z), Ok(area)) = (
                     parts[1].parse::<i64>(),
                     parts[2].parse::<i64>(),
@@ -1715,7 +1715,7 @@ pub fn run_ulb_hunt(
                                 .lock()
                                 .ok()
                                 .and_then(|g| g.try_recv().ok())
-                                .unwrap_or_else(|| Vec::with_capacity(lim.max_pairs as usize));
+                                .unwrap_or_else(|| Vec::with_capacity(n_pairs.max(64)));
                             buf.clear();
                             buf.extend_from_slice(slot.pairs_slice_bank(cur_bank, n_pairs));
                             let _ = pair_tx.send(buf);
