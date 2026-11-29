@@ -448,7 +448,7 @@ function render() {
           <td class="mono">${h.w.toLocaleString()} &times; ${h.h.toLocaleString()}</td>
           <td><span class="mono copy" onclick="copyText('${h.seed}','seed')">${h.seed}</span></td>
           <td><span class="mono copy" title="Click to copy ${tp}" onclick="copyText('${tp}','/tp command')">(${h.x.toLocaleString()}, ${h.z.toLocaleString()})</span></td>
-          <td class="mono">A=${h.a04} B=${h.b04} C=${h.coll} · ${h.node}</td>
+          <td class="mono">${(h.a04 || h.b04 || h.coll) ? `A=${h.a04} B=${h.b04} C=${h.coll}` : 'saved log'} &middot; ${h.node}</td>
           <td>${pill}</td>
         </tr>`;
       }).join('');

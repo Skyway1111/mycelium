@@ -1277,6 +1277,41 @@ pub fn run_ulb_hunt(
     );
 
     let out_path_str = output_path.clone().unwrap_or_else(|| "ulb_hits.log".to_string());
+    // Pre-load any previously verified hits from the durable log so restarts/hot-swaps preserve the dashboard table!
+    if let Ok(existing) = std::fs::read_to_string(&out_path_str) {
+        let mut hr = hit_records.lock().unwrap();
+        let mut max_area = 0u64;
+        for line in existing.lines() {
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            if parts.len() >= 6 && parts[0] == "ULB" {
+                if let (Ok(seed), Ok(x), Ok(z), Ok(area)) = (
+                    parts[1].parse::<i64>(),
+                    parts[2].parse::<i64>(),
+                    parts[3].parse::<i64>(),
+                    parts[4].parse::<u64>(),
+                ) {
+                    let (w, h) = parts[5]
+                        .split_once('x')
+                        .and_then(|(a, b)| Some((a.parse::<i64>().ok()?, b.parse::<i64>().ok()?)))
+                        .unwrap_or((0, 0));
+                    let tag = if area > 211_308_216 {
+                        "WR"
+                    } else if area >= 200_000_000 {
+                        "200M"
+                    } else {
+                        "ULB"
+                    };
+                    if area > max_area {
+                        max_area = area;
+                    }
+                    hr.push(HitRecord { tag, seed, x, z, area, w, h, a04: 0, b04: 0, coll: 0 });
+                }
+            }
+        }
+        if max_area > 0 {
+            best_exact.store(max_area, Ordering::Relaxed);
+        }
+    }
     let out_file = output_path.map(|p| {
         Arc::new(Mutex::new(
             OpenOptions::new()
