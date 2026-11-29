@@ -285,9 +285,10 @@ impl ConfigureState {
         }
         let slug = self.selected_biomes.iter().next()?;
         let prof = sniper_profile(slug, self.large_biomes)?;
-        if self.channel_tuning.len() == 1
-            && self.channel_tuning.get(prof.channel)
-                == Some(&ChannelTuningConfig::from_engine(&prof.to_channel_tuning()))
+        if self.scope.is_origin_only()
+            || (self.channel_tuning.len() == 1
+                && self.channel_tuning.get(prof.channel)
+                    == Some(&ChannelTuningConfig::from_engine(&prof.to_channel_tuning())))
         {
             Some(prof)
         } else {
@@ -783,13 +784,20 @@ fn render_setup_panel(ui: &mut Ui, state: &mut ConfigureState, history: &SearchH
 
         // 1-click WR-tuned single-biome Sniper Presets (56 LB + 56 SB) — hidden when in dedicated Mushroom specialist mode
         if state.engine == EngineMode::Fleet {
+            let is_origin = state.scope.is_origin_only();
+            let orig_ch = if state.scope == ScopeKind::OriginOnlyExact {
+                "ORIG_EXACT"
+            } else {
+                "ORIG_TURBO"
+            };
             form_row(ui, "Biome sniper", |ui| {
                 let active_sn = state.active_sniper_profile();
                 let sn_label = active_sn.map_or_else(
                     || format!("Pick any biome ({})…", if state.large_biomes { "LB" } else { "SB" }),
                     |p| {
                         let nm = find_biome(p.slug).map_or(p.slug, |b| b.name);
-                        format!("{nm} · {}", p.channel)
+                        let ch = if is_origin { orig_ch } else { p.channel };
+                        format!("{nm} · {ch}")
                     },
                 );
                 let mut chosen: Option<&'static SniperProfile> = None;
@@ -801,31 +809,75 @@ fn render_setup_panel(ui: &mut Ui, state: &mut ConfigureState, history: &SearchH
                         let mut list: Vec<&'static SniperProfile> = all_sniper_profiles(state.large_biomes).iter().collect();
                         list.sort_by_key(|p| find_biome(p.slug).map_or(p.slug, |b| b.name));
                         for p in list {
-                            let nm = find_biome(p.slug).map_or(p.slug, |b| b.name);
+                            let spec = find_biome(p.slug);
+                            let nm = spec.map_or(p.slug, |b| b.name);
                             let sel = active_sn.map_or(false, |a| a.slug == p.slug && a.large == p.large);
-                            let row_txt = format!("{nm}  [{}]", p.channel);
-                            if ui
-                                .selectable_label(sel, row_txt)
-                                .on_hover_text(format!("{} · WR {} (seed {})", p.summary_line(), fmt_area(p.wr_area), p.wr_seed))
-                                .clicked()
-                            {
+                            let wr = spec.map_or(p.wr_area, |b| b.wr_target(state.large_biomes, is_origin));
+                            let meta = crate::wr_sync::get_wr_meta(p.slug, state.large_biomes, is_origin);
+                            let ch = if is_origin { orig_ch } else { p.channel };
+                            let row_txt = format!("{nm}  [{ch}]");
+                            let hover = if is_origin {
+                                match meta.and_then(|m| m.seed) {
+                                    Some(seed) => format!("{orig_ch} · (0, 0) WR {} (seed {seed})", fmt_area(wr)),
+                                    None => format!("{orig_ch} · (0, 0) WR {}", fmt_area(wr)),
+                                }
+                            } else {
+                                let seed = meta.and_then(|m| m.seed).unwrap_or(p.wr_seed);
+                                format!("{} · WR {} (seed {seed})", p.summary_line(), fmt_area(wr))
+                            };
+                            if ui.selectable_label(sel, row_txt).on_hover_text(hover).clicked() {
                                 chosen = Some(p);
                             }
                         }
                     });
                 if let Some(p) = chosen {
+                    let prev_scope = state.scope;
                     state.apply_sniper_profile(p);
+                    if prev_scope.is_origin_only() {
+                        state.scope = prev_scope;
+                        state.channel_tuning.clear();
+                    }
                 }
                 if let Some(p) = state.active_sniper_profile() {
+                    let wr = find_biome(p.slug)
+                        .map_or(p.wr_area, |b| b.wr_target(state.large_biomes, is_origin));
+                    let meta = crate::wr_sync::get_wr_meta(p.slug, state.large_biomes, is_origin);
+                    let (summary, hover) = if is_origin {
+                        let txt = format!("✓ {orig_ch} · climate filter · (0, 0) WR {}", fmt_area(wr));
+                        let tip = match meta {
+                            Some(m) if m.seed.is_some() => {
+                                let by = if m.found_by.is_empty() {
+                                    String::new()
+                                } else {
+                                    format!(" by {}", m.found_by)
+                                };
+                                format!(
+                                    "Current (0, 0) WR: {} blocks² · seed {}{by}",
+                                    fmt_area(wr),
+                                    m.seed.unwrap()
+                                )
+                            }
+                            _ => format!("Current (0, 0) WR: {} blocks²", fmt_area(wr)),
+                        };
+                        (txt, tip)
+                    } else {
+                        let txt = format!("✓ {} · WR {}", p.summary_line(), fmt_area(wr));
+                        let tip = match meta.and_then(|m| m.seed) {
+                            Some(seed) if seed != p.wr_seed => format!(
+                                "Current WR: {} blocks² (seed {seed}) · Gates verified on seed {} ({}, {})",
+                                fmt_area(wr),
+                                p.wr_seed,
+                                p.wr_x,
+                                p.wr_z
+                            ),
+                            _ => format!("Verified against WR seed {} ({}, {})", p.wr_seed, p.wr_x, p.wr_z),
+                        };
+                        (txt, tip)
+                    };
                     ui.add(
-                        egui::Label::new(
-                            RichText::new(format!("✓ {} · WR {}", p.summary_line(), fmt_area(p.wr_area)))
-                                .size(FS_SMALL)
-                                .color(GOOD),
-                        )
-                        .wrap(),
+                        egui::Label::new(RichText::new(summary).size(FS_SMALL).color(GOOD)).wrap(),
                     )
-                    .on_hover_text(format!("Verified against WR seed {} ({}, {})", p.wr_seed, p.wr_x, p.wr_z));
+                    .on_hover_text(hover);
                 } else {
                     ui.add(
                         egui::Label::new(small("WR-calibrated single-channel gates, octave weights & climate filter.")).wrap(),
@@ -861,6 +913,7 @@ fn render_setup_panel(ui: &mut Ui, state: &mut ConfigureState, history: &SearchH
             EngineMode::Fleet => {
                 form_row(ui, "World type", |ui| {
                     let prev_sn = state.active_sniper_profile();
+                    let prev_scope = state.scope;
                     if segmented(
                         ui,
                         &mut state.large_biomes,
@@ -869,6 +922,10 @@ fn render_setup_panel(ui: &mut Ui, state: &mut ConfigureState, history: &SearchH
                         if let Some(prev) = prev_sn {
                             if let Some(next_p) = sniper_profile(prev.slug, state.large_biomes) {
                                 state.apply_sniper_profile(next_p);
+                                if prev_scope.is_origin_only() {
+                                    state.scope = prev_scope;
+                                    state.channel_tuning.clear();
+                                }
                             }
                         }
                     }
@@ -1697,15 +1754,21 @@ fn render_rules_panel(ui: &mut Ui, state: &mut ConfigureState, overworld: &[&Bio
             }
         }
         ui.horizontal(|ui| {
-            ui.label(small(format!("World record {} blocks²", fmt_area(wr))));
-            if let Some(sn) = sniper_profile(&state.editing_rule_biome, large) {
-                if state.active_sniper_profile().map_or(true, |a| a.slug != sn.slug || a.large != sn.large) {
-                    ui.add_space(6.0);
-                    if link(ui, &format!("Load {} sniper", sn.channel))
-                        .on_hover_text(format!("Apply WR-calibrated sniper preset: {}", sn.summary_line()))
-                        .clicked()
-                    {
-                        state.apply_sniper_profile(sn);
+            ui.label(small(format!(
+                "{} world record {} blocks²",
+                if is_origin { "(0, 0)" } else { "Overall" },
+                fmt_area(wr)
+            )));
+            if !is_origin {
+                if let Some(sn) = sniper_profile(&state.editing_rule_biome, large) {
+                    if state.active_sniper_profile().map_or(true, |a| a.slug != sn.slug || a.large != sn.large) {
+                        ui.add_space(6.0);
+                        if link(ui, &format!("Load {} sniper", sn.channel))
+                            .on_hover_text(format!("Apply WR-calibrated sniper preset: {}", sn.summary_line()))
+                            .clicked()
+                        {
+                            state.apply_sniper_profile(sn);
+                        }
                     }
                 }
             }
@@ -1867,21 +1930,25 @@ fn render_rules_panel(ui: &mut Ui, state: &mut ConfigureState, overworld: &[&Bio
     }
 
     ui.add_space(6.0);
-    let ch = state
-        .active_sniper_profile()
-        .filter(|p| p.slug == slug)
-        .map(|p| p.channel.to_string())
-        .or_else(|| {
-            if state.selected_biomes.len() == 1
-                && state.selected_biomes.contains(&slug)
-                && state.channel_tuning.len() == 1
-            {
-                state.channel_tuning.keys().next().cloned()
-            } else {
-                None
-            }
-        })
-        .unwrap_or_else(|| primary_channel_for_biome(&slug, state.effective_scope().to_engine()).to_string());
+    let ch = if is_origin {
+        primary_channel_for_biome(&slug, state.effective_scope().to_engine()).to_string()
+    } else {
+        state
+            .active_sniper_profile()
+            .filter(|p| p.slug == slug)
+            .map(|p| p.channel.to_string())
+            .or_else(|| {
+                if state.selected_biomes.len() == 1
+                    && state.selected_biomes.contains(&slug)
+                    && state.channel_tuning.len() == 1
+                {
+                    state.channel_tuning.keys().next().cloned()
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_else(|| primary_channel_for_biome(&slug, state.effective_scope().to_engine()).to_string())
+    };
     render_channel_gates(ui, state, &ch, large);
     render_active_rules_strip(ui, state);
 }
