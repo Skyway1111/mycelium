@@ -283,36 +283,33 @@ inline void mix64_ptx(
     *out_hi = o1;
 }
 
-// Inline PTX Stage-0 Xoroshiro128++ fork + fused 2-lane 12-bit SWAR pre-gate (shf + lop3 + prmt + predicated OR).
-inline void stage0_swar_ptx(
+// Inline PTX Stage-0 Xoroshiro128++ fork -> 8 KiB shared-memory 64x32x32 bit-table LUT index!
+// Outputs byte_off = (((L>>50)&63)<<7) | (((L>>34)&31)<<2) and bidx = (H>>34)&31 = (hxa>>6)&31.
+inline void stage0_lut_idx_ptx(
     uint lc_lo, uint lc_hi,
     uint h_lo, uint h_hi,
-    uint hl27_pack, uint hh27_pack, uint hl44_pack,
-    uint add_lo_pack, uint bias_pack,
-    uint mask_0fff,
-    uint bit_mask,
-    uint *lm
+    uint *out_byte_off,
+    uint *out_bidx
 ) {
-    uint cur_lm = *lm;
+    uint boff, bidx;
     asm(
         "{\n\t"
         "  .reg .u32 t0, t1, r0, r1, r1_lo, r1_hi, hx_lo, hx_hi;\n\t"
         "  .reg .u32 s0, s1, l2_lo, l2_hi, h2_lo, h2_hi, r2_lo, r2_hi;\n\t"
         "  .reg .u32 nl_lo, nl_hi, nh_lo, nh_hi, fal_lo, fal_hi;\n\t"
-        "  .reg .u32 fah_lo, fah_hi, fl44, fl27, fh27, v;\n\t"
-        "  .reg .pred p;\n\t"
+        "  .reg .u32 fah_lo, fah_hi, l_hi;\n\t"
         // r1 = rol64(lc + h, 17) + lc
-        "  add.cc.u32     t0, %1, %3;\n\t"
-        "  addc.u32       t1, %2, %4;\n\t"
+        "  add.cc.u32     t0, %2, %4;\n\t"
+        "  addc.u32       t1, %3, %5;\n\t"
         "  shf.l.wrap.b32 r0, t1, t0, 17;\n\t"
         "  shf.l.wrap.b32 r1, t0, t1, 17;\n\t"
-        "  add.cc.u32     r1_lo, r0, %1;\n\t"
-        "  addc.u32       r1_hi, r1, %2;\n\t"
+        "  add.cc.u32     r1_lo, r0, %2;\n\t"
+        "  addc.u32       r1_hi, r1, %3;\n\t"
         // hx = h ^ lc; l2 = rol64(lc, 49) ^ hx ^ (hx << 21); h2 = rol64(hx, 28)
-        "  xor.b32        hx_lo, %3, %1;\n\t"
-        "  xor.b32        hx_hi, %4, %2;\n\t"
-        "  shf.l.wrap.b32 t0, %1, %2, 17;\n\t"
-        "  shf.l.wrap.b32 t1, %2, %1, 17;\n\t"
+        "  xor.b32        hx_lo, %4, %2;\n\t"
+        "  xor.b32        hx_hi, %5, %3;\n\t"
+        "  shf.l.wrap.b32 t0, %2, %3, 17;\n\t"
+        "  shf.l.wrap.b32 t1, %3, %2, 17;\n\t"
         "  shl.b32        s0, hx_lo, 21;\n\t"
         "  shf.l.wrap.b32 s1, hx_lo, hx_hi, 21;\n\t"
         "  lop3.b32       l2_lo, t0, hx_lo, s0, 0x96;\n\t"
@@ -358,38 +355,21 @@ inline void stage0_swar_ptx(
         "  addc.u32       fah_hi, r1, l2_hi;\n\t"
         "  xor.b32        hx_lo, fah_lo, fal_lo;\n\t"
         "  xor.b32        hx_hi, fah_hi, fal_hi;\n\t"
-        // 32-bit direct extraction + prmt + fused (x & 0x0FFF0FFF) ^ h_pack via lop3 0x6A
+        // L_hi = stepped L bits 32..63; direct 4-byte-aligned LUT byte offset & 5-bit bit index!
         "  shf.l.wrap.b32 t0, fal_hi, fal_lo, 17;\n\t"
         "  shf.l.wrap.b32 t1, hx_lo, hx_hi, 21;\n\t"
-        "  lop3.b32       t0, t0, hx_hi, t1, 0x96;\n\t"
-        "  shr.u32        fl44, t0, 12;\n\t"
-        "  shr.u32        t0, fal_hi, 10;\n\t"
-        "  shf.l.wrap.b32 t1, hx_lo, hx_hi, 5;\n\t"
-        "  shr.u32        s0, hx_lo, 6;\n\t"
-        "  lop3.b32       fl27, t0, t1, s0, 0x96;\n\t"
-        "  shf.l.wrap.b32 fh27, hx_hi, hx_lo, 1;\n\t"
-        "  prmt.b32       fl44, fl44, fl44, 0x1010;\n\t"
-        "  prmt.b32       fl27, fl27, fl27, 0x1010;\n\t"
-        "  prmt.b32       fh27, fh27, fh27, 0x1010;\n\t"
-        "  lop3.b32       fl44, fl44, %10, %7, 0x6A;\n\t"
-        "  lop3.b32       fl27, fl27, %10, %5, 0x6A;\n\t"
-        "  lop3.b32       fh27, fh27, %10, %6, 0x6A;\n\t"
-        // Sum of 4 lanes <= 16380 < 65536 (zero cross-lane carry -> skips intermediate mask!)
-        "  add.u32        v, fl44, fl27;\n\t"
-        "  add.u32        v, v, fh27;\n\t"
-        "  add.u32        v, v, %8;\n\t"
-        "  and.b32        v, v, %10;\n\t"
-        "  add.u32        v, v, %9;\n\t"
-        "  and.b32        v, v, 0x80008000;\n\t"
-        "  setp.eq.u32    p, v, 0;\n\t"
-        "  @p or.b32      %0, %0, %11;\n\t"
+        "  lop3.b32       l_hi, t0, hx_hi, t1, 0x96;\n\t"
+        "  shr.u32        t0, l_hi, 11;\n\t"
+        "  and.b32        t1, l_hi, 0x7c;\n\t"
+        "  lop3.b32       %0, t0, 0x1f80, t1, 0xea;\n\t"
+        "  shr.u32        t0, hx_lo, 6;\n\t"
+        "  and.b32        %1, t0, 31;\n\t"
         "}\n\t"
-        : "+r"(cur_lm)
-        : "r"(lc_lo), "r"(lc_hi), "r"(h_lo), "r"(h_hi),
-          "r"(hl27_pack), "r"(hh27_pack), "r"(hl44_pack),
-          "r"(add_lo_pack), "r"(bias_pack), "r"(mask_0fff), "r"(bit_mask)
+        : "=r"(boff), "=r"(bidx)
+        : "r"(lc_lo), "r"(lc_hi), "r"(h_lo), "r"(h_hi)
     );
-    *lm = cur_lm;
+    *out_byte_off = boff;
+    *out_bidx = bidx;
 }
 
 __kernel __attribute__((reqd_work_group_size(256, 1, 1)))
@@ -400,50 +380,57 @@ void filter_seeds_ulb(
     __global ulong *out_seeds,
     __global uint *stats,
     uint max_out,
-    uint hl27_pack, uint hh27_pack, uint hl44_pack,
-    uint add_lo_pack, uint bias_pack,
+    __global const uint *g_lut,
     ulong k_mix1, ulong k_mix2
 ) {
     __global uint *out_len = &stats[0];
     __global uint *overflow_flags = &stats[8];
+    __local uint lut[2048];
     __local ushort surv[SURV_CAP];
     __local volatile uint nsurv;
     uint tid = get_local_id(0);
     if (tid == 0u) nsurv = 0u;
+    for (uint i = tid; i < 2048u; i += 256u) {
+        lut[i] = g_lut[i];
+    }
     barrier(CLK_LOCAL_MEM_FENCE);
 
+    const __local uchar *lut_b = (const __local uchar *)lut;
     ulong s = s0 + (ulong)get_global_id(0) * (ulong)NSEED * XRSR_GOLDEN_RATIO;
     uint2 m1 = as_uint2(k_mix1);
     uint2 m2 = as_uint2(k_mix2);
     uint2 su = as_uint2(s);
     uint l0_lo, l0_hi, l1_lo, l1_hi;
     mix64_ptx(su.x, su.y, m1.x, m1.y, m2.x, m2.y, &l0_lo, &l0_hi);
-    const uint mask_0fff = 0x0FFF0FFFu;
 
     #pragma unroll 1
     for (uint hi_blk = 0u; hi_blk < 2u; hi_blk++) {
         uint lm = 0u;
-        uint bmask = 1u;
         #pragma unroll 1
         for (uint g = 0u; g < 8u; g++) {
-            // 4x unrolled register ping-pong (l0 <-> l1): zero MOVs, zero shift-by-k, 4x fewer loop branches!
-            asm("add.cc.u32 %0, %0, 0x7f4a7c15; addc.u32 %1, %1, 0x9e3779b9;" : "+r"(su.x), "+r"(su.y));
-            mix64_ptx(su.x, su.y, m1.x, m1.y, m2.x, m2.y, &l1_lo, &l1_hi);
-            stage0_swar_ptx(l0_lo, l0_hi, l1_lo, l1_hi, hl27_pack, hh27_pack, hl44_pack, add_lo_pack, bias_pack, mask_0fff, bmask, &lm);
-
-            asm("add.cc.u32 %0, %0, 0x7f4a7c15; addc.u32 %1, %1, 0x9e3779b9;" : "+r"(su.x), "+r"(su.y));
-            mix64_ptx(su.x, su.y, m1.x, m1.y, m2.x, m2.y, &l0_lo, &l0_hi);
-            stage0_swar_ptx(l1_lo, l1_hi, l0_lo, l0_hi, hl27_pack, hh27_pack, hl44_pack, add_lo_pack, bias_pack, mask_0fff, bmask << 1, &lm);
+            uint boff, bidx;
+            // Shift-right-4 + fixed bits 28..31: preserves exact seed order 0..31 & cuts 77-op epilogue to 3-4 ops!
+            lm >>= 4;
 
             asm("add.cc.u32 %0, %0, 0x7f4a7c15; addc.u32 %1, %1, 0x9e3779b9;" : "+r"(su.x), "+r"(su.y));
             mix64_ptx(su.x, su.y, m1.x, m1.y, m2.x, m2.y, &l1_lo, &l1_hi);
-            stage0_swar_ptx(l0_lo, l0_hi, l1_lo, l1_hi, hl27_pack, hh27_pack, hl44_pack, add_lo_pack, bias_pack, mask_0fff, bmask << 2, &lm);
+            stage0_lut_idx_ptx(l0_lo, l0_hi, l1_lo, l1_hi, &boff, &bidx);
+            if (((*(const __local uint *)(lut_b + boff)) >> bidx) & 1u) lm |= 0x10000000u;
 
             asm("add.cc.u32 %0, %0, 0x7f4a7c15; addc.u32 %1, %1, 0x9e3779b9;" : "+r"(su.x), "+r"(su.y));
             mix64_ptx(su.x, su.y, m1.x, m1.y, m2.x, m2.y, &l0_lo, &l0_hi);
-            stage0_swar_ptx(l1_lo, l1_hi, l0_lo, l0_hi, hl27_pack, hh27_pack, hl44_pack, add_lo_pack, bias_pack, mask_0fff, bmask << 3, &lm);
+            stage0_lut_idx_ptx(l1_lo, l1_hi, l0_lo, l0_hi, &boff, &bidx);
+            if (((*(const __local uint *)(lut_b + boff)) >> bidx) & 1u) lm |= 0x20000000u;
 
-            bmask <<= 4;
+            asm("add.cc.u32 %0, %0, 0x7f4a7c15; addc.u32 %1, %1, 0x9e3779b9;" : "+r"(su.x), "+r"(su.y));
+            mix64_ptx(su.x, su.y, m1.x, m1.y, m2.x, m2.y, &l1_lo, &l1_hi);
+            stage0_lut_idx_ptx(l0_lo, l0_hi, l1_lo, l1_hi, &boff, &bidx);
+            if (((*(const __local uint *)(lut_b + boff)) >> bidx) & 1u) lm |= 0x40000000u;
+
+            asm("add.cc.u32 %0, %0, 0x7f4a7c15; addc.u32 %1, %1, 0x9e3779b9;" : "+r"(su.x), "+r"(su.y));
+            mix64_ptx(su.x, su.y, m1.x, m1.y, m2.x, m2.y, &l0_lo, &l0_hi);
+            stage0_lut_idx_ptx(l1_lo, l1_hi, l0_lo, l0_hi, &boff, &bidx);
+            if (((*(const __local uint *)(lut_b + boff)) >> bidx) & 1u) lm |= 0x80000000u;
         }
         if (lm != 0u) {
             uint pos = atomic_add(&nsurv, popcount(lm));

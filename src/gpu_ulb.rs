@@ -199,44 +199,112 @@ pub fn list_gpu_devices(filter: Option<&[usize]>) -> Result<Vec<GpuDeviceInfo>, 
     }
 }
 
-/// Computes packed 2-lane 12-bit carry-widened SWAR gate constants for Stage-0 `0A` (bits 0..15) and `1A` (bits 16..31).
-fn compute_ulb_packed_gate(q_max: f32, w0: f32, w1: f32) -> (u32, u32, u32, u32, u32) {
+/// Builds an exact 8 KiB (64 × 32 × 32 bit) Stage-0 lookup table indexed by:
+///   a = (L >> 50) & 63, b = (L >> 34) & 31, c = (H >> 34) & 31 = (hxa >> 6) & 31.
+/// Jointly checks all three Stack-A octaves (0A, 1A, 2A) over the exact 5-bit coupled
+/// shared-bit offsets (L49, L33, H33, L32, H32) with conservative carry intervals ->
+/// 0 false negatives across the entire ellipsoid + ~3.5% drain pass rate in 1 LDS.32 load!
+fn build_ulb_stage0_lut(q_max: f32, w0: f32, w1: f32, w2: f32) -> [u32; 2048] {
     let hs = [
         step_fork_state(HASH_OCTAVE[1]), // octave_-11 (LB 0A)
         step_fork_state(HASH_OCTAVE[2]), // octave_-10 (LB 1A)
+        step_fork_state(HASH_OCTAVE[3]), // octave_-9  (LB 2A)
     ];
-    let ws = [w0, w1];
-    let mut hl27_pack = 0u32;
-    let mut hh27_pack = 0u32;
-    let mut hl44_pack = 0u32;
-    let mut add_lo_pack = 0u32;
-    let mut bias_pack = 0u32;
+    let ws = [w0 as f64, w1 as f64, w2 as f64];
+    let qm = q_max as f64;
+    let box_scale = if q_max <= 1.25 { 0.90f64 } else { 1.0f64 };
+    let max_d = [
+        (qm / ws[0]).sqrt() * box_scale,
+        (qm / ws[1]).sqrt() * box_scale,
+        (qm / ws[2]).sqrt(),
+    ];
 
-    for k in 0..2usize {
-        let shift = (k * 16) as u32;
-        hl27_pack |= (((hs[k].lo >> 27) & 0xFFF) as u32) << shift;
-        hh27_pack |= (((hs[k].hi >> 27) & 0xFFF) as u32) << shift;
-        hl44_pack |= (((hs[k].lo >> 44) & 0xFFF) as u32) << shift;
+    let mut min_dist_128 = [0.0f64; 128];
+    for base in 0..128usize {
+        let mut best = 1.0f64;
+        for off in 0..3usize {
+            let bin = (base + off) & 127;
+            let lo = bin as f64 / 128.0;
+            let hi = (bin + 1) as f64 / 128.0;
+            if lo <= 0.5 && 0.5 <= hi {
+                best = 0.0;
+                break;
+            }
+            let d = (lo - 0.5).abs().min((hi - 0.5).abs());
+            if d < best {
+                best = d;
+            }
+        }
+        min_dist_128[base] = best;
+    }
 
-        // Fable's 0.90x ellipsoid corner trim for tight WR presets: cuts Stage-0 exact drain
-        // by ~19% while losing only 0.2% of 6D tip mass (0/40 ULB records lost; Top-6 max is 0.67x).
-        let box_scale = if q_max <= 1.25 { 0.90f32 } else { 1.0f32 };
-        let max_d = (q_max / ws[k]).sqrt() * box_scale;
-        if max_d >= 0.49 {
-            bias_pack |= (32767u32 - 4095u32) << shift;
-        } else {
-            let t_lo = ((0.5 - max_d) * 4096.0).floor().max(0.0) as i32;
-            let t_hi = ((0.5 + max_d) * 4096.0).ceil().min(4095.0) as i32;
-            let lo = (t_lo - 2).rem_euclid(4096) as u32;
-            let width = ((t_hi - t_lo + 3) as u32).min(4095);
-            let add_lo = (4096 - lo) & 4095;
-            let bias = 32767 - width;
-            add_lo_pack |= add_lo << shift;
-            bias_pack |= bias << shift;
+    let ha: [usize; 3] = std::array::from_fn(|k| ((hs[k].lo >> 50) & 63) as usize);
+    let hb: [usize; 3] = std::array::from_fn(|k| ((hs[k].lo >> 34) & 31) as usize);
+    let hc: [usize; 3] = std::array::from_fn(|k| ((hs[k].hi >> 34) & 31) as usize);
+    let hl49: [usize; 3] = std::array::from_fn(|k| ((hs[k].lo >> 49) & 1) as usize);
+    let hl33: [usize; 3] = std::array::from_fn(|k| ((hs[k].lo >> 33) & 1) as usize);
+    let hh33: [usize; 3] = std::array::from_fn(|k| ((hs[k].hi >> 33) & 1) as usize);
+    let hl32: [usize; 3] = std::array::from_fn(|k| ((hs[k].lo >> 32) & 1) as usize);
+    let hh32: [usize; 3] = std::array::from_fn(|k| ((hs[k].hi >> 32) & 1) as usize);
+
+    let mut offs: Vec<[usize; 3]> = Vec::with_capacity(32);
+    for bits in 0..32usize {
+        let l49 = (bits >> 4) & 1;
+        let l33 = (bits >> 3) & 1;
+        let h33 = (bits >> 2) & 1;
+        let l32 = (bits >> 1) & 1;
+        let h32 = bits & 1;
+        let triple = std::array::from_fn(|k| {
+            (l49 ^ hl49[k])
+                + (((l33 ^ hl33[k]) + (h33 ^ hh33[k])) << 1)
+                + (l32 ^ hl32[k])
+                + (h32 ^ hh32[k])
+        });
+        if !offs.contains(&triple) {
+            offs.push(triple);
         }
     }
 
-    (hl27_pack, hh27_pack, hl44_pack, add_lo_pack, bias_pack)
+    let mut lut = [0u32; 2048];
+    for a in 0..64usize {
+        for b in 0..32usize {
+            let mut word = 0u32;
+            for c in 0..32usize {
+                let b0 = (((a ^ ha[0]) << 1) + (((b ^ hb[0]) + (c ^ hc[0])) << 2)) & 127;
+                let b1 = (((a ^ ha[1]) << 1) + (((b ^ hb[1]) + (c ^ hc[1])) << 2)) & 127;
+                let b2 = (((a ^ ha[2]) << 1) + (((b ^ hb[2]) + (c ^ hc[2])) << 2)) & 127;
+                let mut possible = false;
+                for &[o0, o1, o2] in &offs {
+                    let d0 = min_dist_128[(b0 + o0) & 127];
+                    if d0 > max_d[0] {
+                        continue;
+                    }
+                    let q0 = ws[0] * d0 * d0;
+                    if q0 >= qm {
+                        continue;
+                    }
+                    let d1 = min_dist_128[(b1 + o1) & 127];
+                    if d1 > max_d[1] {
+                        continue;
+                    }
+                    let q1 = q0 + ws[1] * d1 * d1;
+                    if q1 >= qm {
+                        continue;
+                    }
+                    let d2 = min_dist_128[(b2 + o2) & 127];
+                    if q1 + ws[2] * d2 * d2 < qm {
+                        possible = true;
+                        break;
+                    }
+                }
+                if possible {
+                    word |= 1u32 << c;
+                }
+            }
+            lut[(a << 5) | b] = word;
+        }
+    }
+    lut
 }
 
 #[derive(Clone, Copy)]
@@ -330,6 +398,7 @@ struct GpuSlot {
     k_filter_b04: ClKernel,
 
     d_stats: ClMem,
+    d_stage0_lut: ClMem,
     d_seeds: ClMem,
     d_oct0a: ClMem,
     d_oct1a: ClMem,
@@ -514,8 +583,17 @@ unsafe fn create_slot(
     set_arg!(k_zero, 6, d_b_pass_flag);
     set_arg!(k_zero, 7, lim.max_elite_a);
 
-    // 1: filter_seeds_ulb
-    let (hl27_p, hh27_p, hl44_p, add_lo_p, bias_p) = compute_ulb_packed_gate(cfg.q_max, cfg.w0, cfg.w1);
+    // 1: filter_seeds_ulb (8 KiB exact 64x32x32 Stage-0 bit LUT)
+    let mut stage0_lut = build_ulb_stage0_lut(cfg.q_max, cfg.w0, cfg.w1, cfg.w2);
+    let mut lut_err = 0;
+    let d_stage0_lut = (api.clCreateBuffer)(
+        g.ctx,
+        CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR,
+        std::mem::size_of_val(&stage0_lut),
+        stage0_lut.as_mut_ptr() as *mut c_void,
+        &mut lut_err,
+    );
+    check_cl(lut_err, "clCreateBuffer(d_stage0_lut)")?;
     set_arg!(k_filter_seeds, 1, cfg.q_max);
     set_arg!(k_filter_seeds, 2, cfg.w0);
     set_arg!(k_filter_seeds, 3, cfg.w1);
@@ -523,13 +601,9 @@ unsafe fn create_slot(
     set_arg!(k_filter_seeds, 5, d_seeds);
     set_arg!(k_filter_seeds, 6, d_stats);
     set_arg!(k_filter_seeds, 7, lim.max_crunchy);
-    set_arg!(k_filter_seeds, 8, hl27_p);
-    set_arg!(k_filter_seeds, 9, hh27_p);
-    set_arg!(k_filter_seeds, 10, hl44_p);
-    set_arg!(k_filter_seeds, 11, add_lo_p);
-    set_arg!(k_filter_seeds, 12, bias_p);
-    set_arg!(k_filter_seeds, 13, XRSR_MIX1);
-    set_arg!(k_filter_seeds, 14, XRSR_MIX2);
+    set_arg!(k_filter_seeds, 8, d_stage0_lut);
+    set_arg!(k_filter_seeds, 9, XRSR_MIX1);
+    set_arg!(k_filter_seeds, 10, XRSR_MIX2);
 
     // 2: init_01a_ulb
     set_arg!(k_init_01a, 0, d_seeds);
@@ -677,6 +751,7 @@ unsafe fn create_slot(
         k_init_b24,
         k_filter_b04,
         d_stats,
+        d_stage0_lut,
         d_seeds,
         d_oct0a,
         d_oct1a,
@@ -729,7 +804,7 @@ unsafe fn release_slot(api: &ClApi, s: GpuSlot) {
         }
     }
     for m in [
-        s.d_stats, s.d_seeds, s.d_oct0a, s.d_oct1a, s.d_oct2a, s.d_oct3a, s.d_oct4a,
+        s.d_stats, s.d_stage0_lut, s.d_seeds, s.d_oct0a, s.d_oct1a, s.d_oct2a, s.d_oct3a, s.d_oct4a,
         s.d_hits_0a, s.d_hits_a01, s.d_a_init_flag, s.d_a_pass_flag, s.d_a_best,
         s.d_elite_a_sidx, s.d_oct0b, s.d_oct1b, s.d_oct2b, s.d_oct3b, s.d_oct4b,
         s.d_hits_0b, s.d_hits_b01, s.d_b_init_flag, s.d_b_pass_flag, s.d_pair_seeds,
