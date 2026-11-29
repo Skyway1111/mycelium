@@ -33,7 +33,7 @@ use crate::gpu_opencl::{
     CL_DEVICE_MAX_COMPUTE_UNITS, CL_DEVICE_NAME, CL_DEVICE_TYPE_GPU, CL_MEM_COPY_HOST_PTR,
     CL_MEM_READ_ONLY, CL_MEM_READ_WRITE, CL_SUCCESS, CL_TRUE,
 };
-use crate::mc_verify::{init_mc_lut, measure_exact_bounded, ExactBiomeHit, DIM_OVERWORLD};
+use crate::mc_verify::{init_mc_lut, measure_exact_abortable, ExactBiomeHit, DIM_OVERWORLD};
 use crate::rng::{mix64, step_fork_state, HASH_OCTAVE, XRSR_GOLDEN_RATIO, XRSR_MIX1, XRSR_MIX2, XRSR_SILVER_RATIO};
 use crate::web_ui::{json_escape, spawn_http_server};
 
@@ -1619,7 +1619,17 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                 if !rule.keep_hunting_past_wr && cur_best > stop_target {
                     return;
                 }
-                let floor_ref = cur_best.max(min_req);
+                // For mega-biomes (WR >= 300M in LB), exact 1:4 flood-fills take 20-90s each while coarse
+                // (512b grid) takes ~2ms at ±8% accuracy. Floor initial exact-verify at ~48% WR so CPU workers
+                // never lock up measuring 10-40% hits, and cap concurrent exact verifies to 1 per mega-biome
+                // (unless it's a >=90% WR contender) so the other CPU cores keep draining the GPU at full speed!
+                let mega_biome = large && wr >= 200_000_000;
+                let mega_floor = if large && wr >= 300_000_000 {
+                    (wr as f64 * 0.72) as u64
+                } else {
+                    0
+                };
+                let floor_ref = cur_best.max(min_req).max(mega_floor);
                 let ratio = rule
                     .coarse_ratio
                     .filter(|&r| r.is_finite())
@@ -1642,18 +1652,28 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                     return;
                 }
                 // Prevent redundant concurrent multi-second exact flood-fills on smaller candidates for the same biome!
-                let infl = in_flight_tbl[bidx].load(Ordering::Relaxed);
-                if infl > 0 && coarse_area <= (infl as f64 * 0.92) as u64 {
-                    return;
+                let wr_contender = wr > 0 && coarse_area >= (wr as f64 * 0.90) as u64;
+                if mega_biome && !wr_contender {
+                    if in_flight_tbl[bidx]
+                        .compare_exchange(0, coarse_area, Ordering::AcqRel, Ordering::Relaxed)
+                        .is_err()
+                    {
+                        return;
+                    }
+                } else {
+                    let infl = in_flight_tbl[bidx].load(Ordering::Relaxed);
+                    if infl > 0 && coarse_area <= (infl as f64 * 0.92) as u64 {
+                        return;
+                    }
+                    in_flight_tbl[bidx].fetch_max(coarse_area, Ordering::Relaxed);
                 }
                 claimed_tbl[bidx].fetch_max(coarse_area, Ordering::Relaxed);
-                in_flight_tbl[bidx].fetch_max(coarse_area, Ordering::Relaxed);
 
                 let spec = &ALL_BIOMES[bidx];
                 let eff_y = rule.sample_y.unwrap_or(sample_y);
                 let max_cells = if large { 200_000_000 } else { 20_000_000 };
                 let (vx, vz) = if is_orig { (0, 0) } else { (block_x, block_z) };
-                let exact_opt = measure_exact_bounded(
+                let exact_opt = measure_exact_abortable(
                     seed,
                     large,
                     DIM_OVERWORLD,
@@ -1663,6 +1683,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                     vz,
                     max_cells,
                     if is_orig { true } else { bounded },
+                    Some(&stop_w),
                 );
                 let _ = in_flight_tbl[bidx].compare_exchange(
                     coarse_area,

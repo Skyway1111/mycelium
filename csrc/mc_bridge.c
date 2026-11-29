@@ -582,6 +582,7 @@ uint64_t mc_measure_exact(
     int32_t start_bz,
     uint64_t max_cells,
     int bounded,
+    const volatile uint8_t *cancel_flag,
     int32_t *out_min_bx,
     int32_t *out_max_bx,
     int32_t *out_min_bz,
@@ -639,7 +640,12 @@ uint64_t mc_measure_exact(
     static const int DX[4] = {0, 0, -1, 1};
     static const int DZ[4] = {-1, 1, 0, 0};
 
+    uint64_t iters = 0;
     while (sp > 0) {
+        if (cancel_flag && ((++iters & 4095ULL) == 0) && *cancel_flag) {
+            count = 0;
+            break;
+        }
         sp--;
         int32_t x = sx[sp], z = sz[sp];
         int is_real = 0;

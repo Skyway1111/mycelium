@@ -52,6 +52,7 @@ extern "C" {
         start_bz: i32,
         max_cells: u64,
         bounded: c_int,
+        cancel_flag: *const u8,
         out_min_bx: *mut i32,
         out_max_bx: *mut i32,
         out_min_bz: *mut i32,
@@ -202,6 +203,7 @@ pub fn measure_exact_capped(
             start_bz,
             limit,
             bounded as c_int,
+            std::ptr::null(),
             &mut min_x,
             &mut max_x,
             &mut min_z,
@@ -237,12 +239,42 @@ pub fn measure_exact_bounded(
     max_cells: u64,
     bounded: bool,
 ) -> Option<ExactBiomeHit> {
+    measure_exact_abortable(
+        seed,
+        large,
+        dim,
+        target,
+        sample_y,
+        start_bx,
+        start_bz,
+        max_cells,
+        bounded,
+        None,
+    )
+}
+
+pub fn measure_exact_abortable(
+    seed: u64,
+    large: bool,
+    dim: i32,
+    target: i32,
+    sample_y: i32,
+    start_bx: i32,
+    start_bz: i32,
+    max_cells: u64,
+    bounded: bool,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+) -> Option<ExactBiomeHit> {
     let mut min_x = 0i32;
     let mut max_x = 0i32;
     let mut min_z = 0i32;
     let mut max_z = 0i32;
     let mut limit = max_cells.max(1);
+    let cancel_ptr = cancel.map_or(std::ptr::null(), |b| b as *const std::sync::atomic::AtomicBool as *const u8);
     let area = loop {
+        if cancel.map_or(false, |b| b.load(std::sync::atomic::Ordering::Relaxed)) {
+            return None;
+        }
         let measured = unsafe {
             mc_measure_exact(
                 seed,
@@ -254,13 +286,14 @@ pub fn measure_exact_bounded(
                 start_bz,
                 limit,
                 bounded as c_int,
+                cancel_ptr,
                 &mut min_x,
                 &mut max_x,
                 &mut min_z,
                 &mut max_z,
             )
         };
-        if measured / 16 < limit || crate::biomes::find_biome_by_id(target).is_none() {
+        if measured == 0 || measured / 16 < limit || crate::biomes::find_biome_by_id(target).is_none() {
             break measured;
         }
         limit = limit.checked_mul(2)?;

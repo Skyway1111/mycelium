@@ -601,7 +601,17 @@ pub fn score_crt_collision(
 
     if n_broad > 0 {
         let cell_a = ch.scan_noise.cell_quarts(large);
-        let coarse_step_q = if matches!(ch.kind, DualChannelKind::WExt | DualChannelKind::EExt) {
+        let max_wr: u64 = (0..n_broad)
+            .map(|i| biomes[broad_map[i]].wr_target(large, false))
+            .max()
+            .unwrap_or(0);
+        // Scale coarse grid so max_cells=16,000 ALWAYS exceeds 3x WR (fixes 262M E_EXT ceiling on 885M Deep Dark
+        // and 1.05B C_EXT/T_EXT ceiling on 1.44B Dripstone / 1.24B Warm Ocean / 1.20B Desert!).
+        let coarse_step_q = if large && max_wr >= 400_000_000 {
+            128 // 512b cells -> 4.19B blocks^2 ceiling, 4-16x faster coarse flood-fill
+        } else if large && max_wr >= 150_000_000 {
+            64 // 256b cells -> 1.05B blocks^2 ceiling (covers Swamp/Mangrove/Lush/Snowy Plains)
+        } else if matches!(ch.kind, DualChannelKind::WExt | DualChannelKind::EExt) {
             if large { 32 } else { 12 }
         } else if large {
             64
