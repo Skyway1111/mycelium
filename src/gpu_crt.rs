@@ -212,8 +212,8 @@ pub fn build_dual_channels(focus: Option<&[String]>, large: bool) -> Vec<DualCha
             sum: 0.465,
             ab01: 0.62,
             ab_cut: 0.30,
-            pos: &["cherry_grove", "meadow", "jagged_peaks", "stony_peaks", "frozen_peaks", "windswept_savanna", "windswept_hills", "windswept_forest", "windswept_gravelly_hills", "savanna_plateau", "pale_garden"],
-            neg: &["sulfur_caves", "cherry_grove", "meadow", "jagged_peaks", "stony_peaks", "frozen_peaks", "windswept_savanna", "windswept_hills", "windswept_forest", "windswept_gravelly_hills", "savanna_plateau", "pale_garden"],
+            pos: &["cherry_grove", "frozen_peaks", "windswept_savanna", "meadow", "stony_peaks", "windswept_hills", "windswept_forest", "windswept_gravelly_hills", "savanna_plateau", "pale_garden"],
+            neg: &["sulfur_caves", "jagged_peaks", "meadow", "stony_peaks", "windswept_hills", "windswept_forest", "windswept_gravelly_hills", "savanna_plateau", "pale_garden"],
         },
         Def {
             kind: DualChannelKind::WFlat,
