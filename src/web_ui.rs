@@ -235,7 +235,8 @@ const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
         <option value="0">Manual</option>
       </select>
       <button onclick="refresh()">Refresh Now</button>
-      <a class="btn" href="/api/log" target="_blank">Raw Log</a>
+      <button onclick="exportMergedLog()">Export All Hits</button>
+      <a class="btn" href="/api/log" target="_blank">Local Log</a>
     </div>
   </div>
 
@@ -262,7 +263,7 @@ const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
             <th>Dims (blocks)</th>
             <th>Seed (click to copy)</th>
             <th>Centroid /tp (click to copy)</th>
-            <th>CRT Scores</th>
+            <th>CRT / Node</th>
             <th>Status</th>
           </tr>
         </thead>
@@ -275,7 +276,7 @@ const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
 
 <script>
 const WR_TARGET = 211308216;
-let DATA = null;
+let MERGED = null;
 let timer = null;
 
 function fmtSeeds(n) {
@@ -305,21 +306,91 @@ function copyText(txt, label) {
     setTimeout(() => t.classList.remove('show'), 1800);
   });
 }
+function exportMergedLog() {
+  if (!MERGED) return;
+  const lines = MERGED.hits.map(h => `${h.tag} ${h.seed} ${h.x} ${h.z} ${h.area} ${h.w}x${h.h} # ${h.node} A=${h.a04} B=${h.b04} C=${h.coll}`);
+  const blob = new Blob([(lines.join('\n') || '# no verified hits yet') + '\n'], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'ulb_cluster_hits.log';
+  a.click();
+}
+
+function mergeCluster(nodes, failedPeers) {
+  const allGpus = [];
+  const allHits = [];
+  const seenParts = new Set();
+  const seenS0 = new Set();
+  const startSeeds = new Set();
+  let overlapErr = false;
+
+  let agg_bps = 0, tot_raw = 0, tot_cr = 0, tot_0a = 0, tot_a01 = 0, tot_ela = 0;
+  let tot_pairs = 0, tot_crt = 0, replays = 0, best_est = 0, best_exact = 0;
+  let hourly_rate = 0, est_spend = 0, max_elapsed = 0;
+
+  for (const n of nodes) {
+    const nodeName = n.node || 'pod0';
+    if (n.start_seed) startSeeds.add(String(n.start_seed));
+    agg_bps += n.agg_bps || 0;
+    tot_raw += n.tot_raw || 0;
+    tot_cr += n.tot_cr || 0;
+    tot_0a += n.tot_0a || 0;
+    tot_a01 += n.tot_a01 || 0;
+    tot_ela += n.tot_ela || 0;
+    tot_pairs += n.tot_pairs || 0;
+    tot_crt += n.tot_crt || 0;
+    replays += n.replays || 0;
+    best_est = Math.max(best_est, n.best_est || 0);
+    best_exact = Math.max(best_exact, n.best_exact || 0);
+    hourly_rate += n.hourly_rate || 0;
+    est_spend += n.est_spend || 0;
+    max_elapsed = Math.max(max_elapsed, n.elapsed_secs || 0);
+
+    for (const g of (n.gpus || [])) {
+      if (seenParts.has(g.partition) || seenS0.has(g.part_start_hex)) overlapErr = true;
+      seenParts.add(g.partition);
+      seenS0.add(g.part_start_hex);
+      allGpus.push({ ...g, node: nodeName });
+    }
+    for (const h of (n.hits || [])) {
+      allHits.push({ ...h, node: nodeName });
+    }
+  }
+  allGpus.sort((a, b) => a.partition - b.partition);
+  allHits.sort((a, b) => b.area - a.area);
+
+  const primary = nodes[0];
+  const disjointOk = !overlapErr && allGpus.length > 0 && (nodes.length <= 1 || startSeeds.size === 1);
+  return {
+    nodeCount: nodes.length,
+    failedPeers,
+    preset: primary.preset,
+    q_max: primary.q_max,
+    min_report: primary.min_report,
+    disjoint_verified: disjointOk,
+    elapsed_secs: max_elapsed,
+    agg_bps, tot_raw, tot_cr, tot_0a, tot_a01, tot_ela, tot_pairs, tot_crt,
+    replays, best_est, best_exact, hourly_rate, est_spend,
+    gpus: allGpus,
+    hits: allHits,
+  };
+}
 
 function render() {
-  if (!DATA) return;
-  const d = DATA;
+  if (!MERGED) return;
+  const d = MERGED;
   const disjointBadge = d.disjoint_verified
-    ? '<span class="pill ok">DISJOINT RANGES VERIFIED (0% OVERLAP)</span>'
-    : '<span class="pill wr">CHECK PARTITIONS</span>';
+    ? `<span class="pill ok">CLUSTER AUDIT: ${d.gpus.length}/${d.gpus.length} GPUs ACROSS ${d.nodeCount} POD(S) DISJOINT (0% OVERLAP)</span>`
+    : '<span class="pill wr">WARNING: PARTITION OVERLAP OR SEED MISMATCH</span>';
+  const failNote = d.failedPeers > 0 ? ` · <span class="pill wr">${d.failedPeers} peer offline</span>` : '';
   document.getElementById('subline').innerHTML =
-    `preset=${d.preset} · q_max=${d.q_max.toFixed(2)} · min_report=${(d.min_report/1e6).toFixed(1)}M · ${d.gpus.length} GPU(s) · ${disjointBadge} · updated ${new Date().toLocaleTimeString()}`;
+    `preset=${d.preset} · q_max=${d.q_max.toFixed(2)} · min_report=${(d.min_report/1e6).toFixed(1)}M · ${disjointBadge}${failNote} · updated ${new Date().toLocaleTimeString()}`;
 
   const spendHtml = d.hourly_rate > 0
-    ? `<div class="stat"><div class="k">Est. Cloud Spend</div><div class="v">$${d.est_spend.toFixed(2)}</div><div class="s">$${d.hourly_rate.toFixed(2)}/hr · ${(d.agg_bps*3.6/d.hourly_rate).toFixed(0)} T/$</div></div>`
+    ? `<div class="stat"><div class="k">Est. Cluster Spend</div><div class="v">$${d.est_spend.toFixed(2)}</div><div class="s">$${d.hourly_rate.toFixed(2)}/hr · ${(d.agg_bps*3.6/d.hourly_rate).toFixed(0)} T/$</div></div>`
     : '';
   document.getElementById('stats').innerHTML = `
-    <div class="stat"><div class="k">Aggregate Speed</div><div class="v" style="color:var(--accent)">${d.agg_bps.toFixed(1)} B/s</div><div class="s">${(d.agg_bps * 3.6).toFixed(2)} T seeds/hr</div></div>
+    <div class="stat"><div class="k">Cluster Speed</div><div class="v" style="color:var(--accent)">${d.agg_bps.toFixed(1)} B/s</div><div class="s">${(d.agg_bps * 3.6).toFixed(2)} T seeds/hr (${d.gpus.length} GPUs)</div></div>
     <div class="stat"><div class="k">Raw Seeds Scanned</div><div class="v">${fmtSeeds(d.tot_raw)}</div><div class="s">Partitioned 2^58/GPU</div></div>
     <div class="stat"><div class="k">Elapsed</div><div class="v">${fmtTime(d.elapsed_secs)}</div><div class="s">Replays: ${d.replays}</div></div>
     <div class="stat wr-box"><div class="k">Best Exact Verified</div><div class="v" style="color:#fbbf24">${fmtArea(d.best_exact)}</div><div class="s">Best Tier-2 est: ${fmtArea(d.best_est)}</div></div>
@@ -343,8 +414,8 @@ function render() {
   document.getElementById('gpus').innerHTML = d.gpus.map(g => `
     <div class="gpu">
       <div>
-        <div class="name">GPU${g.id}: ${g.name} <span class="pill ok">P${g.partition}</span></div>
-        <div class="meta">${g.cus} SMs · batches: ${g.batches.toLocaleString()} · range [${g.part_start_hex}..+${g.batches}]</div>
+        <div class="name">${g.node} · GPU${g.id}: ${g.name} <span class="pill ok">P${g.partition}</span></div>
+        <div class="meta">${g.cus} SMs · batches: ${g.batches.toLocaleString()} · s0=${g.part_start_hex}</div>
       </div>
       <div class="rate">${g.bps.toFixed(1)} B/s<div class="meta">${fmtSeeds(g.raw_seeds)}</div></div>
     </div>
@@ -360,11 +431,10 @@ function render() {
     <div class="fstep"><div class="k">Stage 6 CPU CRT</div><div class="v">${d.tot_crt.toLocaleString()}</div><div class="s">${(d.tot_crt / el).toFixed(2)} cands/s</div></div>
   `;
 
-  const hits = [...d.hits].sort((a, b) => b.area - a.area);
-  document.getElementById('hitCount').textContent = `${hits.length} verified hit(s)`;
-  document.getElementById('tbody').innerHTML = hits.length === 0
-    ? `<tr><td colspan="8" style="color:var(--muted);text-align:center;padding:24px;">Hunting across ${d.gpus.length} GPU(s) — waiting for first &ge; ${(d.min_report/1e6).toFixed(1)}M ULB island...</td></tr>`
-    : hits.map((h, i) => {
+  document.getElementById('hitCount').textContent = `${d.hits.length} verified hit(s) across ${d.nodeCount} pod(s)`;
+  document.getElementById('tbody').innerHTML = d.hits.length === 0
+    ? `<tr><td colspan="8" style="color:var(--muted);text-align:center;padding:24px;">Hunting across ${d.gpus.length} GPU(s) on ${d.nodeCount} pod(s) — waiting for first &ge; ${(d.min_report/1e6).toFixed(1)}M ULB island...</td></tr>`
+    : d.hits.map((h, i) => {
         const isWr = h.area > WR_TARGET;
         const isMonster = h.area >= 200000000;
         const p = (h.area / WR_TARGET * 100).toFixed(2);
@@ -377,8 +447,8 @@ function render() {
           <td class="mono">${p}%</td>
           <td class="mono">${h.w.toLocaleString()} &times; ${h.h.toLocaleString()}</td>
           <td><span class="mono copy" onclick="copyText('${h.seed}','seed')">${h.seed}</span></td>
-          <td><span class="mono copy" onclick="copyText('${tp}','/tp command')">(${h.x.toLocaleString()}, ${h.z.toLocaleString()})</span></td>
-          <td class="mono">A=${h.a04} B=${h.b04} C=${h.coll}</td>
+          <td><span class="mono copy" title="Click to copy ${tp}" onclick="copyText('${tp}','/tp command')">(${h.x.toLocaleString()}, ${h.z.toLocaleString()})</span></td>
+          <td class="mono">A=${h.a04} B=${h.b04} C=${h.coll} · ${h.node}</td>
           <td>${pill}</td>
         </tr>`;
       }).join('');
@@ -388,8 +458,26 @@ async function refresh() {
   try {
     const r = await fetch('/api/status', { cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    DATA = await r.json();
-    document.getElementById('dot').style.background = 'var(--green)';
+    const local = await r.json();
+    const urlPeers = (new URLSearchParams(window.location.search).get('peers') || '')
+      .split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean);
+    const peerList = [...new Set([...(local.peers || []), ...urlPeers])];
+    const nodes = [local];
+    let failedPeers = 0;
+    if (peerList.length > 0) {
+      const results = await Promise.allSettled(
+        peerList.map(u => fetch(u + '/api/status', { cache: 'no-store' }).then(res => {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.json();
+        }))
+      );
+      for (const res of results) {
+        if (res.status === 'fulfilled') nodes.push(res.value);
+        else failedPeers++;
+      }
+    }
+    MERGED = mergeCluster(nodes, failedPeers);
+    document.getElementById('dot').style.background = failedPeers > 0 ? 'var(--gold)' : 'var(--green)';
     render();
   } catch (e) {
     document.getElementById('dot').style.background = 'var(--red)';

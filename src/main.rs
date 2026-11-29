@@ -32,12 +32,15 @@ USAGE:
 
 OPTIONS:
   --gpus <all|0,1,...>         OpenCL GPU indices to use (default: all)
-  --preset <whale|wide>        whale (default: max 200M+ ULB whales/hr) or wide (40/40 recall)
+  --preset <wr|whale|wide>     wr (turbo 200M+ WRs/hr, q<=1.15), whale (default, 19/20 Top20), wide (40/40)
   --q-max <float>              Override Stage-0 quadratic phase threshold (default: 1.50)
   --s8a <float>                Override Stage-2 0A 8-term score threshold (default: -14.95)
   --a04 <int>                  Override Stage-4 A04 count threshold (default: 40)
   --min-size <blocks>          Minimum exact verified area in blocks^2 to report (default: 175000000)
-  --start <seed>               Starting 64-bit seed (default: random)
+  --start <seed>               Starting 64-bit seed (shared across cluster pods!)
+  --node <name>                Node label for multi-pod dashboard (default: pod0)
+  --part-offset <N>            Global 2^58-seed partition offset (e.g. 0 for pod0, 4 for pod1)
+  --peers <url1,url2,...>      Peer pod base URLs to stream & merge into the live HTTP dashboard
   --threads <N>                CPU threads for CRT + async 3-tier verifier (default: all logical cores)
   --secs <N>                   Stop after N seconds (default: run forever)
   --out <file>                 Append verified hits to file (default: ulb_hits.log)
@@ -48,7 +51,22 @@ OPTIONS:
     );
 }
 
-fn parse_config(args: &[String]) -> (UlbConfig, Option<Vec<usize>>, u64, usize, Option<f64>, Option<String>, Option<String>, f64, usize) {
+struct CliOpts {
+    cfg: UlbConfig,
+    gpu_filter: Option<Vec<usize>>,
+    start_seed: u64,
+    threads: usize,
+    secs: Option<f64>,
+    out_path: Option<String>,
+    http_bind: Option<String>,
+    hourly_rate: f64,
+    node_name: String,
+    part_offset: usize,
+    peers: Vec<String>,
+    exact_top: usize,
+}
+
+fn parse_config(args: &[String]) -> CliOpts {
     let mut cfg = UlbConfig::white_whale();
     let mut gpu_filter: Option<Vec<usize>> = None;
     let mut start_seed = random_seed();
@@ -57,6 +75,9 @@ fn parse_config(args: &[String]) -> (UlbConfig, Option<Vec<usize>>, u64, usize, 
     let mut out_path: Option<String> = None;
     let mut http_bind: Option<String> = None;
     let mut hourly_rate: f64 = 0.0;
+    let mut node_name = "pod0".to_string();
+    let mut part_offset = 0usize;
+    let mut peers: Vec<String> = Vec::new();
     let mut exact_top = 3usize;
 
     // First pass for --preset so overrides always win
@@ -64,9 +85,10 @@ fn parse_config(args: &[String]) -> (UlbConfig, Option<Vec<usize>>, u64, usize, 
     while i < args.len() {
         if args[i] == "--preset" && i + 1 < args.len() {
             cfg = match args[i + 1].as_str() {
+                "wr" => UlbConfig::wr(),
                 "whale" => UlbConfig::white_whale(),
                 "wide" => UlbConfig::wide(),
-                other => panic!("unknown preset '{}', use whale or wide", other),
+                other => panic!("unknown preset '{}', use wr, whale, or wide", other),
             };
         }
         i += 1;
@@ -92,6 +114,16 @@ fn parse_config(args: &[String]) -> (UlbConfig, Option<Vec<usize>>, u64, usize, 
             "--a04" => { i += 1; cfg.min_a04 = args[i].parse().expect("invalid --a04"); }
             "--min-size" => { i += 1; cfg.min_report_area = args[i].parse().expect("invalid --min-size"); }
             "--start" => { i += 1; start_seed = args[i].parse::<i64>().expect("invalid --start") as u64; }
+            "--node" => { i += 1; node_name = args[i].clone(); }
+            "--part-offset" => { i += 1; part_offset = args[i].parse().expect("invalid --part-offset"); }
+            "--peers" => {
+                i += 1;
+                peers = args[i]
+                    .split(',')
+                    .map(|s| s.trim().trim_end_matches('/').to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+            }
             "--threads" => { i += 1; threads = args[i].parse().expect("invalid --threads"); }
             "--secs" => { i += 1; secs = Some(args[i].parse().expect("invalid --secs")); }
             "--out" => { i += 1; out_path = Some(args[i].clone()); }
@@ -103,7 +135,20 @@ fn parse_config(args: &[String]) -> (UlbConfig, Option<Vec<usize>>, u64, usize, 
         i += 1;
     }
 
-    (cfg, gpu_filter, start_seed, threads, secs, out_path, http_bind, hourly_rate, exact_top)
+    CliOpts {
+        cfg,
+        gpu_filter,
+        start_seed,
+        threads,
+        secs,
+        out_path,
+        http_bind,
+        hourly_rate,
+        node_name,
+        part_offset,
+        peers,
+        exact_top,
+    }
 }
 
 fn main() {
@@ -115,24 +160,36 @@ fn main() {
 
     match args[0].as_str() {
         "hunt" => {
-            let (cfg, gpu_filter, start_seed, threads, secs, out_path, http_bind, hourly_rate, _) = parse_config(&args[1..]);
-            let out = out_path.or_else(|| Some("ulb_hits.log".to_string()));
-            if let Err(e) = gpu_ulb::run_ulb_hunt(cfg, gpu_filter, start_seed, threads, secs, out, http_bind, hourly_rate) {
+            let o = parse_config(&args[1..]);
+            let out = o.out_path.or_else(|| Some("ulb_hits.log".to_string()));
+            if let Err(e) = gpu_ulb::run_ulb_hunt(
+                o.cfg,
+                o.gpu_filter,
+                o.start_seed,
+                o.threads,
+                o.secs,
+                out,
+                o.http_bind,
+                o.hourly_rate,
+                o.node_name,
+                o.part_offset,
+                o.peers,
+            ) {
                 eprintln!("Hunt error: {}", e);
                 std::process::exit(1);
             }
         }
         "verify" => {
-            let (cfg, _, _, _, _, _, _, _, exact_top) = parse_config(&args[1..]);
+            let o = parse_config(&args[1..]);
             let records = load_ulb_records();
-            if let Err(e) = gpu_ulb::verify_ulb_records_gpu(&records, &cfg, exact_top) {
+            if let Err(e) = gpu_ulb::verify_ulb_records_gpu(&records, &o.cfg, o.exact_top) {
                 eprintln!("Verify error: {}", e);
                 std::process::exit(1);
             }
         }
         "profile" => {
-            let (cfg, _, start_seed, _, secs, _, _, _, _) = parse_config(&args[1..]);
-            if let Err(e) = gpu_ulb::profile_ulb_gpu(&cfg, secs.unwrap_or(5.0), start_seed) {
+            let o = parse_config(&args[1..]);
+            if let Err(e) = gpu_ulb::profile_ulb_gpu(&o.cfg, o.secs.unwrap_or(5.0), o.start_seed) {
                 eprintln!("Profile error: {}", e);
                 std::process::exit(1);
             }

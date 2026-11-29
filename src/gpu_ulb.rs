@@ -1075,7 +1075,7 @@ struct GpuTelemetry {
     replays: AtomicU64,
 }
 
-/// Multi-GPU ULB White-Whale Hunter with strictly disjoint per-GPU seed partitions & live HTTP dashboard!
+/// Multi-GPU ULB White-Whale Hunter with strictly disjoint cluster-wide per-GPU seed partitions & unified HTTP dashboard!
 pub fn run_ulb_hunt(
     cfg: UlbConfig,
     gpu_filter: Option<Vec<usize>>,
@@ -1085,29 +1085,37 @@ pub fn run_ulb_hunt(
     output_path: Option<String>,
     http_bind: Option<String>,
     hourly_rate: f64,
+    node_name: String,
+    part_offset: usize,
+    peers: Vec<String>,
 ) -> Result<Vec<VerifiedIsland>, String> {
     let devs = list_gpu_devices(gpu_filter.as_deref())?;
     let lim = UlbLimits::for_config(&cfg);
     let api = Arc::new(unsafe { ClApi::load()? });
 
-    // Strict per-GPU seed-space partitioning: 2^58 raw seeds (~288 Q) per GPU.
+    // Strict cluster-wide per-GPU seed-space partitioning: 2^58 raw seeds (~288 Q) per GPU.
     // Because XRSR_GOLDEN_RATIO is odd (gcd = 1 mod 2^64), s_base + idx * GOLDEN_RATIO is a bijection on u64,
-    // guaranteeing 0% seed overlap across up to 64 GPUs with zero cross-GPU atomic contention.
-    if devs.len() > 64 {
-        return Err(format!("Too many GPUs ({}) for 2^58 seed partitions", devs.len()));
+    // guaranteeing 0% seed overlap across up to 64 GPUs across multiple pods sharing the same --start seed.
+    if part_offset + devs.len() > 64 {
+        return Err(format!(
+            "Partition range P{}..P{} exceeds 64 disjoint 2^58-seed slots",
+            part_offset,
+            part_offset + devs.len()
+        ));
     }
     const PART_SEEDS_PER_GPU: u64 = 1u64 << 58;
     let s_base = start_seed ^ XRSR_SILVER_RATIO;
     let part_stride_s0 = PART_SEEDS_PER_GPU.wrapping_mul(XRSR_GOLDEN_RATIO);
     let s_stride = lim.batch_raw_seeds.wrapping_mul(XRSR_GOLDEN_RATIO);
 
-    // Explicit startup audit: distinct OpenCL device handles, disjoint index intervals, distinct starting seeds.
+    // Explicit startup audit: distinct OpenCL device handles, disjoint global partitions, distinct starting seeds.
     let mut part_starts: Vec<u64> = Vec::with_capacity(devs.len());
-    for (p, d) in devs.iter().enumerate() {
-        if devs[..p].iter().any(|prev| prev.dev == d.dev) {
+    for (i, d) in devs.iter().enumerate() {
+        if devs[..i].iter().any(|prev| prev.dev == d.dev) {
             return Err(format!("Duplicate OpenCL device handle detected at GPU {} ({})", d.index, d.name));
         }
-        let ps0 = s_base.wrapping_add((p as u64).wrapping_mul(part_stride_s0));
+        let global_p = part_offset + i;
+        let ps0 = s_base.wrapping_add((global_p as u64).wrapping_mul(part_stride_s0));
         if part_starts.contains(&ps0) {
             return Err(format!("Partition start seed collision at GPU {}!", d.index));
         }
@@ -1120,14 +1128,18 @@ pub fn run_ulb_hunt(
     let n_ver_workers = (max_workers.saturating_sub(n_crt_workers)).clamp(1, 8);
 
     println!(
-        "=== MYCELIUM ULB WHITE-WHALE HUNTER | preset={} | {} GPU(s) + {} AVX-512 workers ({} CRT + {} verify) ===",
-        cfg.name, devs.len(), n_crt_workers + n_ver_workers, n_crt_workers, n_ver_workers
+        "=== MYCELIUM ULB WHITE-WHALE HUNTER [{}] | preset={} | {} GPU(s) + {} AVX-512 workers ({} CRT + {} verify) ===",
+        node_name, cfg.name, devs.len(), n_crt_workers + n_ver_workers, n_crt_workers, n_ver_workers
     );
-    println!("  [PARTITION AUDIT] PASS — {} distinct OpenCL devices, strictly disjoint 2^58-seed partitions (0% overlap)", devs.len());
-    for (p, d) in devs.iter().enumerate() {
+    println!(
+        "  [PARTITION AUDIT] PASS — {} distinct OpenCL devices, global partitions P{}..P{} (strictly disjoint 2^58-seed ranges, 0% overlap)",
+        devs.len(), part_offset, part_offset + devs.len() - 1
+    );
+    for (i, d) in devs.iter().enumerate() {
+        let gp = part_offset + i;
         println!(
             "  [GPU {} | P{}] {} ({} SMs) | range=[{}*2^58 .. {}*2^58) s0=0x{:016x}",
-            d.index, p, d.name, d.cus, p, p + 1, part_starts[p]
+            d.index, gp, d.name, d.cus, gp, gp + 1, part_starts[i]
         );
     }
     println!(
@@ -1154,12 +1166,12 @@ pub fn run_ulb_hunt(
     let gpu_stats: Arc<Vec<GpuTelemetry>> = Arc::new(
         devs.iter()
             .enumerate()
-            .map(|(p, d)| GpuTelemetry {
+            .map(|(i, d)| GpuTelemetry {
                 id: d.index,
                 name: d.name.clone(),
                 cus: d.cus,
-                partition: p,
-                part_start_s0: part_starts[p],
+                partition: part_offset + i,
+                part_start_s0: part_starts[i],
                 raw_seeds: AtomicU64::new(0),
                 batches: AtomicU64::new(0),
                 replays: AtomicU64::new(0),
@@ -1326,6 +1338,9 @@ pub fn run_ulb_hunt(
         let bx = Arc::clone(&best_exact);
         let gs = Arc::clone(&gpu_stats);
         let hr = Arc::clone(&hit_records);
+        let node_c = node_name.clone();
+        let peers_c = peers.clone();
+        let start_seed_i64 = start_seed as i64;
         let snap = Arc::new(move || {
             let el = se.lock().unwrap().elapsed().as_secs_f64().max(1e-6);
             let raw = tr.load(Ordering::Relaxed);
@@ -1335,7 +1350,18 @@ pub fn run_ulb_hunt(
             use std::fmt::Write as _;
             let _ = write!(
                 s,
-                "{{\"preset\":\"{}\",\"q_max\":{:.4},\"min_report\":{},\"disjoint_verified\":true,\"elapsed_secs\":{:.2},\"agg_bps\":{:.3},\"tot_raw\":{},\"tot_cr\":{},\"tot_0a\":{},\"tot_a01\":{},\"tot_ela\":{},\"tot_pairs\":{},\"tot_crt\":{},\"replays\":{},\"best_est\":{},\"best_exact\":{},\"hourly_rate\":{:.4},\"est_spend\":{:.4},\"gpus\":[",
+                "{{\"node\":\"{}\",\"start_seed\":\"{}\",\"part_offset\":{},\"peers\":[",
+                json_escape(&node_c),
+                start_seed_i64,
+                part_offset,
+            );
+            for (i, pu) in peers_c.iter().enumerate() {
+                if i > 0 { s.push(','); }
+                let _ = write!(s, "\"{}\"", json_escape(pu));
+            }
+            let _ = write!(
+                s,
+                "],\"preset\":\"{}\",\"q_max\":{:.4},\"min_report\":{},\"disjoint_verified\":true,\"elapsed_secs\":{:.2},\"agg_bps\":{:.3},\"tot_raw\":{},\"tot_cr\":{},\"tot_0a\":{},\"tot_a01\":{},\"tot_ela\":{},\"tot_pairs\":{},\"tot_crt\":{},\"replays\":{},\"best_est\":{},\"best_exact\":{},\"hourly_rate\":{:.4},\"est_spend\":{:.4},\"gpus\":[",
                 json_escape(cfg.name),
                 cfg.q_max,
                 cfg.min_report_area,
