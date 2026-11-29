@@ -361,14 +361,26 @@ inline void stage0_lut_idx_ptx(
         "  shr.u32        t0, l_hi, 11;\n\t"
         "  and.b32        t1, l_hi, 0x7c;\n\t"
         "  lop3.b32       %0, t0, 0x1f80, t1, 0xea;\n\t"
-        "  shr.u32        t0, hx_lo, 6;\n\t"
-        "  and.b32        %1, t0, 31;\n\t"
+        "  shr.u32        %1, hx_lo, 6;\n\t"
         "}\n\t"
         : "=r"(boff), "=r"(bidx)
         : "r"(lc_lo), "r"(lc_hi), "r"(h_lo), "r"(h_hi)
     );
     *out_byte_off = boff;
     *out_bidx = bidx;
+}
+
+inline uint lut_shift_in_ptx(uint lm, uint word, uint bidx) {
+    asm(
+        "{\n\t"
+        "  .reg .u32 r;\n\t"
+        "  shf.r.wrap.b32 r, %1, %1, %2;\n\t"
+        "  shf.r.wrap.b32 %0, %0, r, 1;\n\t"
+        "}\n\t"
+        : "+r"(lm)
+        : "r"(word), "r"(bidx)
+    );
+    return lm;
 }
 
 __kernel __attribute__((reqd_work_group_size(256, 1, 1)))
@@ -407,29 +419,32 @@ void filter_seeds_ulb(
         uint lm = 0u;
         #pragma unroll 1
         for (uint g = 0u; g < 8u; g++) {
-            uint boff, bidx;
-            // Shift-right-4 + fixed bits 28..31: preserves exact seed order 0..31 & cuts 77-op epilogue to 3-4 ops!
-            lm >>= 4;
+            uint boff, bi0, bi1, bi2, bi3;
+            uint w0, w1, w2, w3;
 
             asm("add.cc.u32 %0, %0, 0x7f4a7c15; addc.u32 %1, %1, 0x9e3779b9;" : "+r"(su.x), "+r"(su.y));
             mix64_ptx(su.x, su.y, m1.x, m1.y, m2.x, m2.y, &l1_lo, &l1_hi);
-            stage0_lut_idx_ptx(l0_lo, l0_hi, l1_lo, l1_hi, &boff, &bidx);
-            if (((*(const __local uint *)(lut_b + boff)) >> bidx) & 1u) lm |= 0x10000000u;
+            stage0_lut_idx_ptx(l0_lo, l0_hi, l1_lo, l1_hi, &boff, &bi0);
+            w0 = *(const __local uint *)(lut_b + boff);
 
             asm("add.cc.u32 %0, %0, 0x7f4a7c15; addc.u32 %1, %1, 0x9e3779b9;" : "+r"(su.x), "+r"(su.y));
             mix64_ptx(su.x, su.y, m1.x, m1.y, m2.x, m2.y, &l0_lo, &l0_hi);
-            stage0_lut_idx_ptx(l1_lo, l1_hi, l0_lo, l0_hi, &boff, &bidx);
-            if (((*(const __local uint *)(lut_b + boff)) >> bidx) & 1u) lm |= 0x20000000u;
+            stage0_lut_idx_ptx(l1_lo, l1_hi, l0_lo, l0_hi, &boff, &bi1);
+            w1 = *(const __local uint *)(lut_b + boff);
+            lm = lut_shift_in_ptx(lm, w0, bi0);
 
             asm("add.cc.u32 %0, %0, 0x7f4a7c15; addc.u32 %1, %1, 0x9e3779b9;" : "+r"(su.x), "+r"(su.y));
             mix64_ptx(su.x, su.y, m1.x, m1.y, m2.x, m2.y, &l1_lo, &l1_hi);
-            stage0_lut_idx_ptx(l0_lo, l0_hi, l1_lo, l1_hi, &boff, &bidx);
-            if (((*(const __local uint *)(lut_b + boff)) >> bidx) & 1u) lm |= 0x40000000u;
+            stage0_lut_idx_ptx(l0_lo, l0_hi, l1_lo, l1_hi, &boff, &bi2);
+            w2 = *(const __local uint *)(lut_b + boff);
+            lm = lut_shift_in_ptx(lm, w1, bi1);
 
             asm("add.cc.u32 %0, %0, 0x7f4a7c15; addc.u32 %1, %1, 0x9e3779b9;" : "+r"(su.x), "+r"(su.y));
             mix64_ptx(su.x, su.y, m1.x, m1.y, m2.x, m2.y, &l0_lo, &l0_hi);
-            stage0_lut_idx_ptx(l1_lo, l1_hi, l0_lo, l0_hi, &boff, &bidx);
-            if (((*(const __local uint *)(lut_b + boff)) >> bidx) & 1u) lm |= 0x80000000u;
+            stage0_lut_idx_ptx(l1_lo, l1_hi, l0_lo, l0_hi, &boff, &bi3);
+            w3 = *(const __local uint *)(lut_b + boff);
+            lm = lut_shift_in_ptx(lm, w2, bi2);
+            lm = lut_shift_in_ptx(lm, w3, bi3);
         }
         if (lm != 0u) {
             uint pos = atomic_add(&nsurv, popcount(lm));
