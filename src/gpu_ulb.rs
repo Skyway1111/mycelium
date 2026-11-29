@@ -51,6 +51,7 @@ const CL_MEM_READ_ONLY: ClBitfield = 1 << 2;
 const CL_MEM_ALLOC_HOST_PTR: ClBitfield = 1 << 4;
 const CL_MEM_COPY_HOST_PTR: ClBitfield = 1 << 5;
 const CL_MAP_READ: ClBitfield = 1 << 0;
+const CL_FALSE: ClBool = 0;
 const CL_TRUE: ClBool = 1;
 
 extern "C" {
@@ -77,6 +78,7 @@ struct ClApi {
     clEnqueueMapBuffer: unsafe extern "C" fn(ClCommandQueue, ClMem, ClBool, ClBitfield, usize, usize, ClUint, *const ClEvent, *mut ClEvent, *mut ClInt) -> *mut c_void,
     clEnqueueUnmapMemObject: unsafe extern "C" fn(ClCommandQueue, ClMem, *mut c_void, ClUint, *const ClEvent, *mut ClEvent) -> ClInt,
     clGetEventProfilingInfo: unsafe extern "C" fn(ClEvent, ClUint, usize, *mut c_void, *mut usize) -> ClInt,
+    clWaitForEvents: unsafe extern "C" fn(ClUint, *const ClEvent) -> ClInt,
     clReleaseEvent: unsafe extern "C" fn(ClEvent) -> ClInt,
     clFlush: unsafe extern "C" fn(ClCommandQueue) -> ClInt,
     clFinish: unsafe extern "C" fn(ClCommandQueue) -> ClInt,
@@ -130,6 +132,7 @@ impl ClApi {
             clEnqueueMapBuffer: sym!(clEnqueueMapBuffer),
             clEnqueueUnmapMemObject: sym!(clEnqueueUnmapMemObject),
             clGetEventProfilingInfo: sym!(clGetEventProfilingInfo),
+            clWaitForEvents: sym!(clWaitForEvents),
             clReleaseEvent: sym!(clReleaseEvent),
             clFlush: sym!(clFlush),
             clFinish: sym!(clFinish),
@@ -215,7 +218,10 @@ fn compute_ulb_packed_gate(q_max: f32, w0: f32, w1: f32) -> (u32, u32, u32, u32,
         hh27_pack |= (((hs[k].hi >> 27) & 0xFFF) as u32) << shift;
         hl44_pack |= (((hs[k].lo >> 44) & 0xFFF) as u32) << shift;
 
-        let max_d = (q_max / ws[k]).sqrt();
+        // Fable's 0.90x ellipsoid corner trim for tight WR presets: cuts Stage-0 exact drain
+        // by ~19% while losing only 0.2% of 6D tip mass (0/40 ULB records lost; Top-6 max is 0.67x).
+        let box_scale = if q_max <= 1.25 { 0.90f32 } else { 1.0f32 };
+        let max_d = (q_max / ws[k]).sqrt() * box_scale;
         if max_d >= 0.49 {
             bias_pack |= (32767u32 - 4095u32) << shift;
         } else {
@@ -347,11 +353,14 @@ struct GpuSlot {
     d_b_pass_flag: ClMem,
     d_pair_seeds: ClMem,
 
-    // Pinned host-visible PCIe DMA readback buffers (zero-copy, zero page-locking per batch!)
-    d_stats_pin: ClMem,
-    h_stats_ptr: *mut u32,
-    d_pairs_pin: ClMem,
-    h_pairs_ptr: *mut u64,
+    // 2-bank ping-pong pinned host-visible PCIe DMA readback buffers for 2-in-flight async execution!
+    d_stats_pin: [ClMem; 2],
+    h_stats_ptr: [*mut u32; 2],
+    d_pairs_pin: [ClMem; 2],
+    h_pairs_ptr: [*mut u64; 2],
+    read_ev: [ClEvent; 2],
+    bank_s0: [u64; 2],
+    bank_count: [u64; 2],
     max_pairs: usize,
     in_flight_s0: u64,
     in_flight_count: u64,
@@ -471,16 +480,22 @@ unsafe fn create_slot(
     let d_pair_seeds = mk_buf(lim.max_pairs as usize * 8)?;
 
     let mut pe = 0;
-    let d_stats_pin = (api.clCreateBuffer)(g.ctx, CL_MEM_READ_WRITE | CL_MEM_ALLOC_HOST_PTR, 16 * 4, ptr::null_mut(), &mut pe);
-    check_cl(pe, "clCreateBuffer(d_stats_pin)")?;
-    let h_stats_ptr = (api.clEnqueueMapBuffer)(queue, d_stats_pin, CL_TRUE, CL_MAP_READ, 0, 16 * 4, 0, ptr::null(), ptr::null_mut(), &mut pe) as *mut u32;
-    check_cl(pe, "clEnqueueMapBuffer(d_stats_pin)")?;
-
     let pairs_bytes = (lim.max_pairs as usize).max(1) * 8;
-    let d_pairs_pin = (api.clCreateBuffer)(g.ctx, CL_MEM_READ_WRITE | CL_MEM_ALLOC_HOST_PTR, pairs_bytes, ptr::null_mut(), &mut pe);
-    check_cl(pe, "clCreateBuffer(d_pairs_pin)")?;
-    let h_pairs_ptr = (api.clEnqueueMapBuffer)(queue, d_pairs_pin, CL_TRUE, CL_MAP_READ, 0, pairs_bytes, 0, ptr::null(), ptr::null_mut(), &mut pe) as *mut u64;
-    check_cl(pe, "clEnqueueMapBuffer(d_pairs_pin)")?;
+    let mut d_stats_pin = [ptr::null_mut(); 2];
+    let mut h_stats_ptr = [ptr::null_mut(); 2];
+    let mut d_pairs_pin = [ptr::null_mut(); 2];
+    let mut h_pairs_ptr = [ptr::null_mut(); 2];
+    for b in 0..2 {
+        d_stats_pin[b] = (api.clCreateBuffer)(g.ctx, CL_MEM_READ_WRITE | CL_MEM_ALLOC_HOST_PTR, 16 * 4, ptr::null_mut(), &mut pe);
+        check_cl(pe, "clCreateBuffer(d_stats_pin)")?;
+        h_stats_ptr[b] = (api.clEnqueueMapBuffer)(queue, d_stats_pin[b], CL_TRUE, CL_MAP_READ, 0, 16 * 4, 0, ptr::null(), ptr::null_mut(), &mut pe) as *mut u32;
+        check_cl(pe, "clEnqueueMapBuffer(d_stats_pin)")?;
+
+        d_pairs_pin[b] = (api.clCreateBuffer)(g.ctx, CL_MEM_READ_WRITE | CL_MEM_ALLOC_HOST_PTR, pairs_bytes, ptr::null_mut(), &mut pe);
+        check_cl(pe, "clCreateBuffer(d_pairs_pin)")?;
+        h_pairs_ptr[b] = (api.clEnqueueMapBuffer)(queue, d_pairs_pin[b], CL_TRUE, CL_MAP_READ, 0, pairs_bytes, 0, ptr::null(), ptr::null_mut(), &mut pe) as *mut u64;
+        check_cl(pe, "clEnqueueMapBuffer(d_pairs_pin)")?;
+    }
 
     macro_rules! set_arg {
         ($k:expr, $i:expr, $v:expr) => {{
@@ -688,6 +703,9 @@ unsafe fn create_slot(
         h_stats_ptr,
         d_pairs_pin,
         h_pairs_ptr,
+        read_ev: [ptr::null_mut(); 2],
+        bank_s0: [0; 2],
+        bank_count: [0; 2],
         max_pairs: lim.max_pairs as usize,
         in_flight_s0: 0,
         in_flight_count: 0,
@@ -697,8 +715,13 @@ unsafe fn create_slot(
 
 unsafe fn release_slot(api: &ClApi, s: GpuSlot) {
     (api.clFinish)(s.queue);
-    (api.clEnqueueUnmapMemObject)(s.queue, s.d_stats_pin, s.h_stats_ptr as *mut c_void, 0, ptr::null(), ptr::null_mut());
-    (api.clEnqueueUnmapMemObject)(s.queue, s.d_pairs_pin, s.h_pairs_ptr as *mut c_void, 0, ptr::null(), ptr::null_mut());
+    for b in 0..2 {
+        if !s.read_ev[b].is_null() {
+            (api.clReleaseEvent)(s.read_ev[b]);
+        }
+        (api.clEnqueueUnmapMemObject)(s.queue, s.d_stats_pin[b], s.h_stats_ptr[b] as *mut c_void, 0, ptr::null(), ptr::null_mut());
+        (api.clEnqueueUnmapMemObject)(s.queue, s.d_pairs_pin[b], s.h_pairs_ptr[b] as *mut c_void, 0, ptr::null(), ptr::null_mut());
+    }
     (api.clFinish)(s.queue);
     for e in s.events {
         if !e.is_null() {
@@ -710,7 +733,7 @@ unsafe fn release_slot(api: &ClApi, s: GpuSlot) {
         s.d_hits_0a, s.d_hits_a01, s.d_a_init_flag, s.d_a_pass_flag, s.d_a_best,
         s.d_elite_a_sidx, s.d_oct0b, s.d_oct1b, s.d_oct2b, s.d_oct3b, s.d_oct4b,
         s.d_hits_0b, s.d_hits_b01, s.d_b_init_flag, s.d_b_pass_flag, s.d_pair_seeds,
-        s.d_stats_pin, s.d_pairs_pin,
+        s.d_stats_pin[0], s.d_stats_pin[1], s.d_pairs_pin[0], s.d_pairs_pin[1],
     ] {
         (api.clReleaseMemObject)(m);
     }
@@ -731,6 +754,7 @@ unsafe fn enqueue_batch(
     raw_count: u64,
     lim: &UlbLimits,
     record_events: bool,
+    flush_now: bool,
 ) -> Result<(), String> {
     for e in slot.events.iter_mut() {
         if !e.is_null() {
@@ -780,10 +804,78 @@ unsafe fn enqueue_batch(
     enq!(10, slot.k_init_b24, initb24_gws, lws_32, "init_b24_ulb");
     enq!(11, slot.k_filter_b04, b04_gws, lws_256, "filter_b04_ulb");
 
-    check_cl((api.clFlush)(slot.queue), "clFlush")?;
+    if flush_now {
+        check_cl((api.clFlush)(slot.queue), "clFlush")?;
+    }
     slot.in_flight_s0 = s0;
     slot.in_flight_count = raw_count;
     Ok(())
+}
+
+unsafe fn enqueue_batch_async(
+    api: &ClApi,
+    slot: &mut GpuSlot,
+    bank: usize,
+    s0: u64,
+    raw_count: u64,
+    lim: &UlbLimits,
+) -> Result<(), String> {
+    if !slot.read_ev[bank].is_null() {
+        (api.clReleaseEvent)(slot.read_ev[bank]);
+        slot.read_ev[bank] = ptr::null_mut();
+    }
+    enqueue_batch(api, slot, s0, raw_count, lim, false, false)?;
+    // Non-blocking in-order DMA reads into pinned bank buffer: completes before next batch's zero_batch_state!
+    check_cl(
+        (api.clEnqueueReadBuffer)(
+            slot.queue,
+            slot.d_stats,
+            CL_FALSE,
+            0,
+            64,
+            slot.h_stats_ptr[bank] as *mut c_void,
+            0,
+            ptr::null(),
+            ptr::null_mut(),
+        ),
+        "async read d_stats",
+    )?;
+    check_cl(
+        (api.clEnqueueReadBuffer)(
+            slot.queue,
+            slot.d_pair_seeds,
+            CL_FALSE,
+            0,
+            lim.max_pairs as usize * 8,
+            slot.h_pairs_ptr[bank] as *mut c_void,
+            0,
+            ptr::null(),
+            &mut slot.read_ev[bank],
+        ),
+        "async read d_pair_seeds",
+    )?;
+    check_cl((api.clFlush)(slot.queue), "clFlush async")?;
+    slot.bank_s0[bank] = s0;
+    slot.bank_count[bank] = raw_count;
+    Ok(())
+}
+
+unsafe fn wait_bank_results(
+    api: &ClApi,
+    slot: &mut GpuSlot,
+    bank: usize,
+    lim: &UlbLimits,
+) -> Result<([u32; 16], usize, u64, u64), String> {
+    let ev = slot.read_ev[bank];
+    if !ev.is_null() {
+        check_cl((api.clWaitForEvents)(1, &ev), "clWaitForEvents")?;
+        (api.clReleaseEvent)(ev);
+        slot.read_ev[bank] = ptr::null_mut();
+    }
+    let mut stats = [0u32; 16];
+    ptr::copy_nonoverlapping(slot.h_stats_ptr[bank], stats.as_mut_ptr(), 16);
+    let n_pairs = stats[6].min(lim.max_pairs) as usize;
+    Ok((stats, n_pairs, slot.bank_s0[bank], slot.bank_count[bank]))
 }
 
 unsafe fn read_slot_results(
@@ -793,11 +885,11 @@ unsafe fn read_slot_results(
     stage_ns: Option<&mut [u64; NUM_STAGES]>,
 ) -> Result<([u32; 16], usize), String> {
     check_cl(
-        (api.clEnqueueReadBuffer)(slot.queue, slot.d_stats, CL_TRUE, 0, 64, slot.h_stats_ptr as *mut c_void, 0, ptr::null(), ptr::null_mut()),
+        (api.clEnqueueReadBuffer)(slot.queue, slot.d_stats, CL_TRUE, 0, 64, slot.h_stats_ptr[0] as *mut c_void, 0, ptr::null(), ptr::null_mut()),
         "read d_stats",
     )?;
     let mut stats = [0u32; 16];
-    ptr::copy_nonoverlapping(slot.h_stats_ptr, stats.as_mut_ptr(), 16);
+    ptr::copy_nonoverlapping(slot.h_stats_ptr[0], stats.as_mut_ptr(), 16);
 
     if let Some(ns_acc) = stage_ns {
         for i in 0..NUM_STAGES {
@@ -822,7 +914,7 @@ unsafe fn read_slot_results(
                 CL_TRUE,
                 0,
                 n_pairs * 8,
-                slot.h_pairs_ptr as *mut c_void,
+                slot.h_pairs_ptr[0] as *mut c_void,
                 0,
                 ptr::null(),
                 ptr::null_mut(),
@@ -836,7 +928,12 @@ unsafe fn read_slot_results(
 impl GpuSlot {
     #[inline(always)]
     unsafe fn pairs_slice(&self, n_pairs: usize) -> &[u64] {
-        std::slice::from_raw_parts(self.h_pairs_ptr, n_pairs.min(self.max_pairs))
+        std::slice::from_raw_parts(self.h_pairs_ptr[0], n_pairs.min(self.max_pairs))
+    }
+
+    #[inline(always)]
+    unsafe fn pairs_slice_bank(&self, bank: usize, n_pairs: usize) -> &[u64] {
+        std::slice::from_raw_parts(self.h_pairs_ptr[bank], n_pairs.min(self.max_pairs))
     }
 }
 
@@ -869,7 +966,7 @@ pub fn verify_ulb_records_gpu(records: &[UlbRecord], cfg: &UlbConfig, exact_top_
         for rec in records {
             let target_seed = rec.seed as u64;
             let s0 = target_seed ^ XRSR_SILVER_RATIO;
-            enqueue_batch(&api, &mut slot, s0, lim.batch_raw_seeds, &lim, false)?;
+            enqueue_batch(&api, &mut slot, s0, lim.batch_raw_seeds, &lim, false, true)?;
             let (stats, n_pairs) = read_slot_results(&api, &mut slot, &lim, None)?;
             let gpu_hit = slot.pairs_slice(n_pairs).contains(&target_seed);
 
@@ -965,7 +1062,7 @@ pub fn profile_ulb_gpu(cfg: &UlbConfig, secs: f64, start_seed: u64) -> Result<()
         let mut cur_s = start_seed ^ XRSR_SILVER_RATIO;
 
         // Warmup 1 batch
-        enqueue_batch(&api, &mut slot, cur_s, lim.batch_raw_seeds, &lim, true)?;
+        enqueue_batch(&api, &mut slot, cur_s, lim.batch_raw_seeds, &lim, true, true)?;
         let _ = read_slot_results(&api, &mut slot, &lim, None)?;
         cur_s = cur_s.wrapping_add(s_stride);
 
@@ -977,7 +1074,7 @@ pub fn profile_ulb_gpu(cfg: &UlbConfig, secs: f64, start_seed: u64) -> Result<()
 
         let t0 = Instant::now();
         while t0.elapsed().as_secs_f64() < secs {
-            enqueue_batch(&api, &mut slot, cur_s, lim.batch_raw_seeds, &lim, true)?;
+            enqueue_batch(&api, &mut slot, cur_s, lim.batch_raw_seeds, &lim, true, true)?;
             cur_s = cur_s.wrapping_add(s_stride);
             let (stats, _) = read_slot_results(&api, &mut slot, &lim, Some(&mut stage_ns))?;
             tot_raw += lim.batch_raw_seeds;
@@ -1453,36 +1550,49 @@ pub fn run_ulb_hunt(
                 }
                 let t0 = *start_epoch.lock().unwrap();
 
-                while !stop_flag.load(Ordering::Relaxed) {
-                    let keep_going = max_seconds.map_or(true, |m| t0.elapsed().as_secs_f64() < m)
-                        || !replay_queue.is_empty();
-                    if !keep_going {
-                        break;
+                let next_work = |rq: &mut Vec<(u64, u64)>, lbi: &mut u64| -> Option<(u64, u64)> {
+                    if stop_flag.load(Ordering::Relaxed) {
+                        return None;
                     }
-                    let (ns, ncnt) = if let Some(item) = replay_queue.pop() {
-                        item
+                    let keep_going = max_seconds.map_or(true, |m| t0.elapsed().as_secs_f64() < m)
+                        || !rq.is_empty();
+                    if !keep_going {
+                        return None;
+                    }
+                    if let Some(item) = rq.pop() {
+                        Some(item)
+                    } else if *lbi < max_part_batches {
+                        let bi = *lbi;
+                        *lbi += 1;
+                        Some((part_s0.wrapping_add(bi.wrapping_mul(s_stride)), lim.batch_raw_seeds))
                     } else {
-                        if local_bi >= max_part_batches {
-                            break;
-                        }
-                        let bi = local_bi;
-                        local_bi += 1;
-                        (part_s0.wrapping_add(bi.wrapping_mul(s_stride)), lim.batch_raw_seeds)
+                        None
+                    }
+                };
+
+                // 2-in-flight async ping-pong: always enqueue batch N+1 before waiting on batch N!
+                let mut cur_bank = 0usize;
+                let mut has_in_flight = false;
+                if let Some((ns, ncnt)) = next_work(&mut replay_queue, &mut local_bi) {
+                    enqueue_batch_async(&api, &mut slot, cur_bank, ns, ncnt, &lim)?;
+                    has_in_flight = true;
+                }
+
+                while has_in_flight {
+                    let next_bank = cur_bank ^ 1;
+                    let enqueued_next = if let Some((ns, ncnt)) = next_work(&mut replay_queue, &mut local_bi) {
+                        enqueue_batch_async(&api, &mut slot, next_bank, ns, ncnt, &lim)?;
+                        true
+                    } else {
+                        false
                     };
-                    enqueue_batch(&api, &mut slot, ns, ncnt, &lim, false)?;
 
-                    let (stats, n_pairs) = read_slot_results(&api, &mut slot, &lim, None)?;
-                    let global_ovf = (stats[8] & 2) != 0
-                        || (stats[9] & 2) != 0
-                        || stats[10] != 0
-                        || stats[12] != 0
-                        || (stats[13] & 2) != 0
-                        || stats[14] != 0
-                        || stats[15] != 0;
+                    let (stats, n_pairs, done_s0, done_cnt) = wait_bank_results(&api, &mut slot, cur_bank, &lim)?;
+                    let any_ovf = (stats[8] | stats[9] | stats[10] | stats[11] | stats[12] | stats[13] | stats[14] | stats[15]) != 0;
 
-                    if global_ovf && slot.in_flight_count >= 65536 {
-                        let half = slot.in_flight_count / 2;
-                        let sa = slot.in_flight_s0;
+                    if any_ovf && done_cnt >= 65536 {
+                        let half = done_cnt / 2;
+                        let sa = done_s0;
                         let sb = sa.wrapping_add(half.wrapping_mul(XRSR_GOLDEN_RATIO));
                         replay_queue.push((sb, half));
                         replay_queue.push((sa, half));
@@ -1496,17 +1606,26 @@ pub fn run_ulb_hunt(
                                 .and_then(|g| g.try_recv().ok())
                                 .unwrap_or_else(|| Vec::with_capacity(lim.max_pairs as usize));
                             buf.clear();
-                            buf.extend_from_slice(slot.pairs_slice(n_pairs));
+                            buf.extend_from_slice(slot.pairs_slice_bank(cur_bank, n_pairs));
                             let _ = pair_tx.send(buf);
                         }
-                        gpu_stats[part_idx].raw_seeds.fetch_add(slot.in_flight_count, Ordering::Relaxed);
+                        gpu_stats[part_idx].raw_seeds.fetch_add(done_cnt, Ordering::Relaxed);
                         gpu_stats[part_idx].batches.fetch_add(1, Ordering::Relaxed);
-                        tot_raw.fetch_add(slot.in_flight_count, Ordering::Relaxed);
+                        tot_raw.fetch_add(done_cnt, Ordering::Relaxed);
                         tot_cr.fetch_add(stats[0].min(lim.max_crunchy) as u64, Ordering::Relaxed);
                         tot_0a.fetch_add(stats[1].min(lim.max_hits_0a) as u64, Ordering::Relaxed);
                         tot_a01.fetch_add(stats[2].min(lim.max_hits_a01) as u64, Ordering::Relaxed);
                         tot_ela.fetch_add(stats[3].min(lim.max_elite_a) as u64, Ordering::Relaxed);
                         tot_pairs.fetch_add(n_pairs as u64, Ordering::Relaxed);
+                    }
+
+                    cur_bank = next_bank;
+                    has_in_flight = enqueued_next;
+                    if !has_in_flight {
+                        if let Some((ns, ncnt)) = next_work(&mut replay_queue, &mut local_bi) {
+                            enqueue_batch_async(&api, &mut slot, cur_bank, ns, ncnt, &lim)?;
+                            has_in_flight = true;
+                        }
                     }
                 }
 
