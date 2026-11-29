@@ -332,10 +332,11 @@ impl ScheduleState {
             return Err(format!("No GPU channel available for {}", spec.name));
         }
 
-        let scope_lbl = if origin {
-            if self.origin_turbo { "Spawn (0, 0) turbo" } else { "Spawn (0, 0) exhaustive" }
-        } else {
-            "±30M"
+        let scope_lbl = match scope {
+            ScopeKind::OriginOnlyTurbo => "Spawn (0, 0) turbo",
+            ScopeKind::OriginOnlyExact => "Spawn (0, 0) exact",
+            ScopeKind::Unbounded => "Unbounded",
+            ScopeKind::Bounded30M => "±30M",
         };
         let name = format!(
             "[Schedule] {} · {} · {} ({}m)",
@@ -452,15 +453,31 @@ pub fn render_schedule(
         if side_by_side {
             let left_w = 400.0_f32;
             let right_w = (w - left_w - GAP).max(320.0);
+            let col_top_y = ui.cursor().top();
+            // Estimate right-hand biome grid height so the Queue panel extends flush with it (and fills the viewport).
+            let q_filter = state.search.trim().to_ascii_lowercase();
+            let shown_cnt = overworld
+                .iter()
+                .filter(|b| q_filter.is_empty() || b.name.to_ascii_lowercase().contains(&q_filter) || b.slug.contains(&q_filter))
+                .count()
+                .max(1);
+            let est_cols = (((right_w - 28.0).max(200.0) / 225.0).floor() as usize).clamp(1, 4);
+            let est_rows = (shown_cnt + est_cols - 1) / est_cols;
+            let est_right_h = 104.0 + (est_rows as f32) * 44.0;
+            let view_rem_h = (ui.clip_rect().bottom() - col_top_y - 14.0).max(0.0);
+            let col_target_h = est_right_h.max(view_rem_h);
+
             ui.horizontal_top(|ui| {
-                ui.allocate_ui_with_layout(Vec2::new(left_w, 0.0), Layout::top_down(Align::LEFT), |ui| {
+                ui.allocate_ui_with_layout(Vec2::new(left_w, col_target_h), Layout::top_down(Align::LEFT), |ui| {
                     ui.set_width(left_w);
                     render_settings_panel(ui, state, history, configure);
                     ui.add_space(GAP);
-                    render_queue_panel(ui, state, &mut action);
+                    let used_h = (ui.cursor().top() - col_top_y).max(0.0);
+                    let queue_scroll_h = (col_target_h - used_h - 68.0).max(320.0);
+                    render_queue_panel(ui, state, &mut action, queue_scroll_h);
                 });
                 ui.add_space(GAP);
-                ui.allocate_ui_with_layout(Vec2::new(right_w, 0.0), Layout::top_down(Align::LEFT), |ui| {
+                ui.allocate_ui_with_layout(Vec2::new(right_w, col_target_h), Layout::top_down(Align::LEFT), |ui| {
                     ui.set_width(right_w);
                     render_biome_selector(ui, state, history, &overworld, missing_cnt);
                 });
@@ -468,7 +485,7 @@ pub fn render_schedule(
         } else {
             render_settings_panel(ui, state, history, configure);
             ui.add_space(GAP);
-            render_queue_panel(ui, state, &mut action);
+            render_queue_panel(ui, state, &mut action, 320.0);
             ui.add_space(GAP);
             render_biome_selector(ui, state, history, &overworld, missing_cnt);
         }
@@ -684,6 +701,7 @@ fn render_queue_panel(
     ui: &mut Ui,
     state: &mut ScheduleState,
     action: &mut ScheduleAction,
+    scroll_height: f32,
 ) {
     panel().show(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -706,8 +724,9 @@ fn render_queue_panel(
 
         egui::ScrollArea::vertical()
             .id_salt("sched_queue_scroll")
-            .max_height(340.0)
-            .auto_shrink([false, true])
+            .min_scrolled_height(scroll_height)
+            .max_height(scroll_height)
+            .auto_shrink([false, false])
             .show(ui, |ui| {
                 for (i, item) in state.queue.iter().enumerate() {
                     let spec = find_biome(&item.slug);
@@ -919,7 +938,32 @@ fn render_biome_selector(
                             );
                         }
 
-                        if resp.clicked() {
+                        let tip = if origin {
+                            format!(
+                                "{} · Spawn (0, 0) {} · WR {}",
+                                b.name,
+                                if state.origin_turbo { "Turbo (~170–195 B/s)" } else { "Exhaustive (~60–190 M/s)" },
+                                fmt_area(wr)
+                            )
+                        } else if ch == "ORIG_EXACT" {
+                            format!(
+                                "{} · ORIG_EXACT at (0, 0) (~60–80 M/s)\nMid-band biome (no extreme noise tail for CRT); checking independent (0, 0) seeds beats ±30M lattice and breaks both Overall & (0, 0) WRs.",
+                                b.name
+                            )
+                        } else if ch == "LATTICE" {
+                            format!(
+                                "{} · LATTICE ±30M + (0, 0)\nMid-band biome (no extreme noise tail for CRT).",
+                                b.name
+                            )
+                        } else {
+                            format!(
+                                "{} · {} across ±30M (CRT turbo) · WR {}",
+                                b.name,
+                                ch,
+                                fmt_area(wr)
+                            )
+                        };
+                        if resp.on_hover_text(tip).clicked() {
                             state.toggle_slug(b.slug);
                         }
                     }
