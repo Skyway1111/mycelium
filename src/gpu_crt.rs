@@ -27,6 +27,7 @@ use crate::rng::{build_stage0_lut, step_fork_state, HASH_OCTAVE, XRSR_GOLDEN_RAT
 
 pub const CRT_DUAL_CL: &str = include_str!("crt_dual.cl");
 pub const LATTICE_CL: &str = include_str!("lattice.cl");
+pub const FUSED5_CL: &str = include_str!("fused5.cl");
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -57,6 +58,7 @@ pub enum DualChannelKind {
     WExt,
     WFlat,
     Lattice,
+    AllExt,
 }
 
 #[derive(Clone, Debug)]
@@ -242,7 +244,7 @@ pub fn build_dual_channels(focus: Option<&[String]>, large: bool) -> Vec<DualCha
                 DualChannelKind::HExt => (0.00028, 0.418),
                 DualChannelKind::WExt => (0.00045, 0.620),
                 DualChannelKind::WFlat => (d.q_max, 0.680),
-                DualChannelKind::Lattice => (d.q_max, d.ab01),
+                DualChannelKind::Lattice | DualChannelKind::AllExt => (d.q_max, d.ab01),
             }
         } else {
             match d.kind {
@@ -252,7 +254,7 @@ pub fn build_dual_channels(focus: Option<&[String]>, large: bool) -> Vec<DualCha
                 DualChannelKind::HExt => (0.00050, 0.460),
                 DualChannelKind::WExt => (0.00045, 0.645),
                 DualChannelKind::WFlat => (0.00400, 0.700),
-                DualChannelKind::Lattice => (d.q_max, d.ab01),
+                DualChannelKind::Lattice | DualChannelKind::AllExt => (d.q_max, d.ab01),
             }
         };
         out.push(DualChannelSpec {

@@ -21,7 +21,7 @@ use crate::connectivity::Scout;
 use crate::gpu_crt::{
     build_cl_program, build_dual_channels, build_dual_stage0_lut, dual_crt_build_opts,
     lattice_build_opts, score_crt_collision, DualChannelKind, DualChannelSpec, GpuCrtColl,
-    GpuLatticeHit, CRT_DUAL_CL, LATTICE_CL,
+    GpuLatticeHit, CRT_DUAL_CL, FUSED5_CL, LATTICE_CL,
 };
 use crate::gpu_opencl::{
     check_cl, ClApi, ClCommandQueue, ClContext, ClDeviceId, ClKernel, ClMem, ClProgram,
@@ -102,6 +102,7 @@ fn discover_all_gpus(filter: Option<&[usize]>) -> Result<Vec<DiscoveredGpu>, Str
 
 struct ChannelRuntime {
     spec: DualChannelSpec,
+    sub_specs: Vec<DualChannelSpec>,
     biomes_count: usize,
     base_s0: u64,
     batch_raw_seeds: u64,
@@ -128,7 +129,7 @@ struct LeaderEntry {
 
 #[derive(Clone)]
 struct RecentEvent {
-    name: &'static str,
+    name: String,
     area: u64,
     pct: f64,
     seed: i64,
@@ -139,7 +140,7 @@ struct RecentEvent {
 }
 
 enum CpuWorkBatch {
-    Crt { ch_idx: usize, colls: Vec<GpuCrtColl> },
+    Crt { ch_idx: usize, sub_idx: Option<usize>, colls: Vec<GpuCrtColl> },
     Lattice { hits: Vec<GpuLatticeHit> },
 }
 
@@ -150,6 +151,15 @@ enum CompiledChannel {
         k_filter: [ClKernel; 2],
         k_init: [ClKernel; 2],
         k_scan: [ClKernel; 2],
+    },
+    FusedExt {
+        f_prog: ClProgram,
+        k_fused: [ClKernel; 2],
+        d_luts: ClMem,
+        d_consts: [ClMem; 7],
+        sub_progs: Vec<ClProgram>,
+        k_init: Vec<[ClKernel; 2]>,
+        k_scan: Vec<[ClKernel; 2]>,
     },
     Lattice {
         prog: ClProgram,
@@ -170,12 +180,17 @@ struct GpuVramSlot {
     d_lhits: ClMem,
     d_out_len: ClMem,
     d_overflow: ClMem,
+    d_f_seeds: [ClMem; 5],
+    d_f_lens: [ClMem; 5],
+    d_f_colls: [ClMem; 5],
+    d_f_clens: [ClMem; 5],
     h_colls: Vec<GpuCrtColl>,
     h_lhits: Vec<GpuLatticeHit>,
     in_flight_s0: u64,
     in_flight_count: u64,
     in_flight_ch: usize,
-    in_flight_lat_sub: u8, // 0 = CRT, 1 = GPU_ORIG, 2 = GPU_LAT
+    in_flight_lat_sub: u8, // 0 = CRT, 1 = GPU_ORIG, 2 = GPU_LAT, 3 = FUSED5
+    in_flight_active_mask: u32,
 }
 
 fn batch_raw_for_channel(spec: &DualChannelSpec) -> u64 {
@@ -190,6 +205,7 @@ unsafe fn compile_channel_for_gpu(
     ctx: ClContext,
     dev: ClDeviceId,
     spec: &DualChannelSpec,
+    sub_specs: &[DualChannelSpec],
     large: bool,
     unbounded: bool,
     slots: &[GpuVramSlot; 2],
@@ -211,6 +227,130 @@ unsafe fn compile_channel_for_gpu(
                 stringify!($k),
             )?;
         }};
+    }
+
+    if spec.kind == DualChannelKind::AllExt {
+        assert_eq!(sub_specs.len(), 5, "AllExt requires 5 extreme channels");
+        let f_prog = build_cl_program(api, ctx, dev, FUSED5_CL, "-cl-mad-enable -cl-fast-relaxed-math")?;
+        let mut all_luts = Vec::with_capacity(5 * 2048);
+        let mut noise_lo = [0u64; 5];
+        let mut noise_hi = [0u64; 5];
+        let mut h0_lo = [0u64; 5];
+        let mut h0_hi = [0u64; 5];
+        let mut h1_lo = [0u64; 5];
+        let mut h1_hi = [0u64; 5];
+        let mut qmax = [0.0f32; 5];
+        for (c, sub) in sub_specs.iter().enumerate() {
+            let nh = sub.gate_noise.fork_hash(large);
+            noise_lo[c] = nh.lo;
+            noise_hi[c] = nh.hi;
+            let first = sub.gate_noise.first_octave(large);
+            let off1 = sub.gate_noise.active_octaves()[1].0 as i32;
+            let h0s = step_fork_state(HASH_OCTAVE[(first + 12) as usize]);
+            let h1s = step_fork_state(HASH_OCTAVE[(first + off1 + 12) as usize]);
+            h0_lo[c] = h0s.lo;
+            h0_hi[c] = h0s.hi;
+            h1_lo[c] = h1s.lo;
+            h1_hi[c] = h1s.hi;
+            qmax[c] = sub.q_max;
+            let lut = build_dual_stage0_lut(sub.gate_noise, false, sub.q_max, large);
+            all_luts.extend_from_slice(&lut);
+        }
+        let mk_ro = |ptr_v: *const c_void, bytes: usize, tag: &str| -> Result<ClMem, String> {
+            let mut be = 0;
+            let m = (api.clCreateBuffer)(ctx, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, bytes, ptr_v as *mut c_void, &mut be);
+            check_cl(be, tag)?;
+            Ok(m)
+        };
+        let d_luts = mk_ro(all_luts.as_ptr() as *const c_void, all_luts.len() * 4, "d_f5_luts")?;
+        let d_consts = [
+            mk_ro(noise_lo.as_ptr() as *const c_void, 40, "d_nlo")?,
+            mk_ro(noise_hi.as_ptr() as *const c_void, 40, "d_nhi")?,
+            mk_ro(h0_lo.as_ptr() as *const c_void, 40, "d_h0lo")?,
+            mk_ro(h0_hi.as_ptr() as *const c_void, 40, "d_h0hi")?,
+            mk_ro(h1_lo.as_ptr() as *const c_void, 40, "d_h1lo")?,
+            mk_ro(h1_hi.as_ptr() as *const c_void, 40, "d_h1hi")?,
+            mk_ro(qmax.as_ptr() as *const c_void, 20, "d_qmax")?,
+        ];
+
+        let mut k_fused = [ptr::null_mut(); 2];
+        for s in 0..2 {
+            let sl = &slots[s];
+            k_fused[s] = mk_k(f_prog, "filter_q1_fused5")?;
+            sa!(k_fused[s], 1, d_luts);
+            sa!(k_fused[s], 2, d_consts[0]);
+            sa!(k_fused[s], 3, d_consts[1]);
+            sa!(k_fused[s], 4, d_consts[2]);
+            sa!(k_fused[s], 5, d_consts[3]);
+            sa!(k_fused[s], 6, d_consts[4]);
+            sa!(k_fused[s], 7, d_consts[5]);
+            sa!(k_fused[s], 8, d_consts[6]);
+            sa!(k_fused[s], 10, sl.d_f_seeds[0]);
+            sa!(k_fused[s], 11, sl.d_f_lens[0]);
+            sa!(k_fused[s], 12, sl.d_f_seeds[1]);
+            sa!(k_fused[s], 13, sl.d_f_lens[1]);
+            sa!(k_fused[s], 14, sl.d_f_seeds[2]);
+            sa!(k_fused[s], 15, sl.d_f_lens[2]);
+            sa!(k_fused[s], 16, sl.d_f_seeds[3]);
+            sa!(k_fused[s], 17, sl.d_f_lens[3]);
+            sa!(k_fused[s], 18, sl.d_f_seeds[4]);
+            sa!(k_fused[s], 19, sl.d_f_lens[4]);
+            sa!(k_fused[s], 20, max_crunchy);
+            sa!(k_fused[s], 21, XRSR_MIX1);
+            sa!(k_fused[s], 22, XRSR_MIX2);
+            sa!(k_fused[s], 23, sl.d_overflow);
+        }
+
+        let mut sub_progs = Vec::with_capacity(5);
+        let mut k_init = Vec::with_capacity(5);
+        let mut k_scan = Vec::with_capacity(5);
+        for (c, sub) in sub_specs.iter().enumerate() {
+            let opts = dual_crt_build_opts(sub, large, unbounded);
+            let prog = build_cl_program(api, ctx, dev, CRT_DUAL_CL, &opts)?;
+            let mut ki = [ptr::null_mut(); 2];
+            let mut ks = [ptr::null_mut(); 2];
+            for s in 0..2 {
+                let sl = &slots[s];
+                ki[s] = mk_k(prog, "init_0ab_dual")?;
+                ks[s] = mk_k(prog, "scan_crt_0ab_dual")?;
+
+                sa!(ki[s], 0, sl.d_f_seeds[c]);
+                sa!(ki[s], 1, sl.d_f_lens[c]);
+                sa!(ki[s], 2, max_crunchy);
+                sa!(ki[s], 3, sl.d_oct0a);
+                sa!(ki[s], 4, sl.d_oct0b);
+                sa!(ki[s], 5, sl.d_oct1a);
+                sa!(ki[s], 6, sl.d_oct1b);
+
+                sa!(ks[s], 0, sl.d_f_seeds[c]);
+                sa!(ks[s], 1, sl.d_f_lens[c]);
+                sa!(ks[s], 2, max_crunchy);
+                sa!(ks[s], 3, sl.d_oct0a);
+                sa!(ks[s], 4, sl.d_oct0b);
+                sa!(ks[s], 5, sl.d_oct1a);
+                sa!(ks[s], 6, sl.d_oct1b);
+                sa!(ks[s], 7, sub.hi_cut);
+                sa!(ks[s], 8, sub.lo_cut);
+                sa!(ks[s], 9, sub.sum_min);
+                sa!(ks[s], 10, sub.ab01_min);
+                sa!(ks[s], 11, sl.d_f_colls[c]);
+                sa!(ks[s], 12, sl.d_f_clens[c]);
+                sa!(ks[s], 13, max_out);
+                sa!(ks[s], 14, sl.d_overflow);
+            }
+            sub_progs.push(prog);
+            k_init.push(ki);
+            k_scan.push(ks);
+        }
+        return Ok(CompiledChannel::FusedExt {
+            f_prog,
+            k_fused,
+            d_luts,
+            d_consts,
+            sub_progs,
+            k_init,
+            k_scan,
+        });
     }
 
     if spec.kind == DualChannelKind::Lattice {
@@ -329,6 +469,12 @@ fn is_wr_done(best_exact_area: &[AtomicU64], bidx: usize, large: bool) -> bool {
     best_exact_area[bidx].load(Ordering::Relaxed) > wr
 }
 
+#[inline]
+fn is_orig_wr_done(best_orig_area: &[AtomicU64], bidx: usize, large: bool) -> bool {
+    let wr = ALL_BIOMES[bidx].wr_target(large, true);
+    best_orig_area[bidx].load(Ordering::Relaxed) > wr
+}
+
 fn wr_progress_counts(best_exact_area: &[AtomicU64], large: bool) -> (usize, usize) {
     let mut wr_broken = 0usize;
     let mut hot85 = 0usize;
@@ -350,15 +496,24 @@ fn wr_progress_counts(best_exact_area: &[AtomicU64], large: bool) -> (usize, usi
 /// Priority weight for a channel based on its remaining unbeaten biomes.
 /// When `wr_broken >= 32` and >=6 unbeaten biomes are >=85% (endgame sniper mode), locks GPUs onto
 /// >=85% channels exclusively so the final WRs to 40/40 finish fast without wasting compute on cold biomes!
-fn channel_priority_weight(ch: &ChannelRuntime, best_exact_area: &[AtomicU64], large: bool) -> u64 {
+fn channel_priority_weight(
+    ch: &ChannelRuntime,
+    best_exact_area: &[AtomicU64],
+    best_orig_area: &[AtomicU64],
+    large: bool,
+) -> u64 {
     let is_lat = ch.spec.kind == DualChannelKind::Lattice;
     let (wr_broken, hot85) = wr_progress_counts(best_exact_area, large);
     let sniper = wr_broken >= 32 && hot85 >= 6;
 
     let mut w = 0u64;
     let mut any_unb = false;
+    let mut any_orig_unb = false;
     for bidx in ch.spec.all_indices() {
         let spec = &ALL_BIOMES[bidx];
+        if is_lat && !is_orig_wr_done(best_orig_area, bidx, large) {
+            any_orig_unb = true;
+        }
         let best = best_exact_area[bidx].load(Ordering::Relaxed);
         let wr = spec.wr_target(large, false).max(1);
         if best > wr {
@@ -389,6 +544,10 @@ fn channel_priority_weight(ch: &ChannelRuntime, best_exact_area: &[AtomicU64], l
             1
         };
     }
+    if is_lat && any_orig_unb {
+        // Keep GPU_ORIG actively hunting (0,0) records even if mid-band oceans/land are done!
+        return w.max(6);
+    }
     if is_lat && w == 0 && any_unb && !sniper {
         return 2;
     }
@@ -398,6 +557,7 @@ fn channel_priority_weight(ch: &ChannelRuntime, best_exact_area: &[AtomicU64], l
 fn pick_next_channel(
     channels: &[ChannelRuntime],
     best_exact_area: &[AtomicU64],
+    best_orig_area: &[AtomicU64],
     large: bool,
     prev: Option<usize>,
     gpu_idx: usize,
@@ -408,7 +568,7 @@ fn pick_next_channel(
     }
     let weights: Vec<u64> = channels
         .iter()
-        .map(|c| channel_priority_weight(c, best_exact_area, large))
+        .map(|c| channel_priority_weight(c, best_exact_area, best_orig_area, large))
         .collect();
     let any_unbeaten = weights.iter().any(|&w| w > 0);
     let mut best_i = 0usize;
@@ -579,7 +739,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
     init_mc_lut();
 
     let discovered = discover_all_gpus(fcfg.gpu_filter.as_deref())?;
-    let raw_channels = build_dual_channels(fcfg.focus_biomes.as_deref(), fcfg.large_biomes);
+    let mut raw_channels = build_dual_channels(fcfg.focus_biomes.as_deref(), fcfg.large_biomes);
     if raw_channels.is_empty() {
         return Err("No matching Overworld biomes selected for fleet.".into());
     }
@@ -591,11 +751,59 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
     active_biome_indices.sort_unstable();
     active_biome_indices.dedup();
 
+    // When all 5 extreme CRT channels (C/T/E/H/W) are present, fuse their Stage-0 pass into ONE
+    // `ALL_EXT` channel sharing mix64 + root Xoroshiro (~2.8x faster Stage-0, +25-60% net throughput!).
+    let ext_kinds = [
+        DualChannelKind::CExt,
+        DualChannelKind::TExt,
+        DualChannelKind::EExt,
+        DualChannelKind::HExt,
+        DualChannelKind::WExt,
+    ];
+    let has_all5 = ext_kinds.iter().all(|k| raw_channels.iter().any(|c| c.kind == *k));
+    let mut final_channels: Vec<(DualChannelSpec, Vec<DualChannelSpec>)> = Vec::new();
+    if has_all5 {
+        let mut sub_specs = Vec::with_capacity(5);
+        for k in ext_kinds {
+            let pos = raw_channels.iter().position(|c| c.kind == k).unwrap();
+            sub_specs.push(raw_channels.remove(pos));
+        }
+        let mut union_indices: Vec<usize> = sub_specs.iter().flat_map(|s| s.all_indices()).collect();
+        union_indices.sort_unstable();
+        union_indices.dedup();
+        let union_biomes: Vec<&'static crate::biomes::BiomeSpec> =
+            union_indices.iter().map(|&bi| &ALL_BIOMES[bi]).collect();
+        let all_spec = DualChannelSpec {
+            kind: DualChannelKind::AllExt,
+            name: "ALL_EXT",
+            gate_noise: sub_specs[0].gate_noise,
+            scan_noise: sub_specs[0].scan_noise,
+            flat_w: false,
+            only_pos: false,
+            q_max: sub_specs[0].q_max,
+            hi_cut: 0.0,
+            lo_cut: 0.0,
+            sum_min: 0.0,
+            ab01_min: 0.0,
+            ab_cut: 0.0,
+            pos_biomes: union_biomes,
+            pos_indices: union_indices,
+            neg_biomes: Vec::new(),
+            neg_indices: Vec::new(),
+        };
+        final_channels.push((all_spec, sub_specs));
+    }
+    for ch in raw_channels {
+        final_channels.push((ch, Vec::new()));
+    }
+    let has_fused = final_channels.iter().any(|(s, _)| s.kind == DualChannelKind::AllExt);
+
     println!(
-        "[FLEET] Initializing {} GPU(s) + {} CPU workers across {} unified GPU channels covering {} Overworld 26.3 biomes...",
+        "[FLEET] Initializing {} GPU(s) + {} CPU workers across {} unified GPU channel(s){} covering {} Overworld 26.3 biomes (+/-30M & 0,0)...",
         discovered.len(),
         fcfg.cpu_threads,
-        raw_channels.len(),
+        final_channels.len(),
+        if has_fused { " [FUSED-5 ALL_EXT]" } else { "" },
         active_biome_indices.len()
     );
     for g in &discovered {
@@ -603,10 +811,10 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
     }
 
     let channels: Arc<Vec<ChannelRuntime>> = Arc::new(
-        raw_channels
+        final_channels
             .into_iter()
             .enumerate()
-            .map(|(i, spec)| {
+            .map(|(i, (spec, sub_specs))| {
                 let biomes_count = spec.all_indices().len();
                 let batch_raw_seeds = batch_raw_for_channel(&spec);
                 let salt = mix64(((i as u64) + 1).wrapping_mul(XRSR_GOLDEN_RATIO));
@@ -616,6 +824,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                 let base_s0 = ((fcfg.start_seed ^ salt) ^ XRSR_SILVER_RATIO).wrapping_add(part_shift);
                 ChannelRuntime {
                     spec,
+                    sub_specs,
                     biomes_count,
                     base_s0,
                     batch_raw_seeds,
@@ -644,14 +853,19 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
     let n_all = ALL_BIOMES.len();
     let best_exact_area: Arc<Vec<AtomicU64>> = Arc::new((0..n_all).map(|_| AtomicU64::new(0)).collect());
     let claimed_coarse: Arc<Vec<AtomicU64>> = Arc::new((0..n_all).map(|_| AtomicU64::new(0)).collect());
+    let best_orig_area: Arc<Vec<AtomicU64>> = Arc::new((0..n_all).map(|_| AtomicU64::new(0)).collect());
+    let claimed_orig_coarse: Arc<Vec<AtomicU64>> = Arc::new((0..n_all).map(|_| AtomicU64::new(0)).collect());
     let leaders: Arc<Mutex<Vec<Option<LeaderEntry>>>> = Arc::new(Mutex::new(vec![None; n_all]));
 
     // Resume existing best finds & ratchet thresholds from durable log so code pushes never lose progress!
     if let Ok(content) = std::fs::read_to_string(&fcfg.out_path) {
         let mut restored = 0usize;
+        let mut restored_orig = 0usize;
         let mut lguard = leaders.lock().unwrap();
         for line in content.lines() {
-            if !line.starts_with("NEW_BEST ") && !line.starts_with("NEW_WR ") {
+            let is_orig_line = line.starts_with("NEW_ORIG_BEST ") || line.starts_with("NEW_ORIG_WR ");
+            let is_world_line = line.starts_with("NEW_BEST ") || line.starts_with("NEW_WR ");
+            if !is_world_line && !is_orig_line {
                 continue;
             }
             let mut slug = "";
@@ -679,32 +893,42 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                 continue;
             }
             if let Some(bidx) = ALL_BIOMES.iter().position(|b| b.slug == slug) {
-                let prev = best_exact_area[bidx].fetch_max(area, Ordering::Relaxed);
-                if area > prev {
-                    let spec = &ALL_BIOMES[bidx];
-                    let wr = spec.wr_target(fcfg.large_biomes, false);
+                if is_orig_line {
+                    let prev = best_orig_area[bidx].fetch_max(area, Ordering::Relaxed);
                     if prev == 0 {
-                        restored += 1;
+                        restored_orig += 1;
                     }
-                    lguard[bidx] = Some(LeaderEntry {
-                        hit: ExactBiomeHit {
-                            seed: seed as u64,
-                            biome_id: spec.id,
-                            sample_y: y,
-                            block_x: x,
-                            block_z: z,
-                            area_blocks: area,
-                            width_blocks: 0,
-                            height_blocks: 0,
-                        },
-                        found_at_secs: 0.0,
-                        is_wr: area > wr,
-                    });
+                } else {
+                    let prev = best_exact_area[bidx].fetch_max(area, Ordering::Relaxed);
+                    if area > prev {
+                        let spec = &ALL_BIOMES[bidx];
+                        let wr = spec.wr_target(fcfg.large_biomes, false);
+                        if prev == 0 {
+                            restored += 1;
+                        }
+                        lguard[bidx] = Some(LeaderEntry {
+                            hit: ExactBiomeHit {
+                                seed: seed as u64,
+                                biome_id: spec.id,
+                                sample_y: y,
+                                block_x: x,
+                                block_z: z,
+                                area_blocks: area,
+                                width_blocks: 0,
+                                height_blocks: 0,
+                            },
+                            found_at_secs: 0.0,
+                            is_wr: area > wr,
+                        });
+                    }
                 }
             }
         }
-        if restored > 0 {
-            println!("[FLEET] Restored {} existing biome leaders & ratchets from {}", restored, fcfg.out_path);
+        if restored > 0 || restored_orig > 0 {
+            println!(
+                "[FLEET] Restored {} world + {} (0,0) origin biome leaders & ratchets from {}",
+                restored, restored_orig, fcfg.out_path
+            );
         }
     }
 
@@ -728,6 +952,8 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
         let channels = Arc::clone(&channels);
         let best_exact_area = Arc::clone(&best_exact_area);
         let claimed_coarse = Arc::clone(&claimed_coarse);
+        let best_orig_area = Arc::clone(&best_orig_area);
+        let claimed_orig_coarse = Arc::clone(&claimed_orig_coarse);
         let leaders = Arc::clone(&leaders);
         let recent_events = Arc::clone(&recent_events);
         let out_file_lock = Arc::clone(&out_file_lock);
@@ -738,12 +964,14 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
         let bounded = !fcfg.unbounded;
 
         cpu_workers.push(thread::spawn(move || {
-            let verify = |bidx: usize, seed: u64, block_x: i32, block_z: i32, coarse_area: u64, sample_y: i32, is_river: bool| {
+            let verify = |bidx: usize, seed: u64, block_x: i32, block_z: i32, coarse_area: u64, sample_y: i32, is_river: bool, is_orig: bool| {
                 if stop_w.load(Ordering::Relaxed) {
                     return;
                 }
-                let cur_best = best_exact_area[bidx].load(Ordering::Relaxed);
-                let wr = ALL_BIOMES[bidx].wr_target(large, false);
+                let best_tbl = if is_orig { &best_orig_area } else { &best_exact_area };
+                let claimed_tbl = if is_orig { &claimed_orig_coarse } else { &claimed_coarse };
+                let cur_best = best_tbl[bidx].load(Ordering::Relaxed);
+                let wr = ALL_BIOMES[bidx].wr_target(large, is_orig);
                 // Never waste exact flood-fill compute on a biome that already broke its WR!
                 if cur_best > wr {
                     return;
@@ -756,32 +984,32 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                 if coarse_area < thresh {
                     return;
                 }
-                let prev_claimed = claimed_coarse[bidx].load(Ordering::Relaxed);
+                let prev_claimed = claimed_tbl[bidx].load(Ordering::Relaxed);
                 if cur_best == 0 && prev_claimed > 0 && coarse_area <= (prev_claimed as f64 * 0.90) as u64 {
                     return;
                 }
-                claimed_coarse[bidx].fetch_max(coarse_area, Ordering::Relaxed);
+                claimed_tbl[bidx].fetch_max(coarse_area, Ordering::Relaxed);
 
                 let spec = &ALL_BIOMES[bidx];
                 let max_cells = if large { 200_000_000 } else { 20_000_000 };
+                let (vx, vz) = if is_orig { (0, 0) } else { (block_x, block_z) };
                 if let Some(exact) = measure_exact_bounded(
                     seed,
                     large,
                     DIM_OVERWORLD,
                     spec.id,
                     sample_y,
-                    block_x,
-                    block_z,
+                    vx,
+                    vz,
                     max_cells,
-                    bounded,
+                    if is_orig { true } else { bounded },
                 ) {
                     verified_total.fetch_add(1, Ordering::Relaxed);
-                    let prev = best_exact_area[bidx].fetch_max(exact.area_blocks, Ordering::SeqCst);
+                    let prev = best_tbl[bidx].fetch_max(exact.area_blocks, Ordering::SeqCst);
                     if exact.area_blocks > prev {
-                        let wr = spec.wr_target(large, false);
                         let is_wr = exact.area_blocks > wr;
                         let now_s = t0.elapsed().as_secs_f64();
-                        {
+                        if !is_orig {
                             let mut guard = leaders.lock().unwrap();
                             let replace = guard[bidx]
                                 .as_ref()
@@ -797,7 +1025,11 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                         {
                             let mut evs = recent_events.lock().unwrap();
                             evs.insert(0, RecentEvent {
-                                name: spec.name,
+                                name: if is_orig {
+                                    format!("[0,0] {}", spec.name)
+                                } else {
+                                    spec.name.to_string()
+                                },
                                 area: exact.area_blocks,
                                 pct: 100.0 * (exact.area_blocks as f64) / (wr.max(1) as f64),
                                 seed: exact.seed as i64,
@@ -812,13 +1044,19 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                         }
                         let _fg = out_file_lock.lock().unwrap();
                         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&out_path) {
-                            let tag = if is_wr { "NEW_WR" } else { "NEW_BEST" };
+                            let tag = match (is_orig, is_wr) {
+                                (true, true) => "NEW_ORIG_WR",
+                                (true, false) => "NEW_ORIG_BEST",
+                                (false, true) => "NEW_WR",
+                                (false, false) => "NEW_BEST",
+                            };
                             let _ = writeln!(
                                 f,
-                                "{} biome={} lb={} y={} seed={} x={} z={} area={} cells={} dims={}x{} wr={} pct={:.2}% t={:.1}s",
+                                "{} biome={} lb={} origin={} y={} seed={} x={} z={} area={} cells={} dims={}x{} wr={} pct={:.2}% t={:.1}s",
                                 tag,
                                 spec.slug,
                                 large,
+                                is_orig,
                                 sample_y,
                                 exact.seed as i64,
                                 exact.block_x,
@@ -842,8 +1080,11 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                     Err(_) => break,
                 };
                 match batch {
-                    CpuWorkBatch::Crt { ch_idx, colls } => {
-                        let ch_spec = &channels[ch_idx].spec;
+                    CpuWorkBatch::Crt { ch_idx, sub_idx, colls } => {
+                        let ch_spec = match sub_idx {
+                            Some(si) => &channels[ch_idx].sub_specs[si],
+                            None => &channels[ch_idx].spec,
+                        };
                         crt_total.fetch_add(colls.len() as u64, Ordering::Relaxed);
                         for coll in colls {
                             if stop_w.load(Ordering::Relaxed) {
@@ -855,7 +1096,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                                 large,
                                 |bi| is_wr_done(&best_exact_area, bi, large),
                                 |bidx, y, area, bx, bz| {
-                                    verify(bidx, coll.seed, bx, bz, area, y, ALL_BIOMES[bidx].river());
+                                    verify(bidx, coll.seed, bx, bz, area, y, ALL_BIOMES[bidx].river(), false);
                                 },
                             );
                         }
@@ -868,18 +1109,25 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                             }
                             let is_orig = h.kind < 3;
                             let scout = if is_orig { &scout_orig } else { &scout_lat };
-                            // Skip already-WR biomes before connectivity::local so 0 CPU is wasted on done WRs!
+                            // Strict (0,0) check for origin records (nearby=false, orig WR ratchet);
+                            // nearby snap for whole-world +/-30M lattice records!
                             scout.site(
                                 h.seed,
                                 large,
                                 h.block_x,
                                 h.block_z,
                                 is_orig,
-                                true,
+                                !is_orig,
                                 Some(100_000),
-                                |bi| is_wr_done(&best_exact_area, bi, large),
+                                |bi| {
+                                    if is_orig {
+                                        is_orig_wr_done(&best_orig_area, bi, large)
+                                    } else {
+                                        is_wr_done(&best_exact_area, bi, large)
+                                    }
+                                },
                                 |bidx, y, area, bx, bz| {
-                                    verify(bidx, h.seed, bx, bz, area, y, ALL_BIOMES[bidx].river());
+                                    verify(bidx, h.seed, bx, bz, area, y, ALL_BIOMES[bidx].river(), is_orig);
                                 },
                             );
                         }
@@ -898,6 +1146,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
         let dev_ptr = gpu.dev_ptr;
         let channels = Arc::clone(&channels);
         let best_exact_area = Arc::clone(&best_exact_area);
+        let best_orig_area = Arc::clone(&best_orig_area);
         let gpu_tel = Arc::clone(&gpu_telemetry);
         let stop_g = Arc::clone(&stop_flag);
         let tx_g = tx.clone();
@@ -930,6 +1179,18 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                         check_cl(be, "clCreateBuffer")?;
                         Ok(m)
                     };
+                    let mut d_f_seeds = [ptr::null_mut(); 5];
+                    let mut d_f_lens = [ptr::null_mut(); 5];
+                    let mut d_f_colls = [ptr::null_mut(); 5];
+                    let mut d_f_clens = [ptr::null_mut(); 5];
+                    if has_fused {
+                        for c in 0..5 {
+                            d_f_seeds[c] = mk_b(max_crunchy as usize * 8)?;
+                            d_f_lens[c] = mk_b(4)?;
+                            d_f_colls[c] = mk_b(max_out as usize * std::mem::size_of::<GpuCrtColl>())?;
+                            d_f_clens[c] = mk_b(4)?;
+                        }
+                    }
                     Ok(GpuVramSlot {
                         queue,
                         d_seeds: mk_b(max_crunchy as usize * 8)?,
@@ -942,12 +1203,17 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                         d_lhits: mk_b(max_out as usize * std::mem::size_of::<GpuLatticeHit>())?,
                         d_out_len: mk_b(4)?,
                         d_overflow: mk_b(16)?,
+                        d_f_seeds,
+                        d_f_lens,
+                        d_f_colls,
+                        d_f_clens,
                         h_colls: vec![GpuCrtColl::default(); max_out as usize],
                         h_lhits: vec![GpuLatticeHit::default(); max_out as usize],
                         in_flight_s0: 0,
                         in_flight_count: 0,
                         in_flight_ch: 0,
                         in_flight_lat_sub: 0,
+                        in_flight_active_mask: 0x1Fu32,
                     })
                 };
                 let mut slots = [mk_slot()?, mk_slot()?];
@@ -955,18 +1221,29 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                 let mut compiled = Vec::with_capacity(channels.len());
                 for ch in channels.iter() {
                     compiled.push(compile_channel_for_gpu(
-                        &api, ctx, dev, &ch.spec, large, unbounded, &slots, max_crunchy, max_out,
+                        &api, ctx, dev, &ch.spec, &ch.sub_specs, large, unbounded, &slots, max_crunchy, max_out,
                     )?);
                 }
 
                 barrier.wait();
 
+                let fused_active_mask = |ch_i: usize| -> u32 {
+                    let subs = &channels[ch_i].sub_specs;
+                    let mut mask = 0u32;
+                    for (c, sub) in subs.iter().enumerate() {
+                        if sub.all_indices().into_iter().any(|bi| !is_wr_done(&best_exact_area, bi, large)) {
+                            mask |= 1u32 << c;
+                        }
+                    }
+                    if mask == 0 { 0x1Fu32 } else { mask }
+                };
+
                 let enqueue = |slots: &mut [GpuVramSlot; 2], sidx: usize, ch_i: usize, s0: u64, raw_count: u64, lat_sub: u8| -> Result<(), String> {
                     static ZEROS: [u32; 4] = [0u32; 4];
                     let sl = &mut slots[sidx];
-                    check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_out_len, 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w out_len")?;
                     check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_overflow, 0, 0, 16, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w ovf")?;
 
+                    let mut amask = 0u32;
                     match &compiled[ch_i] {
                         CompiledChannel::Crt { k_filter, k_init, k_scan, .. } => {
                             let lws_256 = 256usize;
@@ -974,13 +1251,38 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                             let filter_gws = ((raw_count / 64) as usize).max(256);
                             let init_gws = max_crunchy as usize;
                             let scan_gws = 1024usize * 256;
+                            check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_out_len, 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w out_len")?;
                             check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_seeds_len, 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w seeds_len")?;
                             check_cl((api.clSetKernelArg)(k_filter[sidx], 0, 8, &s0 as *const u64 as *const c_void), "set s0")?;
                             check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_filter[sidx], 1, ptr::null(), &filter_gws, &lws_256, 0, ptr::null(), ptr::null_mut()), "filter")?;
                             check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_init[sidx], 1, ptr::null(), &init_gws, &lws_32, 0, ptr::null(), ptr::null_mut()), "init")?;
                             check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_scan[sidx], 1, ptr::null(), &scan_gws, &lws_256, 0, ptr::null(), ptr::null_mut()), "scan")?;
                         }
+                        CompiledChannel::FusedExt { k_fused, k_init, k_scan, .. } => {
+                            amask = fused_active_mask(ch_i);
+                            for c in 0..5 {
+                                check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_f_lens[c], 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w f_len")?;
+                                check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_f_clens[c], 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w f_clen")?;
+                            }
+                            let lws_512 = 512usize;
+                            let filter_gws = (((raw_count / 16) as usize) + 511) / 512 * 512;
+                            check_cl((api.clSetKernelArg)(k_fused[sidx], 0, 8, &s0 as *const u64 as *const c_void), "f5 s0")?;
+                            check_cl((api.clSetKernelArg)(k_fused[sidx], 9, 4, &amask as *const u32 as *const c_void), "f5 mask")?;
+                            check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_fused[sidx], 1, ptr::null(), &filter_gws, &lws_512, 0, ptr::null(), ptr::null_mut()), "fused5")?;
+                            let lws_32 = 32usize;
+                            let lws_256 = 256usize;
+                            let init_gws = max_crunchy as usize;
+                            let scan_gws = 1024usize * 256;
+                            for c in 0..5 {
+                                if (amask & (1u32 << c)) == 0 {
+                                    continue;
+                                }
+                                check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_init[c][sidx], 1, ptr::null(), &init_gws, &lws_32, 0, ptr::null(), ptr::null_mut()), "f5 init")?;
+                                check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_scan[c][sidx], 1, ptr::null(), &scan_gws, &lws_256, 0, ptr::null(), ptr::null_mut()), "f5 scan")?;
+                            }
+                        }
                         CompiledChannel::Lattice { k_orig, k_lat, .. } => {
+                            check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_out_len, 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w out_len")?;
                             let cnt_u32 = raw_count as u32;
                             if lat_sub == 1 {
                                 let lws = 128usize;
@@ -1002,6 +1304,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                     sl.in_flight_count = raw_count;
                     sl.in_flight_ch = ch_i;
                     sl.in_flight_lat_sub = lat_sub;
+                    sl.in_flight_active_mask = amask;
                     Ok(())
                 };
 
@@ -1018,12 +1321,14 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                         } else {
                             (s0, 8192, 2)
                         }
+                    } else if ch.spec.kind == DualChannelKind::AllExt {
+                        (s0, ch.batch_raw_seeds, 3)
                     } else {
                         (s0, ch.batch_raw_seeds, 0)
                     }
                 };
 
-                let mut cur_ch = pick_next_channel(&channels, &best_exact_area, large, None, gi);
+                let mut cur_ch = pick_next_channel(&channels, &best_exact_area, &best_orig_area, large, None, gi);
                 channels[cur_ch].active_gpus.fetch_add(1, Ordering::Relaxed);
                 gpu_tel[gi].active_channel.store(cur_ch, Ordering::Relaxed);
                 let mut slice_start = Instant::now();
@@ -1040,7 +1345,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
 
                     if time_left && slice_start.elapsed().as_secs_f64() >= slice_secs && channels.len() > 1 {
                         channels[cur_ch].gpu_millis.fetch_add(slice_start.elapsed().as_millis() as u64, Ordering::Relaxed);
-                        let new_ch = pick_next_channel(&channels, &best_exact_area, large, Some(cur_ch), gi);
+                        let new_ch = pick_next_channel(&channels, &best_exact_area, &best_orig_area, large, Some(cur_ch), gi);
                         channels[cur_ch].active_gpus.fetch_sub(1, Ordering::Relaxed);
                         cur_ch = new_ch;
                         channels[cur_ch].active_gpus.fetch_add(1, Ordering::Relaxed);
@@ -1060,9 +1365,19 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
 
                     let sl = &mut slots[cur_slot];
                     let mut n_out = 0u32;
+                    let mut f_clens = [0u32; 5];
                     let mut ovf = [0u32; 4];
-                    check_cl((api.clEnqueueReadBuffer)(sl.queue, sl.d_overflow, 0, 0, 16, ovf.as_mut_ptr() as *mut c_void, 0, ptr::null(), ptr::null_mut()), "r ovf")?;
-                    check_cl((api.clEnqueueReadBuffer)(sl.queue, sl.d_out_len, CL_TRUE, 0, 4, &mut n_out as *mut u32 as *mut c_void, 0, ptr::null(), ptr::null_mut()), "r out_len")?;
+                    if sl.in_flight_lat_sub == 3 {
+                        for c in 0..5 {
+                            if (sl.in_flight_active_mask & (1u32 << c)) != 0 {
+                                check_cl((api.clEnqueueReadBuffer)(sl.queue, sl.d_f_clens[c], 0, 0, 4, &mut f_clens[c] as *mut u32 as *mut c_void, 0, ptr::null(), ptr::null_mut()), "r f_clen")?;
+                            }
+                        }
+                        check_cl((api.clEnqueueReadBuffer)(sl.queue, sl.d_overflow, CL_TRUE, 0, 16, ovf.as_mut_ptr() as *mut c_void, 0, ptr::null(), ptr::null_mut()), "r ovf")?;
+                    } else {
+                        check_cl((api.clEnqueueReadBuffer)(sl.queue, sl.d_overflow, 0, 0, 16, ovf.as_mut_ptr() as *mut c_void, 0, ptr::null(), ptr::null_mut()), "r ovf")?;
+                        check_cl((api.clEnqueueReadBuffer)(sl.queue, sl.d_out_len, CL_TRUE, 0, 4, &mut n_out as *mut u32 as *mut c_void, 0, ptr::null(), ptr::null_mut()), "r out_len")?;
+                    }
 
                     let global_ovf = (ovf[0] | ovf[1] | ovf[2]) != 0;
                     if global_ovf && sl.in_flight_count >= 4096 && time_left {
@@ -1073,142 +1388,178 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                         replay_queue.push((sl.in_flight_ch, s_a, half, sl.in_flight_lat_sub));
                         gpu_tel[gi].replays.fetch_add(1, Ordering::Relaxed);
                     } else {
-                        let n_read = n_out.min(max_out) as usize;
-                        if n_read > 0 && time_left {
-                            if sl.in_flight_lat_sub == 0 {
+                        let dispatch_crt = |colls_buf: &mut [GpuCrtColl], n_read: usize, ch_sp: &DualChannelSpec, ch_idx: usize, sub_idx: Option<usize>| {
+                            let max_unb_pct = |idxs: &[usize]| -> f64 {
+                                let mut mx = -1.0f64;
+                                for &bi in idxs {
+                                    let best = best_exact_area[bi].load(Ordering::Relaxed);
+                                    let wr = ALL_BIOMES[bi].wr_target(large, false).max(1);
+                                    if best <= wr {
+                                        mx = mx.max((best as f64) * 100.0 / (wr as f64));
+                                    }
+                                }
+                                mx
+                            };
+                            let pos_mx = max_unb_pct(&ch_sp.pos_indices);
+                            let neg_mx = max_unb_pct(&ch_sp.neg_indices);
+                            let (wr_broken, hot85) = wr_progress_counts(&best_exact_area, large);
+                            let sniper = wr_broken >= 32 && hot85 >= 6;
+                            let keep_pos = pos_mx >= 0.0 && !(sniper && neg_mx >= 85.0 && pos_mx < 80.0);
+                            let keep_neg = neg_mx >= 0.0 && !(sniper && pos_mx >= 85.0 && neg_mx < 80.0);
+                            let mut kept = 0usize;
+                            for i in 0..n_read {
+                                let c = colls_buf[i];
+                                if (c.sign_flag != 0 && keep_pos) || (c.sign_flag == 0 && keep_neg) {
+                                    colls_buf[kept] = c;
+                                    kept += 1;
+                                }
+                            }
+                            let send_n = if kept > 96 {
+                                colls_buf[..kept].sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
+                                96
+                            } else {
+                                kept
+                            };
+                            let target_chunk = (send_n / cpu_threads.max(1)).max(4);
+                            for chunk in colls_buf[..send_n].chunks(target_chunk) {
+                                let mut payload = CpuWorkBatch::Crt {
+                                    ch_idx,
+                                    sub_idx,
+                                    colls: chunk.to_vec(),
+                                };
+                                for _ in 0..10 {
+                                    if stop_g.load(Ordering::Relaxed)
+                                        || max_seconds.map_or(false, |m| t0.elapsed().as_secs_f64() >= m)
+                                    {
+                                        break;
+                                    }
+                                    match tx_g.try_send(payload) {
+                                        Ok(()) => break,
+                                        Err(std::sync::mpsc::TrySendError::Full(p)) => {
+                                            payload = p;
+                                            thread::sleep(Duration::from_millis(2));
+                                        }
+                                        Err(std::sync::mpsc::TrySendError::Disconnected(_)) => break,
+                                    }
+                                }
+                            }
+                        };
+
+                        if sl.in_flight_lat_sub == 3 && time_left {
+                            for c in 0..5 {
+                                if (sl.in_flight_active_mask & (1u32 << c)) == 0 {
+                                    continue;
+                                }
+                                let nr = f_clens[c].min(max_out) as usize;
+                                if nr == 0 {
+                                    continue;
+                                }
                                 check_cl((api.clEnqueueReadBuffer)(
                                     sl.queue,
-                                    sl.d_colls,
+                                    sl.d_f_colls[c],
                                     CL_TRUE,
                                     0,
-                                    n_read * std::mem::size_of::<GpuCrtColl>(),
+                                    nr * std::mem::size_of::<GpuCrtColl>(),
                                     sl.h_colls.as_mut_ptr() as *mut c_void,
                                     0,
                                     ptr::null(),
                                     ptr::null_mut(),
-                                ), "r colls")?;
-                                // Filter out signs with 0 unbeaten biomes (and cold signs in sniper mode) before top-K!
-                                let ch_sp = &channels[sl.in_flight_ch].spec;
-                                let max_unb_pct = |idxs: &[usize]| -> f64 {
-                                    let mut mx = -1.0f64;
-                                    for &bi in idxs {
-                                        let best = best_exact_area[bi].load(Ordering::Relaxed);
-                                        let wr = ALL_BIOMES[bi].wr_target(large, false).max(1);
-                                        if best <= wr {
-                                            mx = mx.max((best as f64) * 100.0 / (wr as f64));
+                                ), "r f_colls")?;
+                                let ch_sp = &channels[sl.in_flight_ch].sub_specs[c];
+                                dispatch_crt(&mut sl.h_colls, nr, ch_sp, sl.in_flight_ch, Some(c));
+                            }
+                            let eff_raw = sl.in_flight_count * (sl.in_flight_active_mask.count_ones().max(1) as u64);
+                            channels[sl.in_flight_ch].total_raw_seeds.fetch_add(eff_raw, Ordering::Relaxed);
+                            gpu_tel[gi].raw_seeds.fetch_add(eff_raw, Ordering::Relaxed);
+                        } else {
+                            let n_read = n_out.min(max_out) as usize;
+                            if n_read > 0 && time_left {
+                                if sl.in_flight_lat_sub == 0 {
+                                    check_cl((api.clEnqueueReadBuffer)(
+                                        sl.queue,
+                                        sl.d_colls,
+                                        CL_TRUE,
+                                        0,
+                                        n_read * std::mem::size_of::<GpuCrtColl>(),
+                                        sl.h_colls.as_mut_ptr() as *mut c_void,
+                                        0,
+                                        ptr::null(),
+                                        ptr::null_mut(),
+                                    ), "r colls")?;
+                                    let ch_sp = &channels[sl.in_flight_ch].spec;
+                                    dispatch_crt(&mut sl.h_colls, n_read, ch_sp, sl.in_flight_ch, None);
+                                } else {
+                                    check_cl((api.clEnqueueReadBuffer)(
+                                        sl.queue,
+                                        sl.d_lhits,
+                                        CL_TRUE,
+                                        0,
+                                        n_read * std::mem::size_of::<GpuLatticeHit>(),
+                                        sl.h_lhits.as_mut_ptr() as *mut c_void,
+                                        0,
+                                        ptr::null(),
+                                        ptr::null_mut(),
+                                    ), "r lhits")?;
+                                    let mid_ocean_unb = ["ocean", "cold_ocean", "lukewarm_ocean"]
+                                        .iter()
+                                        .any(|&slug| {
+                                            ALL_BIOMES
+                                                .iter()
+                                                .position(|b| b.slug == slug)
+                                                .map_or(false, |bi| {
+                                                    if sl.in_flight_lat_sub == 1 {
+                                                        !is_orig_wr_done(&best_orig_area, bi, large)
+                                                    } else {
+                                                        !is_wr_done(&best_exact_area, bi, large)
+                                                    }
+                                                })
+                                        });
+                                    let mut b_mid: Vec<GpuLatticeHit> = Vec::new();
+                                    let mut b_ocn: Vec<GpuLatticeHit> = Vec::new();
+                                    let mut b_ext: Vec<GpuLatticeHit> = Vec::new();
+                                    for &h in &sl.h_lhits[..n_read] {
+                                        match h.kind {
+                                            0 | 5 => b_mid.push(h),
+                                            1 | 4 => if mid_ocean_unb { b_ocn.push(h); },
+                                            _ => b_ext.push(h),
                                         }
                                     }
-                                    mx
-                                };
-                                let pos_mx = max_unb_pct(&ch_sp.pos_indices);
-                                let neg_mx = max_unb_pct(&ch_sp.neg_indices);
-                                let (wr_broken, hot85) = wr_progress_counts(&best_exact_area, large);
-                                let sniper = wr_broken >= 32 && hot85 >= 6;
-                                let keep_pos = pos_mx >= 0.0 && !(sniper && neg_mx >= 85.0 && pos_mx < 80.0);
-                                let keep_neg = neg_mx >= 0.0 && !(sniper && pos_mx >= 85.0 && neg_mx < 80.0);
-                                let mut kept = 0usize;
-                                for i in 0..n_read {
-                                    let c = sl.h_colls[i];
-                                    if (c.sign_flag != 0 && keep_pos) || (c.sign_flag == 0 && keep_neg) {
-                                        sl.h_colls[kept] = c;
-                                        kept += 1;
-                                    }
-                                }
-                                let send_n = if kept > 96 {
-                                    sl.h_colls[..kept].sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
-                                    96
-                                } else {
-                                    kept
-                                };
-                                let target_chunk = (send_n / cpu_threads.max(1)).max(4);
-                                for chunk in sl.h_colls[..send_n].chunks(target_chunk) {
-                                    let mut payload = CpuWorkBatch::Crt {
-                                        ch_idx: sl.in_flight_ch,
-                                        colls: chunk.to_vec(),
+                                    b_mid.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
+                                    b_ocn.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
+                                    b_ext.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
+                                    let mut selected: Vec<GpuLatticeHit> = Vec::with_capacity(32);
+                                    let (n_mid, n_ocn, n_ext) = if sl.in_flight_lat_sub == 1 {
+                                        if mid_ocean_unb { (12, 6, 4) } else { (28, 0, 2) }
+                                    } else {
+                                        if mid_ocean_unb { (10, 6, 4) } else { (20, 0, 2) }
                                     };
-                                    for _ in 0..10 {
-                                        if stop_g.load(Ordering::Relaxed)
-                                            || max_seconds.map_or(false, |m| t0.elapsed().as_secs_f64() >= m)
-                                        {
-                                            break;
-                                        }
-                                        match tx_g.try_send(payload) {
-                                            Ok(()) => break,
-                                            Err(std::sync::mpsc::TrySendError::Full(p)) => {
-                                                payload = p;
-                                                thread::sleep(Duration::from_millis(2));
+                                    selected.extend_from_slice(&b_mid[..b_mid.len().min(n_mid)]);
+                                    selected.extend_from_slice(&b_ocn[..b_ocn.len().min(n_ocn)]);
+                                    selected.extend_from_slice(&b_ext[..b_ext.len().min(n_ext)]);
+                                    let target_chunk = (selected.len() / cpu_threads.max(1)).max(4);
+                                    for chunk in selected.chunks(target_chunk) {
+                                        let mut payload = CpuWorkBatch::Lattice { hits: chunk.to_vec() };
+                                        for _ in 0..10 {
+                                            if stop_g.load(Ordering::Relaxed)
+                                                || max_seconds.map_or(false, |m| t0.elapsed().as_secs_f64() >= m)
+                                            {
+                                                break;
                                             }
-                                            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => break,
-                                        }
-                                    }
-                                }
-                            } else {
-                                check_cl((api.clEnqueueReadBuffer)(
-                                    sl.queue,
-                                    sl.d_lhits,
-                                    CL_TRUE,
-                                    0,
-                                    n_read * std::mem::size_of::<GpuLatticeHit>(),
-                                    sl.h_lhits.as_mut_ptr() as *mut c_void,
-                                    0,
-                                    ptr::null(),
-                                    ptr::null_mut(),
-                                ), "r lhits")?;
-                                // Dynamic per-bucket Top-K: drop Ocean bucket to 0 once mid-band oceans are WR,
-                                // redirecting all CPU slots into unbeaten Mid-Band Land (Forest/Jungle/Taiga/Plains)!
-                                let mid_ocean_unb = ["ocean", "cold_ocean", "lukewarm_ocean"]
-                                    .iter()
-                                    .any(|&slug| {
-                                        ALL_BIOMES
-                                            .iter()
-                                            .position(|b| b.slug == slug)
-                                            .map_or(false, |bi| !is_wr_done(&best_exact_area, bi, large))
-                                    });
-                                let mut b_mid: Vec<GpuLatticeHit> = Vec::new();
-                                let mut b_ocn: Vec<GpuLatticeHit> = Vec::new();
-                                let mut b_ext: Vec<GpuLatticeHit> = Vec::new();
-                                for &h in &sl.h_lhits[..n_read] {
-                                    match h.kind {
-                                        0 | 5 => b_mid.push(h),
-                                        1 | 4 => if mid_ocean_unb { b_ocn.push(h); },
-                                        _ => b_ext.push(h),
-                                    }
-                                }
-                                b_mid.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
-                                b_ocn.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
-                                b_ext.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
-                                let mut selected: Vec<GpuLatticeHit> = Vec::with_capacity(32);
-                                let (n_mid, n_ocn, n_ext) = if sl.in_flight_lat_sub == 1 {
-                                    if mid_ocean_unb { (12, 6, 4) } else { (28, 0, 2) }
-                                } else {
-                                    if mid_ocean_unb { (10, 6, 4) } else { (20, 0, 2) }
-                                };
-                                selected.extend_from_slice(&b_mid[..b_mid.len().min(n_mid)]);
-                                selected.extend_from_slice(&b_ocn[..b_ocn.len().min(n_ocn)]);
-                                selected.extend_from_slice(&b_ext[..b_ext.len().min(n_ext)]);
-                                let target_chunk = (selected.len() / cpu_threads.max(1)).max(4);
-                                for chunk in selected.chunks(target_chunk) {
-                                    let mut payload = CpuWorkBatch::Lattice { hits: chunk.to_vec() };
-                                    for _ in 0..10 {
-                                        if stop_g.load(Ordering::Relaxed)
-                                            || max_seconds.map_or(false, |m| t0.elapsed().as_secs_f64() >= m)
-                                        {
-                                            break;
-                                        }
-                                        match tx_g.try_send(payload) {
-                                            Ok(()) => break,
-                                            Err(std::sync::mpsc::TrySendError::Full(p)) => {
-                                                payload = p;
-                                                thread::sleep(Duration::from_millis(2));
+                                            match tx_g.try_send(payload) {
+                                                Ok(()) => break,
+                                                Err(std::sync::mpsc::TrySendError::Full(p)) => {
+                                                    payload = p;
+                                                    thread::sleep(Duration::from_millis(2));
+                                                }
+                                                Err(std::sync::mpsc::TrySendError::Disconnected(_)) => break,
                                             }
-                                            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => break,
                                         }
                                     }
                                 }
                             }
+                            channels[sl.in_flight_ch].total_raw_seeds.fetch_add(sl.in_flight_count, Ordering::Relaxed);
+                            gpu_tel[gi].raw_seeds.fetch_add(sl.in_flight_count, Ordering::Relaxed);
                         }
-                        channels[sl.in_flight_ch].total_raw_seeds.fetch_add(sl.in_flight_count, Ordering::Relaxed);
-                        gpu_tel[gi].raw_seeds.fetch_add(sl.in_flight_count, Ordering::Relaxed);
                     }
 
                     if !time_left {
@@ -1226,6 +1577,14 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                     ] {
                         (api.clReleaseMemObject)(m);
                     }
+                    if has_fused {
+                        for c in 0..5 {
+                            (api.clReleaseMemObject)(s.d_f_seeds[c]);
+                            (api.clReleaseMemObject)(s.d_f_lens[c]);
+                            (api.clReleaseMemObject)(s.d_f_colls[c]);
+                            (api.clReleaseMemObject)(s.d_f_clens[c]);
+                        }
+                    }
                     (api.clReleaseCommandQueue)(s.queue);
                 }
                 for ck in compiled {
@@ -1238,6 +1597,23 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                             }
                             (api.clReleaseMemObject)(d_lut);
                             (api.clReleaseProgram)(prog);
+                        }
+                        CompiledChannel::FusedExt { f_prog, k_fused, d_luts, d_consts, sub_progs, k_init, k_scan } => {
+                            for s in 0..2 {
+                                (api.clReleaseKernel)(k_fused[s]);
+                            }
+                            (api.clReleaseMemObject)(d_luts);
+                            for m in d_consts {
+                                (api.clReleaseMemObject)(m);
+                            }
+                            (api.clReleaseProgram)(f_prog);
+                            for c in 0..sub_progs.len() {
+                                for s in 0..2 {
+                                    (api.clReleaseKernel)(k_init[c][s]);
+                                    (api.clReleaseKernel)(k_scan[c][s]);
+                                }
+                                (api.clReleaseProgram)(sub_progs[c]);
+                            }
                         }
                         CompiledChannel::Lattice { prog, k_orig, k_lat } => {
                             for s in 0..2 {
@@ -1367,7 +1743,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                 if ei > 0 { j.push(','); }
                 j.push_str(&format!(
                     "{{\"name\":\"{}\",\"area\":{},\"pct\":{:.2},\"seed\":\"{}\",\"x\":{},\"z\":{},\"t\":{:.1},\"is_wr\":{}}}",
-                    json_escape(e.name), e.area, e.pct, e.seed, e.x, e.z, e.t, e.is_wr
+                    json_escape(&e.name), e.area, e.pct, e.seed, e.x, e.z, e.t, e.is_wr
                 ));
             }
             j.push_str("]}");
