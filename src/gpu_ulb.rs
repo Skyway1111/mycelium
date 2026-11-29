@@ -21,6 +21,7 @@ use crate::kernels::{flatten_kernel_4col, KERNEL_0A, KERNEL_0B};
 use crate::noise::{ExactClimate, INPUT_FACTOR_B};
 use crate::rng::{step_fork_state, HASH_OCTAVE, XRSR_GOLDEN_RATIO, XRSR_MIX1, XRSR_MIX2, XRSR_SILVER_RATIO};
 use crate::verifier::{verify_ulb_3tier, UlbRecord, VerifiedIsland, VerifierScratch};
+use crate::web_ui::{json_escape, spawn_http_server};
 
 pub const ULB_CL_SRC: &str = include_str!("ulb.cl");
 
@@ -1049,7 +1050,32 @@ pub fn profile_ulb_gpu(cfg: &UlbConfig, secs: f64, start_seed: u64) -> Result<()
     Ok(())
 }
 
-/// Multi-GPU double-buffered ULB White-Whale Hunter!
+#[derive(Clone)]
+struct HitRecord {
+    tag: &'static str,
+    seed: i64,
+    x: i64,
+    z: i64,
+    area: u64,
+    w: i64,
+    h: i64,
+    a04: u32,
+    b04: u32,
+    coll: u32,
+}
+
+struct GpuTelemetry {
+    id: usize,
+    name: String,
+    cus: u32,
+    partition: usize,
+    part_start_s0: u64,
+    raw_seeds: AtomicU64,
+    batches: AtomicU64,
+    replays: AtomicU64,
+}
+
+/// Multi-GPU ULB White-Whale Hunter with strictly disjoint per-GPU seed partitions & live HTTP dashboard!
 pub fn run_ulb_hunt(
     cfg: UlbConfig,
     gpu_filter: Option<Vec<usize>>,
@@ -1057,22 +1083,52 @@ pub fn run_ulb_hunt(
     cpu_threads: usize,
     max_seconds: Option<f64>,
     output_path: Option<String>,
+    http_bind: Option<String>,
+    hourly_rate: f64,
 ) -> Result<Vec<VerifiedIsland>, String> {
     let devs = list_gpu_devices(gpu_filter.as_deref())?;
     let lim = UlbLimits::for_config(&cfg);
     let api = Arc::new(unsafe { ClApi::load()? });
 
-    // Cap CPU workers so the GPU driver thread(s) NEVER contend for cores (~2-3 cores suffice for 2k pairs/s!)
+    // Strict per-GPU seed-space partitioning: 2^58 raw seeds (~288 Q) per GPU.
+    // Because XRSR_GOLDEN_RATIO is odd (gcd = 1 mod 2^64), s_base + idx * GOLDEN_RATIO is a bijection on u64,
+    // guaranteeing 0% seed overlap across up to 64 GPUs with zero cross-GPU atomic contention.
+    if devs.len() > 64 {
+        return Err(format!("Too many GPUs ({}) for 2^58 seed partitions", devs.len()));
+    }
+    const PART_SEEDS_PER_GPU: u64 = 1u64 << 58;
+    let s_base = start_seed ^ XRSR_SILVER_RATIO;
+    let part_stride_s0 = PART_SEEDS_PER_GPU.wrapping_mul(XRSR_GOLDEN_RATIO);
+    let s_stride = lim.batch_raw_seeds.wrapping_mul(XRSR_GOLDEN_RATIO);
+
+    // Explicit startup audit: distinct OpenCL device handles, disjoint index intervals, distinct starting seeds.
+    let mut part_starts: Vec<u64> = Vec::with_capacity(devs.len());
+    for (p, d) in devs.iter().enumerate() {
+        if devs[..p].iter().any(|prev| prev.dev == d.dev) {
+            return Err(format!("Duplicate OpenCL device handle detected at GPU {} ({})", d.index, d.name));
+        }
+        let ps0 = s_base.wrapping_add((p as u64).wrapping_mul(part_stride_s0));
+        if part_starts.contains(&ps0) {
+            return Err(format!("Partition start seed collision at GPU {}!", d.index));
+        }
+        part_starts.push(ps0);
+    }
+
+    // Reserve 1 core per GPU driver thread + 1 core for main/HTTP; scale CRT workers for multi-GPU pods!
     let max_workers = cpu_threads.saturating_sub(devs.len() + 1).max(2);
-    let n_crt_workers = (max_workers / 2).clamp(1, 4);
-    let n_ver_workers = (max_workers - n_crt_workers).clamp(1, 4);
+    let n_crt_workers = (devs.len() * 2).min((max_workers * 2 / 3).max(1)).clamp(1, 16);
+    let n_ver_workers = (max_workers.saturating_sub(n_crt_workers)).clamp(1, 8);
 
     println!(
         "=== MYCELIUM ULB WHITE-WHALE HUNTER | preset={} | {} GPU(s) + {} AVX-512 workers ({} CRT + {} verify) ===",
         cfg.name, devs.len(), n_crt_workers + n_ver_workers, n_crt_workers, n_ver_workers
     );
-    for d in &devs {
-        println!("  [GPU {}] {} ({} SMs)", d.index, d.name, d.cus);
+    println!("  [PARTITION AUDIT] PASS — {} distinct OpenCL devices, strictly disjoint 2^58-seed partitions (0% overlap)", devs.len());
+    for (p, d) in devs.iter().enumerate() {
+        println!(
+            "  [GPU {} | P{}] {} ({} SMs) | range=[{}*2^58 .. {}*2^58) s0=0x{:016x}",
+            d.index, p, d.name, d.cus, p, p + 1, part_starts[p]
+        );
     }
     println!(
         "  start={} | q_max={:.3} | s8A={:.1} A01>={}(c>={}) A04>={} | s8B={:.1} B01>={} B04>={} SUM>={} | min_report={:.1}m | batch=2^{}",
@@ -1082,7 +1138,6 @@ pub fn run_ulb_hunt(
     );
 
     let stop_flag = Arc::new(AtomicBool::new(false));
-    let next_batch_idx = Arc::new(AtomicU64::new(0));
     let tot_raw = Arc::new(AtomicU64::new(0));
     let tot_cr = Arc::new(AtomicU64::new(0));
     let tot_0a = Arc::new(AtomicU64::new(0));
@@ -1094,7 +1149,25 @@ pub fn run_ulb_hunt(
     let best_est = Arc::new(AtomicU64::new(0));
     let best_exact = Arc::new(AtomicU64::new(0));
     let finds = Arc::new(Mutex::new(Vec::<VerifiedIsland>::new()));
+    let hit_records = Arc::new(Mutex::new(Vec::<HitRecord>::new()));
 
+    let gpu_stats: Arc<Vec<GpuTelemetry>> = Arc::new(
+        devs.iter()
+            .enumerate()
+            .map(|(p, d)| GpuTelemetry {
+                id: d.index,
+                name: d.name.clone(),
+                cus: d.cus,
+                partition: p,
+                part_start_s0: part_starts[p],
+                raw_seeds: AtomicU64::new(0),
+                batches: AtomicU64::new(0),
+                replays: AtomicU64::new(0),
+            })
+            .collect(),
+    );
+
+    let out_path_str = output_path.clone().unwrap_or_else(|| "ulb_hits.log".to_string());
     let out_file = output_path.map(|p| {
         Arc::new(Mutex::new(
             OpenOptions::new()
@@ -1118,7 +1191,7 @@ pub fn run_ulb_hunt(
     let (ver_tx, ver_rx) = mpsc::channel::<CrtCandidate>();
     let ver_rx = Arc::new(Mutex::new(ver_rx));
 
-    // Spawn CRT CPU workers (tiny work: ~1-2 cores)
+    // Spawn CRT CPU workers
     let mut crt_workers = Vec::with_capacity(n_crt_workers);
     for _ in 0..n_crt_workers {
         let rx = Arc::clone(&pair_rx);
@@ -1159,6 +1232,7 @@ pub fn run_ulb_hunt(
         let best_est = Arc::clone(&best_est);
         let best_exact = Arc::clone(&best_exact);
         let finds = Arc::clone(&finds);
+        let hit_records = Arc::clone(&hit_records);
         let out_file = out_file.clone();
         ver_workers.push(thread::spawn(move || {
             let mut cached: Option<(u64, ExactClimate)> = None;
@@ -1214,6 +1288,18 @@ pub fn run_ulb_hunt(
                                 let _ = g.flush();
                             }
                         }
+                        hit_records.lock().unwrap().push(HitRecord {
+                            tag,
+                            seed: isl.seed,
+                            x: isl.centroid_x,
+                            z: isl.centroid_z,
+                            area: isl.area_blocks,
+                            w: isl.width_blocks,
+                            h: isl.height_blocks,
+                            a04: cand.a_cnt,
+                            b04: cand.b_cnt,
+                            coll: cand.coll_cnt,
+                        });
                         finds.lock().unwrap().push(isl);
                     }
                 }
@@ -1223,16 +1309,94 @@ pub fn run_ulb_hunt(
 
     let ready_count = Arc::new(AtomicU64::new(0));
     let n_devs = devs.len() as u64;
-    let s_base = start_seed ^ XRSR_SILVER_RATIO;
-    let s_stride = lim.batch_raw_seeds.wrapping_mul(XRSR_GOLDEN_RATIO);
     let start_epoch = Arc::new(Mutex::new(Instant::now()));
 
-    // Spawn 1 dedicated single-queue thread per GPU (zero L2/SM thrashing -> 98%+ GPU util!)
+    // Spawn live HTTP dashboard immediately if requested (binds 0.0.0.0:PORT before GPU JIT completes!)
+    let http_handle = if let Some(bind_addr) = http_bind {
+        let se = Arc::clone(&start_epoch);
+        let tr = Arc::clone(&tot_raw);
+        let tcr = Arc::clone(&tot_cr);
+        let t0a = Arc::clone(&tot_0a);
+        let ta01 = Arc::clone(&tot_a01);
+        let tela = Arc::clone(&tot_ela);
+        let tp = Arc::clone(&tot_pairs);
+        let tcrt = Arc::clone(&tot_crt);
+        let trep = Arc::clone(&tot_replays);
+        let be = Arc::clone(&best_est);
+        let bx = Arc::clone(&best_exact);
+        let gs = Arc::clone(&gpu_stats);
+        let hr = Arc::clone(&hit_records);
+        let snap = Arc::new(move || {
+            let el = se.lock().unwrap().elapsed().as_secs_f64().max(1e-6);
+            let raw = tr.load(Ordering::Relaxed);
+            let agg_bps = (raw as f64 / el) / 1e9;
+            let est_spend = hourly_rate * (el / 3600.0);
+            let mut s = String::with_capacity(4096);
+            use std::fmt::Write as _;
+            let _ = write!(
+                s,
+                "{{\"preset\":\"{}\",\"q_max\":{:.4},\"min_report\":{},\"disjoint_verified\":true,\"elapsed_secs\":{:.2},\"agg_bps\":{:.3},\"tot_raw\":{},\"tot_cr\":{},\"tot_0a\":{},\"tot_a01\":{},\"tot_ela\":{},\"tot_pairs\":{},\"tot_crt\":{},\"replays\":{},\"best_est\":{},\"best_exact\":{},\"hourly_rate\":{:.4},\"est_spend\":{:.4},\"gpus\":[",
+                json_escape(cfg.name),
+                cfg.q_max,
+                cfg.min_report_area,
+                el,
+                agg_bps,
+                raw,
+                tcr.load(Ordering::Relaxed),
+                t0a.load(Ordering::Relaxed),
+                ta01.load(Ordering::Relaxed),
+                tela.load(Ordering::Relaxed),
+                tp.load(Ordering::Relaxed),
+                tcrt.load(Ordering::Relaxed),
+                trep.load(Ordering::Relaxed),
+                be.load(Ordering::Relaxed),
+                bx.load(Ordering::Relaxed),
+                hourly_rate,
+                est_spend,
+            );
+            for (i, g) in gs.iter().enumerate() {
+                if i > 0 { s.push(','); }
+                let gr = g.raw_seeds.load(Ordering::Relaxed);
+                let gbps = (gr as f64 / el) / 1e9;
+                let _ = write!(
+                    s,
+                    "{{\"id\":{},\"name\":\"{}\",\"cus\":{},\"partition\":{},\"part_start_hex\":\"0x{:016x}\",\"raw_seeds\":{},\"batches\":{},\"replays\":{},\"bps\":{:.3}}}",
+                    g.id,
+                    json_escape(&g.name),
+                    g.cus,
+                    g.partition,
+                    g.part_start_s0,
+                    gr,
+                    g.batches.load(Ordering::Relaxed),
+                    g.replays.load(Ordering::Relaxed),
+                    gbps,
+                );
+            }
+            s.push_str("],\"hits\":[");
+            let hits_guard = hr.lock().unwrap();
+            for (i, h) in hits_guard.iter().enumerate() {
+                if i > 0 { s.push(','); }
+                let _ = write!(
+                    s,
+                    "{{\"tag\":\"{}\",\"seed\":\"{}\",\"x\":{},\"z\":{},\"area\":{},\"w\":{},\"h\":{},\"a04\":{},\"b04\":{},\"coll\":{}}}",
+                    h.tag, h.seed, h.x, h.z, h.area, h.w, h.h, h.a04, h.b04, h.coll
+                );
+            }
+            s.push_str("]}");
+            s
+        });
+        let h = spawn_http_server(bind_addr.clone(), out_path_str, Arc::clone(&stop_flag), snap)?;
+        println!("  [HTTP DASHBOARD] listening on http://{}", bind_addr);
+        Some(h)
+    } else {
+        None
+    };
+
+    // Spawn 1 dedicated single-queue thread per GPU on its OWN disjoint 2^58-seed partition!
     let mut gpu_threads = Vec::with_capacity(devs.len());
-    for dev in devs {
+    for (part_idx, dev) in devs.into_iter().enumerate() {
         let api = Arc::clone(&api);
         let stop_flag = Arc::clone(&stop_flag);
-        let next_batch_idx = Arc::clone(&next_batch_idx);
         let ready_count = Arc::clone(&ready_count);
         let start_epoch = Arc::clone(&start_epoch);
         let tot_raw = Arc::clone(&tot_raw);
@@ -1242,14 +1406,18 @@ pub fn run_ulb_hunt(
         let tot_ela = Arc::clone(&tot_ela);
         let tot_pairs = Arc::clone(&tot_pairs);
         let tot_replays = Arc::clone(&tot_replays);
+        let gpu_stats = Arc::clone(&gpu_stats);
         let pair_tx = pair_tx.clone();
         let pool_rx = Arc::clone(&pool_rx);
+        let part_s0 = part_starts[part_idx];
+        let max_part_batches = PART_SEEDS_PER_GPU / lim.batch_raw_seeds;
 
         gpu_threads.push(thread::spawn(move || -> Result<(), String> {
             unsafe {
                 let g = build_gpu_ctx(&api, dev.dev as ClDeviceId)?;
                 let mut slot = create_slot(&api, &g, dev.cus, &cfg, &lim, false)?;
                 let mut replay_queue: Vec<(u64, u64)> = Vec::new();
+                let mut local_bi: u64 = 0;
 
                 if ready_count.fetch_add(1, Ordering::AcqRel) + 1 == n_devs {
                     *start_epoch.lock().unwrap() = Instant::now();
@@ -1259,22 +1427,22 @@ pub fn run_ulb_hunt(
                 }
                 let t0 = *start_epoch.lock().unwrap();
 
-                let pull_next = |rq: &mut Vec<(u64, u64)>| -> (u64, u64) {
-                    if let Some(item) = rq.pop() {
-                        item
-                    } else {
-                        let bi = next_batch_idx.fetch_add(1, Ordering::Relaxed);
-                        (s_base.wrapping_add(bi.wrapping_mul(s_stride)), lim.batch_raw_seeds)
-                    }
-                };
-
                 while !stop_flag.load(Ordering::Relaxed) {
                     let keep_going = max_seconds.map_or(true, |m| t0.elapsed().as_secs_f64() < m)
                         || !replay_queue.is_empty();
                     if !keep_going {
                         break;
                     }
-                    let (ns, ncnt) = pull_next(&mut replay_queue);
+                    let (ns, ncnt) = if let Some(item) = replay_queue.pop() {
+                        item
+                    } else {
+                        if local_bi >= max_part_batches {
+                            break;
+                        }
+                        let bi = local_bi;
+                        local_bi += 1;
+                        (part_s0.wrapping_add(bi.wrapping_mul(s_stride)), lim.batch_raw_seeds)
+                    };
                     enqueue_batch(&api, &mut slot, ns, ncnt, &lim, false)?;
 
                     let (stats, n_pairs) = read_slot_results(&api, &mut slot, &lim, None)?;
@@ -1293,9 +1461,9 @@ pub fn run_ulb_hunt(
                         replay_queue.push((sb, half));
                         replay_queue.push((sa, half));
                         tot_replays.fetch_add(1, Ordering::Relaxed);
+                        gpu_stats[part_idx].replays.fetch_add(1, Ordering::Relaxed);
                     } else {
                         if n_pairs > 0 {
-                            // O(1) zero-alloc pull from recycled pair-buffer pool!
                             let mut buf = pool_rx
                                 .lock()
                                 .ok()
@@ -1305,6 +1473,8 @@ pub fn run_ulb_hunt(
                             buf.extend_from_slice(slot.pairs_slice(n_pairs));
                             let _ = pair_tx.send(buf);
                         }
+                        gpu_stats[part_idx].raw_seeds.fetch_add(slot.in_flight_count, Ordering::Relaxed);
+                        gpu_stats[part_idx].batches.fetch_add(1, Ordering::Relaxed);
                         tot_raw.fetch_add(slot.in_flight_count, Ordering::Relaxed);
                         tot_cr.fetch_add(stats[0].min(lim.max_crunchy) as u64, Ordering::Relaxed);
                         tot_0a.fetch_add(stats[1].min(lim.max_hits_0a) as u64, Ordering::Relaxed);
@@ -1369,6 +1539,10 @@ pub fn run_ulb_hunt(
     }
     for w in ver_workers {
         let _ = w.join();
+    }
+    stop_flag.store(true, Ordering::Relaxed);
+    if let Some(hh) = http_handle {
+        let _ = hh.join();
     }
 
     let drain_s = t0.elapsed().as_secs_f64().max(1e-6);

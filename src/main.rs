@@ -5,6 +5,7 @@ mod noise;
 mod rng;
 mod ulb_audit;
 mod verifier;
+mod web_ui;
 
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -40,18 +41,22 @@ OPTIONS:
   --threads <N>                CPU threads for CRT + async 3-tier verifier (default: all logical cores)
   --secs <N>                   Stop after N seconds (default: run forever)
   --out <file>                 Append verified hits to file (default: ulb_hits.log)
+  --http <host:port>           Serve live ULB web dashboard (e.g. 0.0.0.0:8080)
+  --hourly-rate <usd>          Cloud GPU hourly rate for live spend tracker on dashboard
   --exact-top <N>              In `verify`, run exact 1:4 verification on top N records (default: 3)
 "
     );
 }
 
-fn parse_config(args: &[String]) -> (UlbConfig, Option<Vec<usize>>, u64, usize, Option<f64>, Option<String>, usize) {
+fn parse_config(args: &[String]) -> (UlbConfig, Option<Vec<usize>>, u64, usize, Option<f64>, Option<String>, Option<String>, f64, usize) {
     let mut cfg = UlbConfig::white_whale();
     let mut gpu_filter: Option<Vec<usize>> = None;
     let mut start_seed = random_seed();
     let mut threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(8);
     let mut secs: Option<f64> = None;
     let mut out_path: Option<String> = None;
+    let mut http_bind: Option<String> = None;
+    let mut hourly_rate: f64 = 0.0;
     let mut exact_top = 3usize;
 
     // First pass for --preset so overrides always win
@@ -90,13 +95,15 @@ fn parse_config(args: &[String]) -> (UlbConfig, Option<Vec<usize>>, u64, usize, 
             "--threads" => { i += 1; threads = args[i].parse().expect("invalid --threads"); }
             "--secs" => { i += 1; secs = Some(args[i].parse().expect("invalid --secs")); }
             "--out" => { i += 1; out_path = Some(args[i].clone()); }
+            "--http" => { i += 1; http_bind = Some(args[i].clone()); }
+            "--hourly-rate" => { i += 1; hourly_rate = args[i].parse().expect("invalid --hourly-rate"); }
             "--exact-top" => { i += 1; exact_top = args[i].parse().expect("invalid --exact-top"); }
             other => panic!("unknown arg: {}", other),
         }
         i += 1;
     }
 
-    (cfg, gpu_filter, start_seed, threads, secs, out_path, exact_top)
+    (cfg, gpu_filter, start_seed, threads, secs, out_path, http_bind, hourly_rate, exact_top)
 }
 
 fn main() {
@@ -108,15 +115,15 @@ fn main() {
 
     match args[0].as_str() {
         "hunt" => {
-            let (cfg, gpu_filter, start_seed, threads, secs, out_path, _) = parse_config(&args[1..]);
+            let (cfg, gpu_filter, start_seed, threads, secs, out_path, http_bind, hourly_rate, _) = parse_config(&args[1..]);
             let out = out_path.or_else(|| Some("ulb_hits.log".to_string()));
-            if let Err(e) = gpu_ulb::run_ulb_hunt(cfg, gpu_filter, start_seed, threads, secs, out) {
+            if let Err(e) = gpu_ulb::run_ulb_hunt(cfg, gpu_filter, start_seed, threads, secs, out, http_bind, hourly_rate) {
                 eprintln!("Hunt error: {}", e);
                 std::process::exit(1);
             }
         }
         "verify" => {
-            let (cfg, _, _, _, _, _, exact_top) = parse_config(&args[1..]);
+            let (cfg, _, _, _, _, _, _, _, exact_top) = parse_config(&args[1..]);
             let records = load_ulb_records();
             if let Err(e) = gpu_ulb::verify_ulb_records_gpu(&records, &cfg, exact_top) {
                 eprintln!("Verify error: {}", e);
@@ -124,7 +131,7 @@ fn main() {
             }
         }
         "profile" => {
-            let (cfg, _, start_seed, _, secs, _, _) = parse_config(&args[1..]);
+            let (cfg, _, start_seed, _, secs, _, _, _, _) = parse_config(&args[1..]);
             if let Err(e) = gpu_ulb::profile_ulb_gpu(&cfg, secs.unwrap_or(5.0), start_seed) {
                 eprintln!("Profile error: {}", e);
                 std::process::exit(1);
