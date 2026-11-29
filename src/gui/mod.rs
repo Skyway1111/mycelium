@@ -6,6 +6,7 @@ pub mod history;
 pub mod inspector;
 pub mod monitor;
 pub mod records;
+pub mod schedule;
 pub mod sessions;
 pub mod theme;
 
@@ -22,10 +23,13 @@ use crate::engine_control::{
 use crate::fleet::{list_opencl_gpus, run_fleet, FleetConfig};
 use crate::gpu_ulb::run_ulb_hunt_controlled;
 use crate::gui::configure::{render_configure, render_wr_sync_window, ConfigureAction, ConfigureState};
-use crate::gui::history::{EngineMode, ScopeKind, SearchHistory, SessionStatus};
+use crate::gui::history::{EngineMode, ScopeKind, SearchHistory, SessionConfig, SessionStatus};
 use crate::gui::inspector::{render_inspector, InspectorState};
 use crate::gui::monitor::{render_monitor, LeaderboardTab, MonitorAction, MonitorState};
 use crate::gui::records::{render_records, RecordsAction, RecordsState};
+use crate::gui::schedule::{
+    render_schedule, ScheduleAction, ScheduleItemStatus, ScheduleState,
+};
 use crate::gui::sessions::{render_sessions, SessionsAction, SessionsState};
 use crate::sniper::sniper_profile;
 use crate::gui::theme::{
@@ -37,6 +41,7 @@ use crate::ulb_crt::UlbConfig;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NavPage {
     Configure,
+    Schedule,
     Monitor,
     Sessions,
     Records,
@@ -57,6 +62,7 @@ pub struct MyceliumApp {
     gpu_detect_err: Option<String>,
     history: SearchHistory,
     configure: ConfigureState,
+    schedule: ScheduleState,
     monitor: MonitorState,
     sessions: SessionsState,
     records: RecordsState,
@@ -80,12 +86,14 @@ impl MyceliumApp {
         if let Some(last) = history.sessions.iter().find(|s| s.status != SessionStatus::Imported) {
             configure.load_from_session_config(&last.config, None);
         }
+        let schedule = ScheduleState::new(&history);
         Self {
             page: NavPage::Configure,
             detected_gpus,
             gpu_detect_err,
             history,
             configure,
+            schedule,
             monitor: MonitorState::default(),
             sessions: SessionsState::default(),
             records: RecordsState::default(),
@@ -117,9 +125,23 @@ impl MyceliumApp {
             .into_iter()
             .map(|(n, _)| n)
             .collect();
+        let _ = self.launch_session(name, cfg, channels, None, true);
+    }
+
+    fn launch_session(
+        &mut self,
+        name: String,
+        cfg: SessionConfig,
+        channels: Vec<String>,
+        max_seconds: Option<f64>,
+        switch_to_live: bool,
+    ) -> Option<u64> {
+        if self.active_run.is_some() {
+            return None;
+        }
         if channels.is_empty() {
             self.banner_error = Some("None of the selected biomes can be searched in this region.".into());
-            return;
+            return None;
         }
 
         let scope = cfg.resolved_scope();
@@ -136,7 +158,7 @@ impl MyceliumApp {
                 "Every seed in this range has already been searched. Extend the range or untick \"Skip seeds already searched\"."
                     .into(),
             );
-            return;
+            return None;
         }
 
         let finite = cfg.range_end.is_some();
@@ -196,7 +218,7 @@ impl MyceliumApp {
                         cpu_threads: cfg.cpu_threads,
                         slice_secs: cfg.slice_secs,
                         refresh_secs: 5.0,
-                        max_seconds: None,
+                        max_seconds,
                         out_path: log_path,
                         plain: true,
                         http_bind: None,
@@ -228,7 +250,7 @@ impl MyceliumApp {
                         gpu_filter,
                         cfg.base_seed,
                         cfg.cpu_threads,
-                        None,
+                        max_seconds,
                         Some(log_path),
                         None,
                         0.0,
@@ -258,7 +280,104 @@ impl MyceliumApp {
             worker: Some(handle),
             last_persist: Instant::now(),
         });
-        self.page = NavPage::Monitor;
+        if switch_to_live {
+            self.page = NavPage::Monitor;
+        }
+        Some(session_id)
+    }
+
+    fn start_schedule(&mut self) {
+        if self.active_run.is_some() || self.schedule.queue.is_empty() {
+            return;
+        }
+        self.banner_error = None;
+        self.schedule.refresh_targets();
+        for it in &mut self.schedule.queue {
+            it.status = ScheduleItemStatus::Queued;
+            it.session_id = None;
+            it.best_area = 0;
+            it.seeds_searched = 0;
+            it.elapsed_secs = 0.0;
+            it.note.clear();
+        }
+        self.schedule.running = true;
+        self.schedule.current_idx = 0;
+        self.schedule.round = 1;
+        self.schedule.started_at = Some(Instant::now());
+        self.schedule.item_started_at = None;
+        self.schedule.active_session_id = None;
+        self.schedule.skip_requested = false;
+        self.launch_scheduled_current();
+    }
+
+    fn launch_scheduled_current(&mut self) {
+        while self.schedule.running {
+            if self.schedule.current_idx >= self.schedule.queue.len() {
+                if self.schedule.loop_queue {
+                    let mut any_left = false;
+                    for it in &mut self.schedule.queue {
+                        if it.status != ScheduleItemStatus::BrokeWr {
+                            it.status = ScheduleItemStatus::Queued;
+                            any_left = true;
+                        }
+                    }
+                    if any_left {
+                        self.schedule.round += 1;
+                        self.schedule.current_idx = 0;
+                    } else {
+                        self.schedule.running = false;
+                        return;
+                    }
+                } else {
+                    self.schedule.running = false;
+                    return;
+                }
+            }
+
+            let idx = self.schedule.current_idx;
+            if self.schedule.queue[idx].status != ScheduleItemStatus::Queued {
+                self.schedule.current_idx += 1;
+                continue;
+            }
+
+            let slug = self.schedule.queue[idx].slug.clone();
+            match self.schedule.build_item_session(&slug, &self.configure) {
+                Ok((name, cfg, channels)) => {
+                    let limit = Some(self.schedule.per_biome_secs());
+                    if let Some(sid) = self.launch_session(name, cfg, channels, limit, false) {
+                        self.schedule.queue[idx].status = ScheduleItemStatus::Running;
+                        self.schedule.queue[idx].session_id = Some(sid);
+                        self.schedule.active_session_id = Some(sid);
+                        self.schedule.item_started_at = Some(Instant::now());
+                        self.schedule.skip_requested = false;
+                        return;
+                    } else {
+                        self.schedule.queue[idx].status = ScheduleItemStatus::Error;
+                        self.schedule.current_idx += 1;
+                    }
+                }
+                Err(e) => {
+                    self.schedule.queue[idx].status = ScheduleItemStatus::Error;
+                    self.schedule.queue[idx].note = e;
+                    self.schedule.current_idx += 1;
+                }
+            }
+        }
+    }
+
+    fn skip_scheduled_current(&mut self) {
+        if self.schedule.running {
+            self.schedule.skip_requested = true;
+            self.stop_active_search();
+        }
+    }
+
+    fn stop_schedule(&mut self) {
+        self.schedule.running = false;
+        self.schedule.skip_requested = false;
+        self.schedule.item_started_at = None;
+        self.schedule.active_session_id = None;
+        self.stop_active_search();
     }
 
     fn stop_active_search(&mut self) {
@@ -276,6 +395,7 @@ impl MyceliumApp {
 
     fn poll_active_run(&mut self) {
         let mut finished = false;
+        let mut request_sched_stop = false;
         if let Some(ref mut run) = self.active_run {
             if let Ok(snap) = run.control.snapshot.lock() {
                 self.last_snapshot = snap.clone();
@@ -283,6 +403,18 @@ impl MyceliumApp {
             if self.last_snapshot.phase == SearchPhase::Running {
                 self.monitor
                     .push_sample(self.last_snapshot.elapsed_secs, self.last_snapshot.inst_bps);
+                if self.schedule.running && !run.control.is_paused() {
+                    let broke = if self.schedule.category.origin() {
+                        self.last_snapshot.orig_wr_broken > 0
+                    } else {
+                        self.last_snapshot.wr_broken > 0
+                    };
+                    if (self.schedule.stop_on_wr && broke)
+                        || self.last_snapshot.elapsed_secs >= self.schedule.per_biome_secs()
+                    {
+                        request_sched_stop = true;
+                    }
+                }
             }
             if run.last_persist.elapsed() >= Duration::from_secs(5) {
                 self.history.update_session_from_snapshot(
@@ -299,6 +431,9 @@ impl MyceliumApp {
                 }
             }
         }
+        if request_sched_stop {
+            self.stop_active_search();
+        }
 
         if finished {
             if let Some(mut run) = self.active_run.take() {
@@ -314,6 +449,40 @@ impl MyceliumApp {
                     self.monitor.peak_bps,
                     true,
                 );
+            }
+
+            if self.schedule.running {
+                let idx = self.schedule.current_idx;
+                let is_orig = self.schedule.category.origin();
+                if let Some(item) = self.schedule.queue.get_mut(idx) {
+                    let (best_area, broke_wr) = self
+                        .last_snapshot
+                        .biomes
+                        .iter()
+                        .find(|b| b.slug == item.slug)
+                        .map_or((0, false), |b| {
+                            if is_orig {
+                                (b.orig_area, b.orig_is_wr)
+                            } else {
+                                (b.area, b.is_wr)
+                            }
+                        });
+                    item.best_area = item.best_area.max(best_area);
+                    item.seeds_searched = item.seeds_searched.saturating_add(self.last_snapshot.tot_raw);
+                    item.elapsed_secs += self.last_snapshot.elapsed_secs;
+                    item.status = if self.schedule.skip_requested {
+                        ScheduleItemStatus::Skipped
+                    } else if broke_wr {
+                        ScheduleItemStatus::BrokeWr
+                    } else {
+                        ScheduleItemStatus::Done
+                    };
+                }
+                self.schedule.skip_requested = false;
+                self.schedule.item_started_at = None;
+                self.schedule.active_session_id = None;
+                self.schedule.current_idx += 1;
+                self.launch_scheduled_current();
             }
         }
     }
@@ -371,8 +540,10 @@ impl MyceliumApp {
                         .collect::<std::collections::HashSet<_>>()
                         .len();
                     let wr_hint = (wr_cnt > 0).then(|| format!("{wr_cnt} WR"));
+                    let sched_hint = self.schedule.nav_hint();
                     let tabs = [
                         (NavPage::Configure, "New search", None),
+                        (NavPage::Schedule, "Schedule", sched_hint.as_deref().map(|t| (t, GOOD))),
                         (NavPage::Monitor, "Live", live_hint.as_ref().map(|(t, c)| (t.as_str(), *c))),
                         (NavPage::Sessions, "History", hist_hint.as_deref().map(|t| (t, TEXT_FAINT))),
                         (NavPage::Records, "World records", wr_hint.as_deref().map(|t| (t, WARN))),
@@ -389,16 +560,23 @@ impl MyceliumApp {
                         let Some(run) = self.active_run.as_ref() else { return };
                         let paused = run.control.is_paused();
                         let stopping = self.last_snapshot.phase == SearchPhase::Stopping;
+                        let sched_running = self.schedule.running;
                         let mut stop = false;
+                        let mut skip = false;
                         let mut pause = false;
                         ui.add_enabled_ui(!stopping, |ui| {
-                            stop = danger_button(ui, "Stop").clicked();
+                            stop = danger_button(ui, if sched_running { "Stop all" } else { "Stop" }).clicked();
+                            if sched_running {
+                                skip = ui.button("Skip").clicked();
+                            }
                             pause = ui.button(if paused { "Resume" } else { "Pause" }).clicked();
                         });
                         ui.label(dim(&run.session_name));
                         dot(ui, if paused { WARN } else { GOOD });
                         if stop {
-                            self.stop_active_search();
+                            self.stop_schedule();
+                        } else if skip {
+                            self.skip_scheduled_current();
                         }
                         if pause {
                             self.toggle_pause_active();
@@ -440,7 +618,11 @@ impl MyceliumApp {
 impl eframe::App for MyceliumApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_active_run();
+        let was_wr_syncing = self.configure.is_wr_syncing();
         self.configure.poll_wr_sync();
+        if was_wr_syncing && !self.configure.is_wr_syncing() {
+            self.schedule.refresh_targets();
+        }
 
         // Drag-and-drop a WR spreadsheet (.xlsx/.csv/.tsv/.md) anywhere onto the window to scan it immediately
         let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
@@ -461,7 +643,6 @@ impl eframe::App for MyceliumApp {
                 self.configure.wr_sync_file = pstr.clone();
                 self.configure.show_wr_sync = true;
                 self.configure.start_wr_sync(pstr, ctx);
-                self.page = NavPage::Configure;
                 break;
             }
         }
@@ -513,6 +694,38 @@ impl eframe::App for MyceliumApp {
                                 }
                             }
                             ConfigureAction::None => {}
+                        }
+                    }
+                    NavPage::Schedule => {
+                        let act = render_schedule(
+                            ui,
+                            &mut self.schedule,
+                            &self.history,
+                            &self.configure,
+                            &self.last_snapshot,
+                            self.active_run.is_some(),
+                            self.configure.is_wr_syncing(),
+                        );
+                        match act {
+                            ScheduleAction::OpenWrSync => {
+                                self.configure.show_wr_sync = true;
+                            }
+                            ScheduleAction::StartSchedule => {
+                                self.start_schedule();
+                            }
+                            ScheduleAction::SkipCurrent => {
+                                self.skip_scheduled_current();
+                            }
+                            ScheduleAction::StopSchedule => {
+                                self.stop_schedule();
+                            }
+                            ScheduleAction::ViewLive => {
+                                self.page = NavPage::Monitor;
+                            }
+                            ScheduleAction::ViewHistory => {
+                                self.page = NavPage::Sessions;
+                            }
+                            ScheduleAction::None => {}
                         }
                     }
                     NavPage::Monitor => {
