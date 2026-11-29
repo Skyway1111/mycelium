@@ -1,6 +1,8 @@
 //! Complete Minecraft 26.3 Overworld (56 biomes) + Nether (4 biomes) catalog
 //! with exact climate noise parameters, Stage-0 gate modes, and Large Biomes Spreadsheet WR targets.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use crate::mc_verify::{DIM_NETHER, DIM_OVERWORLD};
 use crate::noise::{OctaveSpec, INPUT_FACTOR_B};
 use crate::rng::{
@@ -156,7 +158,74 @@ pub struct BiomeSpec {
     pub wr_lb_00: u64,
 }
 
+const WR_SLOTS: usize = 64 * 4;
+static WR_OVERRIDES: [AtomicU64; WR_SLOTS] = [const { AtomicU64::new(0) }; WR_SLOTS];
+
+#[inline]
+fn wr_bucket(large: bool, at_origin: bool) -> usize {
+    (large as usize) * 2 + (at_origin as usize)
+}
+
+#[inline]
+fn biome_slot_index(spec: &BiomeSpec) -> Option<usize> {
+    let base = ALL_BIOMES.as_ptr() as usize;
+    let ptr = spec as *const BiomeSpec as usize;
+    let stride = std::mem::size_of::<BiomeSpec>();
+    if ptr >= base && ptr < base + ALL_BIOMES.len() * stride && (ptr - base) % stride == 0 {
+        return Some((ptr - base) / stride);
+    }
+    ALL_BIOMES.iter().position(|b| b.id == spec.id)
+}
+
+pub fn set_wr_override(slug: &str, large: bool, at_origin: bool, area: u64) -> bool {
+    let Some(idx) = ALL_BIOMES.iter().position(|b| b.slug == slug) else {
+        return false;
+    };
+    if idx >= 64 {
+        return false;
+    }
+    WR_OVERRIDES[idx * 4 + wr_bucket(large, at_origin)].store(area, Ordering::Relaxed);
+    true
+}
+
+pub fn clear_wr_overrides() {
+    for slot in &WR_OVERRIDES {
+        slot.store(0, Ordering::Relaxed);
+    }
+}
+
+#[allow(dead_code)]
+pub fn wr_override_count() -> usize {
+    WR_OVERRIDES
+        .iter()
+        .filter(|s| s.load(Ordering::Relaxed) > 0)
+        .count()
+}
+
+pub fn dump_wr_overrides() -> Vec<(&'static str, bool, bool, u64)> {
+    let mut out = Vec::new();
+    for (idx, b) in ALL_BIOMES.iter().enumerate() {
+        if idx >= 64 {
+            break;
+        }
+        for large in [false, true] {
+            for origin in [false, true] {
+                let v = WR_OVERRIDES[idx * 4 + wr_bucket(large, origin)].load(Ordering::Relaxed);
+                if v > 0 {
+                    out.push((b.slug, large, origin, v));
+                }
+            }
+        }
+    }
+    out
+}
+
 impl BiomeSpec {
+    #[allow(dead_code)]
+    pub fn is_underground(&self) -> bool {
+        self.dim == DIM_OVERWORLD && self.sample_y < 256
+    }
+
     pub fn record_y(&self, large: bool, origin: bool) -> i32 {
         match (self.id, large, origin) {
             (175, true, _) => -4,
@@ -168,13 +237,26 @@ impl BiomeSpec {
     pub fn river(&self) -> bool {
         matches!(self.id, 7 | 11)
     }
-    pub fn wr_target(&self, large: bool, at_origin: bool) -> u64 {
+
+    pub fn wr_default(&self, large: bool, at_origin: bool) -> u64 {
         match (large, at_origin) {
             (false, false) => self.wr_sb,
             (false, true) => self.wr_sb_00,
             (true, false) => self.wr_lb,
             (true, true) => self.wr_lb_00,
         }
+    }
+
+    pub fn wr_target(&self, large: bool, at_origin: bool) -> u64 {
+        if let Some(idx) = biome_slot_index(self) {
+            if idx < 64 {
+                let ov = WR_OVERRIDES[idx * 4 + wr_bucket(large, at_origin)].load(Ordering::Relaxed);
+                if ov > 0 {
+                    return ov;
+                }
+            }
+        }
+        self.wr_default(large, at_origin)
     }
 
     pub fn mode_short(&self) -> &'static str {
@@ -235,72 +317,72 @@ macro_rules! neth {
 /// with exact WR benchmarks from the Minecraft Large Biomes Spreadsheet.
 pub const ALL_BIOMES: &[BiomeSpec] = &[
     // --- Pure 1-Noise Tail & Giant Cave Biomes (true physical half-thresholds for Plateau Volume!) ---
-    ow!("mushroom_fields",         "Mushroom Fields",         14,  256, C, LO, -9.0,  -0.55,   13_564_976,   7_447_296,   198_434_464,    90_659_632),
-    ow!("dripstone_caves",         "Dripstone Caves",        174,    0, C, HI,  0.26,  9.0,  105_207_328,  72_284_336, 1_441_033_968, 1_002_453_232),
-    ow!("deep_dark",               "Deep Dark",              183,  -64, E, LO, -9.0,  -0.22,   68_768_624,  54_694_912,   884_940_016,   520_025_392),
-    ow!("lush_caves",              "Lush Caves",             175,  -12, H, HI,  0.20,  9.0,    25_157_920,  22_882_640,   349_248_176,   205_141_232),
-    ow!("sulfur_caves",            "Sulfur Caves",           187,    0, E, HI,  0.24,  9.0,      2_718_160,   2_718_160,     2_653_136,     2_653_136),
+    ow!("mushroom_fields",         "Mushroom Fields",         14,  256, C, LO, -9.0,  -0.55,     13_564_976,   7_447_296,   198_434_464,    90_659_632),
+    ow!("dripstone_caves",         "Dripstone Caves",        174,    0, C, HI,  0.26,  9.0,   105_207_328,  72_284_336, 1_441_033_968, 1_002_453_232),
+    ow!("deep_dark",               "Deep Dark",              183,  -64, E, LO, -9.0,  -0.22,     68_768_624,  54_694_912,   884_940_016,   520_025_392),
+    ow!("lush_caves",              "Lush Caves",             175,  -12, H, HI,  0.20,  9.0,      25_157_920,  23_369_888,   354_524_912,   205_141_232),
+    ow!("sulfur_caves",            "Sulfur Caves",           187,    0, E, HI,  0.24,  9.0,         2_718_160,   2_718_160,     2_894_688,     2_990_112),
 
     // --- Extreme Hot Temperature Biomes (T > 0.55 => physical half-threshold +0.30) ---
-    ow!("desert",                  "Desert",                   2,  256, T, HI,  0.30,  9.0,  102_453_408,  75_809_808, 1_195_188_368, 1_034_833_888),
-    ow!("warm_ocean",              "Warm Ocean",              44,  256, T, HI,  0.30,  9.0,    79_948_384,  67_285_168, 1_240_020_464, 1_048_030_592),
-    ow!("badlands",                "Badlands",                37,  256, T, HI,  0.30,  9.0,    15_300_464,  15_199_824,   229_534_384,   159_514_352),
-    ow!("wooded_badlands",         "Wooded Badlands",         38,  256, T, HI,  0.30,  9.0,    13_380_528,  10_814_864,   150_747_856,   150_747_856),
-    ow!("eroded_badlands",         "Eroded Badlands",        165,  256, T, HI,  0.30,  9.0,      4_707_600,   4_163_712,    39_179_760,    37_537_840),
+    ow!("desert",                  "Desert",                   2,  256, T, HI,  0.30,  9.0,   102_453_408,  75_809_808, 1_195_188_368, 1_034_833_888),
+    ow!("warm_ocean",              "Warm Ocean",              44,  256, T, HI,  0.30,  9.0,      79_948_384,  67_285_168, 1_240_020_464, 1_048_030_592),
+    ow!("badlands",                "Badlands",                37,  256, T, HI,  0.30,  9.0,      15_300_464,  15_199_824,   229_534_384,   159_514_352),
+    ow!("wooded_badlands",         "Wooded Badlands",         38,  256, T, HI,  0.30,  9.0,      13_380_528,  10_907_104,   154_212_128,   150_747_856),
+    ow!("eroded_badlands",         "Eroded Badlands",        165,  256, T, HI,  0.30,  9.0,         4_707_600,   4_163_712,    39_179_760,    37_537_840),
 
     // --- Extreme Cold Temperature Biomes (T < -0.45 => physical half-threshold -0.26) ---
-    ow!("frozen_ocean",            "Frozen Ocean",            10,  256, T, LO, -9.0,  -0.26,   37_916_688,  29_582_368,   551_400_272,   432_818_832),
-    ow!("snowy_taiga",             "Snowy Taiga",             30,  256, T, LO, -9.0,  -0.26,   26_284_160,  23_728_800,   257_953_344,   220_970_176),
-    ow!("deep_frozen_ocean",       "Deep Frozen Ocean",       50,  256, C, LO, -9.0,  -0.25,   24_134_512,  23_649_408,   432_339_344,   269_144_608),
-    ow!("snowy_plains",            "Snowy Plains",            12,  256, T, LO, -9.0,  -0.26,   28_886_000,  26_482_432,   382_992_752,   272_998_816),
-    ow!("ice_spikes",              "Ice Spikes",             140,  256, T, LO, -9.0,  -0.26,     3_320_224,   2_603_824,    11_100_256,    10_994_576),
-    ow!("frozen_river",            "Frozen River",            11,  256, T, LO, -9.0,  -0.26,     3_515_952,   2_589_152,    35_033_744,    13_038_784),
-    ow!("snowy_beach",             "Snowy Beach",             26,  256, T, LO, -9.0,  -0.26,         586_880,     574_128,     4_500_592,     4_500_592),
+    ow!("frozen_ocean",            "Frozen Ocean",            10,  256, T, LO, -9.0,  -0.26,     37_916_688,  30_232_384,   551_400_272,   432_818_832),
+    ow!("snowy_taiga",             "Snowy Taiga",             30,  256, T, LO, -9.0,  -0.26,     26_284_160,  23_728_800,   258_352_992,   220_970_176),
+    ow!("deep_frozen_ocean",       "Deep Frozen Ocean",       50,  256, C, LO, -9.0,  -0.25,     26_729_280,  26_729_280,   432_339_344,   269_144_608),
+    ow!("snowy_plains",            "Snowy Plains",            12,  256, T, LO, -9.0,  -0.26,     28_886_000,  26_482_432,   382_992_752,   277_323_280),
+    ow!("ice_spikes",              "Ice Spikes",             140,  256, T, LO, -9.0,  -0.26,        3_320_224,   2_603_824,    16_642_832,    16_642_832),
+    ow!("frozen_river",            "Frozen River",            11,  256, T, LO, -9.0,  -0.26,        3_515_952,   2_589_152,    39_636_720,    18_200_416),
+    ow!("snowy_beach",             "Snowy Beach",             26,  256, T, LO, -9.0,  -0.26,              586_880,     574_128,     4_500_592,     4_500_592),
 
     // --- Extreme Erosion Biomes (Swamps E > 0.55 => +0.28; Mountains/Peaks E < -0.375 => -0.22) ---
-    ow!("swamp",                   "Swamp",                    6,  256, E, HI,  0.28,  9.0,    19_039_072,  11_936_032,   292_720_112,   150_096_832),
-    ow!("mangrove_swamp",          "Mangrove Swamp",         184,  256, E, HI,  0.28,  9.0,    18_144_128,  10_230_672,   294_445_936,   145_136_912),
-    ow!("grove",                   "Grove",                  178,  256, E, LO, -9.0,  -0.22,   11_136_944,   9_678_096,   145_037_360,   123_472_928),
-    ow!("snowy_slopes",            "Snowy Slopes",           179,  256, E, LO, -9.0,  -0.22,     5_873_360,   4_971_408,    81_562_208,    75_495_792),
-    ow!("frozen_peaks",            "Frozen Peaks",           181,  256, E, LO, -9.0,  -0.22,     1_855_456,   1_619_984,     3_341_184,     2_847_056),
-    ow!("jagged_peaks",            "Jagged Peaks",           180,  256, E, LO, -9.0,  -0.22,     1_734_816,   1_553_840,     3_445_440,     2_759_712),
-    ow!("stony_peaks",             "Stony Peaks",            182,  256, E, LO, -9.0,  -0.22,     1_613_872,   1_365_936,     2_980_192,     2_414_256),
-    ow!("stony_shore",             "Stony Shore",             25,  256, E, LO, -9.0,  -0.18,         975_072,     975_072,     6_141_200,     4_727_632),
+    ow!("swamp",                   "Swamp",                    6,  256, E, HI,  0.28,  9.0,      19_039_072,  11_936_032,   292_720_112,   150_096_832),
+    ow!("mangrove_swamp",          "Mangrove Swamp",         184,  256, E, HI,  0.28,  9.0,      18_144_128,  10_409_120,   294_445_936,   145_136_912),
+    ow!("grove",                   "Grove",                  178,  256, E, LO, -9.0,  -0.22,     11_136_944,   9_678_096,   145_037_360,   123_472_928),
+    ow!("snowy_slopes",            "Snowy Slopes",           179,  256, E, LO, -9.0,  -0.22,        5_873_360,   4_971_408,    81_562_208,    75_495_792),
+    ow!("frozen_peaks",            "Frozen Peaks",           181,  256, E, LO, -9.0,  -0.22,        1_855_456,   1_619_984,     3_341_184,     2_847_056),
+    ow!("jagged_peaks",            "Jagged Peaks",           180,  256, E, LO, -9.0,  -0.22,        1_734_816,   1_553_840,     3_445_440,     2_759_712),
+    ow!("stony_peaks",             "Stony Peaks",            182,  256, E, LO, -9.0,  -0.22,        1_613_872,   1_365_936,     2_980_192,     2_414_256),
+    ow!("stony_shore",             "Stony Shore",             25,  256, E, LO, -9.0,  -0.18,              975_072,     975_072,     6_141_200,     5_150_864),
 
     // --- Mid-Band & Deep Oceans (Deep Oceans are C < -0.45 => C LOW at physical half-threshold -0.25!) ---
-    ow!("ocean",                   "Ocean",                    0,  256, T, FL, -0.10,  0.12,   27_506_320,  33_461_344,   301_788_944,   301_788_944),
-    ow!("deep_ocean",              "Deep Ocean",              24,  256, C, LO, -9.0,  -0.25,   30_249_056,  27_393_904,   497_610_576,   351_651_472),
-    ow!("deep_lukewarm_ocean",     "Deep Lukewarm Ocean",     48,  256, C, LO, -9.0,  -0.25,   28_825_184,  23_080_144,   443_242_432,   299_187_008),
-    ow!("cold_ocean",              "Cold Ocean",              46,  256, T, FL, -0.25, -0.05,   20_575_264,  20_614_112,   227_560_736,   227_560_736),
-    ow!("deep_cold_ocean",         "Deep Cold Ocean",         49,  256, C, LO, -9.0,  -0.25,   22_726_080,  18_604_272,   448_025_360,   241_406_256),
-    ow!("lukewarm_ocean",          "Lukewarm Ocean",          45,  256, T, FL,  0.08,  0.30,   17_407_888,  23_862_816,   258_879_920,   258_879_920),
+    ow!("ocean",                   "Ocean",                    0,  256, T, FL, -0.10,  0.12,     27_506_320,  33_461_344,   301_788_944,   301_788_944),
+    ow!("deep_ocean",              "Deep Ocean",              24,  256, C, LO, -9.0,  -0.25,     30_249_056,  27_393_904,   497_610_576,   351_651_472),
+    ow!("deep_lukewarm_ocean",     "Deep Lukewarm Ocean",     48,  256, C, LO, -9.0,  -0.25,     28_825_184,  23_080_144,   443_242_432,   299_187_008),
+    ow!("cold_ocean",              "Cold Ocean",              46,  256, T, FL, -0.25, -0.05,     20_575_264,  20_614_112,   229_427_936,   229_427_936),
+    ow!("deep_cold_ocean",         "Deep Cold Ocean",         49,  256, C, LO, -9.0,  -0.25,     22_726_080,  18_604_272,   448_025_360,   241_406_256),
+    ow!("lukewarm_ocean",          "Lukewarm Ocean",          45,  256, T, FL,  0.08,  0.30,     17_407_888,  23_862_816,   258_879_920,   258_879_920),
 
     // --- Mid-Band Surface Land Biomes ---
-    ow!("forest",                  "Forest",                   4,  256, T, FL, -0.16,  0.18,   22_520_032,  27_445_152,   321_845_872,   321_845_872),
-    ow!("plains",                  "Plains",                   1,  256, T, FL, -0.16,  0.18,   14_674_592,  18_194_352,   243_344_784,   243_344_784),
-    ow!("savanna",                 "Savanna",                 35,  256, T, FL,  0.08,  0.30,   13_973_440,  16_081_168,   210_337_808,   210_337_808),
-    ow!("dark_forest",             "Dark Forest",             29,  256, H, HI,  0.18,  9.0,      9_497_584,   5_605_568,   133_139_344,   104_260_496),
-    ow!("taiga",                   "Taiga",                    5,  256, T, FL, -0.28, -0.06,     6_636_960,   7_974_800,    96_714_368,    97_266_896),
-    ow!("jungle",                  "Jungle",                  21,  256, T, FL,  0.08,  0.30,     4_283_536,   4_906_160,    24_806_384,    24_806_384),
-    ow!("dappled_forest",          "Dappled Forest",         188,  256, H, LO, -9.0,  -0.18,     3_044_000,   2_662_032,    21_486_000,    14_697_488),
-    ow!("bamboo_jungle",           "Bamboo Jungle",          168,  256, H, HI,  0.18,  9.0,      3_490_512,   2_637_456,    17_715_536,     9_548_352),
-    ow!("old_growth_pine_taiga",   "Old Growth Pine Taiga",   32,  256, H, HI,  0.18,  9.0,      2_784_464,   2_700_160,    14_941_136,     9_202_656),
-    ow!("old_growth_birch_forest", "Old Growth Birch Forest",155,  256, T, FL, -0.10,  0.12,     2_452_288,   2_452_288,    12_049_280,    12_049_280),
-    ow!("old_growth_spruce_taiga", "Old Growth Spruce Taiga",160,  256, H, HI,  0.18,  9.0,      3_610_928,   2_369_040,    16_180_704,     8_442_800),
-    ow!("birch_forest",            "Birch Forest",            27,  256, T, FL, -0.10,  0.12,     2_330_400,   2_330_400,    12_990_368,    12_990_368),
-    ow!("flower_forest",           "Flower Forest",          132,  256, H, LO, -9.0,  -0.18,     2_555_504,   2_074_480,    16_346_096,     9_347_936),
-    ow!("cherry_grove",            "Cherry Grove",           185,  256, T, FL, -0.22,  0.10,     2_171_488,   1_322_016,     6_918_944,     2_425_120),
-    ow!("sunflower_plains",        "Sunflower Plains",       129,  256, H, LO, -9.0,  -0.18,     2_699_824,   2_478_816,    19_410_512,    10_218_384),
-    ow!("meadow",                  "Meadow",                 177,  256, T, FL, -0.22,  0.10,     1_948_704,   1_770_832,     4_595_680,     2_073_088),
-    ow!("sparse_jungle",           "Sparse Jungle",           23,  256, T, FL,  0.08,  0.30,     1_945_232,   2_112_080,    12_217_856,    12_217_856),
-    ow!("savanna_plateau",         "Savanna Plateau",         36,  256, T, FL,  0.08,  0.30,     1_671_040,   1_126_816,     3_735_984,     2_733_136),
-    ow!("pale_garden",             "Pale Garden",            186,  256, H, HI,  0.18,  9.0,      1_590_112,     901_328,     4_309_904,     2_129_568),
-    ow!("river",                   "River",                    7,  256, W, FL, -0.05,  0.05,     6_639_616,   4_627_984,   114_282_880,    12_138_528),
-    ow!("windswept_savanna",       "Windswept Savanna",      163,  256, E, FL,  0.20,  0.30,         951_024,     662_896,     3_680_992,     3_301_728),
-    ow!("windswept_hills",         "Windswept Hills",          3,  256, E, FL,  0.20,  0.30,       1_036_240,     883_008,     2_751_280,     1_801_344),
-    ow!("windswept_forest",        "Windswept Forest",        34,  256, E, FL,  0.20,  0.30,         839_792,     801_152,     2_860_352,     2_002_384),
-    ow!("windswept_gravelly_hills","Windswept Gravelly Hills",131, 256, E, FL,  0.20,  0.30,         827_808,     771_248,     2_638_416,     2_024_192),
-    ow!("beach",                   "Beach",                   16,  256, C, FL, -0.12, -0.04,         546_048,     683_408,     3_418_160,     3_418_160),
+    ow!("forest",                  "Forest",                   4,  256, T, FL, -0.16,  0.18,     22_520_032,  27_445_152,   321_845_872,   321_845_872),
+    ow!("plains",                  "Plains",                   1,  256, T, FL, -0.16,  0.18,     17_739_488,  18_194_352,   243_344_784,   243_344_784),
+    ow!("savanna",                 "Savanna",                 35,  256, T, FL,  0.08,  0.30,     13_973_440,  17_107_120,   210_337_808,   210_337_808),
+    ow!("dark_forest",             "Dark Forest",             29,  256, H, HI,  0.18,  9.0,         9_497_584,   6_919_408,   134_584_944,   104_260_496),
+    ow!("taiga",                   "Taiga",                    5,  256, T, FL, -0.28, -0.06,        6_636_960,   8_006_096,   104_047_648,   102_795_264),
+    ow!("jungle",                  "Jungle",                  21,  256, T, FL,  0.08,  0.30,        4_283_536,   4_906_160,    24_806_384,    24_806_384),
+    ow!("dappled_forest",          "Dappled Forest",         188,  256, H, LO, -9.0,  -0.18,        3_044_000,   2_662_032,    21_486_000,    14_697_488),
+    ow!("bamboo_jungle",           "Bamboo Jungle",          168,  256, H, HI,  0.18,  9.0,         3_490_512,   2_637_456,    17_715_536,    13_256_304),
+    ow!("old_growth_pine_taiga",   "Old Growth Pine Taiga",   32,  256, H, HI,  0.18,  9.0,         2_784_464,   2_779_584,    18_503_712,    12_693_184),
+    ow!("old_growth_birch_forest", "Old Growth Birch Forest",155,  256, T, FL, -0.10,  0.12,        2_452_288,   2_452_288,    12_677_360,    12_677_360),
+    ow!("old_growth_spruce_taiga", "Old Growth Spruce Taiga",160,  256, H, HI,  0.18,  9.0,         3_610_928,   2_550_000,    16_180_704,    10_837_056),
+    ow!("birch_forest",            "Birch Forest",            27,  256, T, FL, -0.10,  0.12,        2_330_400,   2_330_400,    13_885_616,    13_885_616),
+    ow!("flower_forest",           "Flower Forest",          132,  256, H, LO, -9.0,  -0.18,        2_555_504,   2_289_232,    16_346_096,    11_698_608),
+    ow!("cherry_grove",            "Cherry Grove",           185,  256, T, FL, -0.22,  0.10,        2_171_488,   1_322_016,     6_918_944,     2_453_712),
+    ow!("sunflower_plains",        "Sunflower Plains",       129,  256, H, LO, -9.0,  -0.18,        2_699_824,   2_478_816,    19_410_512,    11_634_384),
+    ow!("meadow",                  "Meadow",                 177,  256, T, FL, -0.22,  0.10,        1_948_704,   1_770_832,     4_595_680,     3_052_608),
+    ow!("sparse_jungle",           "Sparse Jungle",           23,  256, T, FL,  0.08,  0.30,        1_945_232,   2_112_080,    12_217_856,    12_217_856),
+    ow!("savanna_plateau",         "Savanna Plateau",         36,  256, T, FL,  0.08,  0.30,        1_671_040,   1_126_816,     3_948_704,     2_733_136),
+    ow!("pale_garden",             "Pale Garden",            186,  256, H, HI,  0.18,  9.0,         1_590_112,     901_328,     4_309_904,     2_129_568),
+    ow!("river",                   "River",                    7,  256, W, FL, -0.05,  0.05,        6_639_616,   4_627_984,   119_875_280,    20_917_920),
+    ow!("windswept_savanna",       "Windswept Savanna",      163,  256, E, FL,  0.20,  0.30,              951_024,     662_896,     3_680_992,     3_301_728),
+    ow!("windswept_hills",         "Windswept Hills",          3,  256, E, FL,  0.20,  0.30,          1_036_240,     883_008,     2_778_640,     1_880_864),
+    ow!("windswept_forest",        "Windswept Forest",        34,  256, E, FL,  0.20,  0.30,              839_792,     801_152,     2_860_352,     2_002_384),
+    ow!("windswept_gravelly_hills","Windswept Gravelly Hills",131, 256, E, FL,  0.20,  0.30,              827_808,     771_248,     3_121_168,     2_024_192),
+    ow!("beach",                   "Beach",                   16,  256, C, FL, -0.12, -0.04,              546_048,     683_408,     4_706_288,     3_418_160),
 
     // --- Nether Biomes (4 non-infinite biomes) ---
     neth!("crimson_forest",        "Crimson Forest",         171, T, HI,  0.60,  9.0, 16_417_360),
@@ -357,10 +439,10 @@ pub fn print_biome_catalog() {
             b.sample_y,
             b.primary.short_name(),
             b.mode_short(),
-            fmt(b.wr_sb),
-            fmt(b.wr_sb_00),
-            fmt(b.wr_lb),
-            fmt(b.wr_lb_00),
+            fmt(b.wr_target(false, false)),
+            fmt(b.wr_target(false, true)),
+            fmt(b.wr_target(true, false)),
+            fmt(b.wr_target(true, true)),
         );
     }
 }

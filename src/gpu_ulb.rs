@@ -16,6 +16,11 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
+use crate::biomes::find_biome;
+use crate::engine_control::{
+    ChannelIntervalCursor, LiveBiomeRow, LiveChannelInfo, LiveFindEvent, LiveGpuInfo,
+    LiveSearchSnapshot, SearchControl, SearchPhase, SearchScope,
+};
 use crate::ulb_crt::{dedup_candidates, process_ulb_pair_seed, CrtCandidate, SeedScratch, StageCounters, UlbConfig};
 use crate::kernels::{flatten_kernel_4col, KERNEL_0A, KERNEL_0B};
 use crate::noise::{ExactClimate, INPUT_FACTOR_B};
@@ -843,7 +848,8 @@ unsafe fn enqueue_batch(
     let lws_32 = 32usize;
 
     let zero_gws = 65536usize;
-    let filter_gws = ((raw_count / 64) as usize).max(256);
+    let filter_gws = ((((raw_count + 63) / 64) as usize).max(256) + 255) / 256 * 256;
+    let actual_count = (filter_gws as u64) * 64;
     let init01a_gws = (lim.max_crunchy as usize).min(262_144);
     let scan0a_gws = (slot.cus * 12) * 128;
     let a01_gws = (slot.cus * 4) * 256;
@@ -884,7 +890,7 @@ unsafe fn enqueue_batch(
         check_cl((api.clFlush)(slot.queue), "clFlush")?;
     }
     slot.in_flight_s0 = s0;
-    slot.in_flight_count = raw_count;
+    slot.in_flight_count = actual_count;
     Ok(())
 }
 
@@ -932,7 +938,7 @@ unsafe fn enqueue_batch_async(
     )?;
     check_cl((api.clFlush)(slot.queue), "clFlush async")?;
     slot.bank_s0[bank] = s0;
-    slot.bank_count[bank] = raw_count;
+    slot.bank_count[bank] = slot.in_flight_count;
     Ok(())
 }
 
@@ -1262,9 +1268,54 @@ pub fn run_ulb_hunt(
     part_offset: usize,
     peers: Vec<String>,
 ) -> Result<Vec<VerifiedIsland>, String> {
+    run_ulb_hunt_controlled(
+        cfg,
+        gpu_filter,
+        start_seed,
+        cpu_threads,
+        max_seconds,
+        output_path,
+        http_bind,
+        hourly_rate,
+        node_name,
+        part_offset,
+        peers,
+        None,
+    )
+}
+
+pub fn run_ulb_hunt_controlled(
+    cfg: UlbConfig,
+    gpu_filter: Option<Vec<usize>>,
+    start_seed: u64,
+    cpu_threads: usize,
+    max_seconds: Option<f64>,
+    output_path: Option<String>,
+    http_bind: Option<String>,
+    hourly_rate: f64,
+    node_name: String,
+    part_offset: usize,
+    peers: Vec<String>,
+    control: Option<Arc<SearchControl>>,
+) -> Result<Vec<VerifiedIsland>, String> {
+    let quiet = control.as_ref().map_or(false, |c| c.quiet_stdout);
     let devs = list_gpu_devices(gpu_filter.as_deref())?;
     let lim = UlbLimits::for_config(&cfg);
     let api = Arc::new(unsafe { ClApi::load()? });
+
+    if let Some(ref ctrl) = control {
+        if let Ok(mut s) = ctrl.snapshot.lock() {
+            s.phase = SearchPhase::Compiling;
+            s.large_biomes = true;
+            s.unbounded = true;
+            s.total_biomes = 1;
+            s.status_message = format!(
+                "Compiling 12-stage ULB Mushroom Whale kernels ({}) on {} GPU(s)...",
+                cfg.name,
+                devs.len()
+            );
+        }
+    }
 
     // Strict cluster-wide per-GPU seed-space partitioning: 2^58 raw seeds (~288 Q) per GPU.
     // Because XRSR_GOLDEN_RATIO is odd (gcd = 1 mod 2^64), s_base + idx * GOLDEN_RATIO is a bijection on u64,
@@ -1280,6 +1331,15 @@ pub fn run_ulb_hunt(
     let s_base = start_seed ^ XRSR_SILVER_RATIO;
     let part_stride_s0 = PART_SEEDS_PER_GPU.wrapping_mul(XRSR_GOLDEN_RATIO);
     let s_stride = lim.batch_raw_seeds.wrapping_mul(XRSR_GOLDEN_RATIO);
+
+    let shared_cursor: Option<Arc<ChannelIntervalCursor>> = control.as_ref().map(|ctrl| {
+        let ivs = ctrl
+            .channel_intervals
+            .get("ULB_MUSHROOM")
+            .cloned()
+            .unwrap_or_else(|| vec![(0, u64::MAX)]);
+        Arc::new(ChannelIntervalCursor::new(ivs, ctrl.finite_range))
+    });
 
     // Explicit startup audit: distinct OpenCL device handles, disjoint global partitions, distinct starting seeds.
     let mut part_starts: Vec<u64> = Vec::with_capacity(devs.len());
@@ -1300,29 +1360,38 @@ pub fn run_ulb_hunt(
     let n_crt_workers = (devs.len() * 8).min((max_workers * 3 / 4).max(1)).clamp(1, 48);
     let n_ver_workers = (max_workers.saturating_sub(n_crt_workers)).clamp(1, 16);
 
-    println!(
-        "=== MYCELIUM ULB WHITE-WHALE HUNTER [{}] | preset={} | {} GPU(s) + {} AVX-512 workers ({} CRT + {} verify) ===",
-        node_name, cfg.name, devs.len(), n_crt_workers + n_ver_workers, n_crt_workers, n_ver_workers
-    );
-    println!(
-        "  [PARTITION AUDIT] PASS — {} distinct OpenCL devices, global partitions P{}..P{} (strictly disjoint 2^58-seed ranges, 0% overlap)",
-        devs.len(), part_offset, part_offset + devs.len() - 1
-    );
-    for (i, d) in devs.iter().enumerate() {
-        let gp = part_offset + i;
+    if !quiet {
         println!(
-            "  [GPU {} | P{}] {} ({} SMs) | range=[{}*2^58 .. {}*2^58) s0=0x{:016x}",
-            d.index, gp, d.name, d.cus, gp, gp + 1, part_starts[i]
+            "=== MYCELIUM ULB WHITE-WHALE HUNTER [{}] | preset={} | {} GPU(s) + {} AVX-512 workers ({} CRT + {} verify) ===",
+            node_name, cfg.name, devs.len(), n_crt_workers + n_ver_workers, n_crt_workers, n_ver_workers
+        );
+        println!(
+            "  [PARTITION AUDIT] PASS — {} distinct OpenCL devices, global partitions P{}..P{} (strictly disjoint 2^58-seed ranges, 0% overlap)",
+            devs.len(), part_offset, part_offset + devs.len() - 1
+        );
+        for (i, d) in devs.iter().enumerate() {
+            let gp = part_offset + i;
+            println!(
+                "  [GPU {} | P{}] {} ({} SMs) | range=[{}*2^58 .. {}*2^58) s0=0x{:016x}",
+                d.index, gp, d.name, d.cus, gp, gp + 1, part_starts[i]
+            );
+        }
+        println!(
+            "  start={} | q_max={:.3} | s8A={:.1} A01>={}(c>={}) A04>={} | s8B={:.1} B01>={} B04>={} SUM>={} | min_report={:.1}m | batch=2^{}",
+            start_seed as i64, cfg.q_max, cfg.s8_0a, cfg.min_a01, cfg.min_a01_c128, cfg.min_a04,
+            cfg.s8_0b, cfg.min_b01, cfg.min_b04, cfg.min_ab_sum, cfg.min_report_area as f64 / 1e6,
+            lim.batch_raw_seeds.trailing_zeros()
         );
     }
-    println!(
-        "  start={} | q_max={:.3} | s8A={:.1} A01>={}(c>={}) A04>={} | s8B={:.1} B01>={} B04>={} SUM>={} | min_report={:.1}m | batch=2^{}",
-        start_seed as i64, cfg.q_max, cfg.s8_0a, cfg.min_a01, cfg.min_a01_c128, cfg.min_a04,
-        cfg.s8_0b, cfg.min_b01, cfg.min_b04, cfg.min_ab_sum, cfg.min_report_area as f64 / 1e6,
-        lim.batch_raw_seeds.trailing_zeros()
-    );
 
-    let stop_flag = Arc::new(AtomicBool::new(false));
+    let stop_flag = control
+        .as_ref()
+        .map(|c| Arc::clone(&c.stop))
+        .unwrap_or_else(|| Arc::new(AtomicBool::new(false)));
+    let pause_flag = control
+        .as_ref()
+        .map(|c| Arc::clone(&c.pause))
+        .unwrap_or_else(|| Arc::new(AtomicBool::new(false)));
     let tot_raw = Arc::new(AtomicU64::new(0));
     let tot_cr = Arc::new(AtomicU64::new(0));
     let tot_0a = Arc::new(AtomicU64::new(0));
@@ -1626,11 +1695,13 @@ pub fn run_ulb_hunt(
         None
     };
 
-    // Spawn 1 dedicated single-queue thread per GPU on its OWN disjoint 2^58-seed partition!
+    // Spawn 1 dedicated single-queue thread per GPU on its OWN disjoint 2^58-seed partition (or shared cursor in GUI mode)!
     let mut gpu_threads = Vec::with_capacity(devs.len());
     for (part_idx, dev) in devs.into_iter().enumerate() {
         let api = Arc::clone(&api);
         let stop_flag = Arc::clone(&stop_flag);
+        let pause_flag = Arc::clone(&pause_flag);
+        let shared_cursor = shared_cursor.clone();
         let ready_count = Arc::clone(&ready_count);
         let start_epoch = Arc::clone(&start_epoch);
         let tot_raw = Arc::clone(&tot_raw);
@@ -1650,8 +1721,9 @@ pub fn run_ulb_hunt(
             unsafe {
                 let g = build_gpu_ctx(&api, dev.dev as ClDeviceId)?;
                 let mut slot = create_slot(&api, &g, dev.cus, &cfg, &lim, false)?;
-                let mut replay_queue: Vec<(u64, u64)> = Vec::new();
+                let mut replay_queue: Vec<(u64, u64, u64)> = Vec::new();
                 let mut local_bi: u64 = 0;
+                let mut bank_offsets = [0u64; 2];
 
                 if ready_count.fetch_add(1, Ordering::AcqRel) + 1 == n_devs {
                     *start_epoch.lock().unwrap() = Instant::now();
@@ -1661,8 +1733,8 @@ pub fn run_ulb_hunt(
                 }
                 let t0 = *start_epoch.lock().unwrap();
 
-                let next_work = |rq: &mut Vec<(u64, u64)>, lbi: &mut u64| -> Option<(u64, u64)> {
-                    if stop_flag.load(Ordering::Relaxed) {
+                let next_work = |rq: &mut Vec<(u64, u64, u64)>, lbi: &mut u64| -> Option<(u64, u64, u64)> {
+                    if stop_flag.load(Ordering::Relaxed) || pause_flag.load(Ordering::Relaxed) {
                         return None;
                     }
                     let keep_going = max_seconds.map_or(true, |m| t0.elapsed().as_secs_f64() < m)
@@ -1672,10 +1744,15 @@ pub fn run_ulb_hunt(
                     }
                     if let Some(item) = rq.pop() {
                         Some(item)
+                    } else if let Some(ref cur) = shared_cursor {
+                        let (_seq, off, cnt) = cur.next_batch(lim.batch_raw_seeds)?;
+                        let ns = s_base.wrapping_add(off.wrapping_mul(XRSR_GOLDEN_RATIO));
+                        Some((ns, off, cnt))
                     } else if *lbi < max_part_batches {
                         let bi = *lbi;
                         *lbi += 1;
-                        Some((part_s0.wrapping_add(bi.wrapping_mul(s_stride)), lim.batch_raw_seeds))
+                        let off = bi.wrapping_mul(lim.batch_raw_seeds);
+                        Some((part_s0.wrapping_add(bi.wrapping_mul(s_stride)), off, lim.batch_raw_seeds))
                     } else {
                         None
                     }
@@ -1684,20 +1761,39 @@ pub fn run_ulb_hunt(
                 // 2-in-flight async ping-pong: always enqueue batch N+1 before waiting on batch N!
                 let mut cur_bank = 0usize;
                 let mut has_in_flight = false;
-                if let Some((ns, ncnt)) = next_work(&mut replay_queue, &mut local_bi) {
+                if let Some((ns, noff, ncnt)) = next_work(&mut replay_queue, &mut local_bi) {
                     enqueue_batch_async(&api, &mut slot, cur_bank, ns, ncnt, &lim)?;
+                    bank_offsets[cur_bank] = noff;
                     has_in_flight = true;
                 }
 
-                while has_in_flight {
+                loop {
+                    if !has_in_flight {
+                        if stop_flag.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        if pause_flag.load(Ordering::Relaxed) {
+                            thread::sleep(std::time::Duration::from_millis(50));
+                            continue;
+                        }
+                        if let Some((ns, noff, ncnt)) = next_work(&mut replay_queue, &mut local_bi) {
+                            enqueue_batch_async(&api, &mut slot, cur_bank, ns, ncnt, &lim)?;
+                            bank_offsets[cur_bank] = noff;
+                        } else {
+                            break;
+                        }
+                    }
+
                     let next_bank = cur_bank ^ 1;
-                    let enqueued_next = if let Some((ns, ncnt)) = next_work(&mut replay_queue, &mut local_bi) {
+                    let enqueued_next = if let Some((ns, noff, ncnt)) = next_work(&mut replay_queue, &mut local_bi) {
                         enqueue_batch_async(&api, &mut slot, next_bank, ns, ncnt, &lim)?;
+                        bank_offsets[next_bank] = noff;
                         true
                     } else {
                         false
                     };
 
+                    let done_off = bank_offsets[cur_bank];
                     let (stats, n_pairs, done_s0, done_cnt) = wait_bank_results(&api, &mut slot, cur_bank, &lim)?;
                     let any_ovf = (stats[8] | stats[9] | stats[10] | stats[11] | stats[12] | stats[13] | stats[14] | stats[15]) != 0;
 
@@ -1705,8 +1801,8 @@ pub fn run_ulb_hunt(
                         let half = done_cnt / 2;
                         let sa = done_s0;
                         let sb = sa.wrapping_add(half.wrapping_mul(XRSR_GOLDEN_RATIO));
-                        replay_queue.push((sb, half));
-                        replay_queue.push((sa, half));
+                        replay_queue.push((sb, done_off.saturating_add(half), half));
+                        replay_queue.push((sa, done_off, half));
                         tot_replays.fetch_add(1, Ordering::Relaxed);
                         gpu_stats[part_idx].replays.fetch_add(1, Ordering::Relaxed);
                     } else {
@@ -1720,6 +1816,9 @@ pub fn run_ulb_hunt(
                             buf.extend_from_slice(slot.pairs_slice_bank(cur_bank, n_pairs));
                             let _ = pair_tx.send(buf);
                         }
+                        if let Some(ref cur) = shared_cursor {
+                            cur.record_completed(done_off, done_cnt);
+                        }
                         gpu_stats[part_idx].raw_seeds.fetch_add(done_cnt, Ordering::Relaxed);
                         gpu_stats[part_idx].batches.fetch_add(1, Ordering::Relaxed);
                         tot_raw.fetch_add(done_cnt, Ordering::Relaxed);
@@ -1732,12 +1831,6 @@ pub fn run_ulb_hunt(
 
                     cur_bank = next_bank;
                     has_in_flight = enqueued_next;
-                    if !has_in_flight {
-                        if let Some((ns, ncnt)) = next_work(&mut replay_queue, &mut local_bi) {
-                            enqueue_batch_async(&api, &mut slot, cur_bank, ns, ncnt, &lim)?;
-                            has_in_flight = true;
-                        }
-                    }
                 }
 
                 release_slot(&api, slot);
@@ -1754,12 +1847,200 @@ pub fn run_ulb_hunt(
     }
     let t0 = *start_epoch.lock().unwrap();
 
+    let mush_spec = find_biome("mushroom_fields").unwrap();
+    let publish_ulb_snapshot = |ctrl: &SearchControl, phase_override: Option<SearchPhase>, inst_bps: f64| {
+        let elapsed = t0.elapsed().as_secs_f64().max(1e-6);
+        let raw = tot_raw.load(Ordering::Relaxed);
+        let agg_bps = (raw as f64 / elapsed) / 1e9;
+        let wr = mush_spec.wr_lb;
+        let wr_orig = mush_spec.wr_lb_00;
+
+        let hrs = hit_records.lock().unwrap().clone();
+        let best_hit = hrs.iter().max_by_key(|h| h.area);
+        let mut events_out = Vec::with_capacity(hrs.len());
+        for h in hrs.iter().rev().take(60) {
+            let pct = 100.0 * (h.area as f64) / (wr.max(1) as f64);
+            events_out.push(LiveFindEvent {
+                slug: "mushroom_fields".to_string(),
+                name: format!("Mushroom Fields [{}]", h.tag),
+                is_origin: false,
+                area: h.area,
+                wr,
+                pct,
+                seed: h.seed,
+                x: h.x,
+                z: h.z,
+                y: 256,
+                width: h.w,
+                height: h.h,
+                t: elapsed,
+                is_wr: h.area > wr,
+            });
+        }
+
+        let biome_row = if let Some(b) = best_hit {
+            LiveBiomeRow {
+                slug: "mushroom_fields".to_string(),
+                name: "Mushroom Fields (ULB)".to_string(),
+                y: 256,
+                area: b.area,
+                wr,
+                pct: 100.0 * (b.area as f64) / (wr.max(1) as f64),
+                seed: b.seed,
+                x: b.x,
+                z: b.z,
+                width: b.w,
+                height: b.h,
+                found_at_secs: elapsed,
+                is_wr: b.area > wr,
+                wr_orig,
+                orig_y: 256,
+                orig_area: 0,
+                orig_pct: 0.0,
+                orig_seed: 0,
+                orig_found_at_secs: 0.0,
+                orig_is_wr: false,
+                min_area_rule: Some(cfg.min_report_area),
+            }
+        } else {
+            LiveBiomeRow {
+                slug: "mushroom_fields".to_string(),
+                name: "Mushroom Fields (ULB)".to_string(),
+                y: 256,
+                area: 0,
+                wr,
+                pct: 0.0,
+                seed: 0,
+                x: 0,
+                z: 0,
+                width: 0,
+                height: 0,
+                found_at_secs: 0.0,
+                is_wr: false,
+                wr_orig,
+                orig_y: 256,
+                orig_area: 0,
+                orig_pct: 0.0,
+                orig_seed: 0,
+                orig_found_at_secs: 0.0,
+                orig_is_wr: false,
+                min_area_rule: Some(cfg.min_report_area),
+            }
+        };
+
+        let gpus_out: Vec<LiveGpuInfo> = gpu_stats
+            .iter()
+            .map(|g| {
+                let gr = g.raw_seeds.load(Ordering::Relaxed);
+                LiveGpuInfo {
+                    id: g.id,
+                    name: g.name.clone(),
+                    cus: g.cus,
+                    bps: (gr as f64 / elapsed) / 1e9,
+                    raw_seeds: gr,
+                    active_channel: "ULB_MUSHROOM".to_string(),
+                    replays: g.replays.load(Ordering::Relaxed),
+                }
+            })
+            .collect();
+
+        let (cursor_offset, target_seeds, exhausted, covered_intervals) = match &shared_cursor {
+            Some(cur) => (
+                cur.current_offset(),
+                cur.target_total(),
+                cur.is_exhausted(),
+                cur.covered_intervals(),
+            ),
+            None => (raw, None, false, Vec::new()),
+        };
+
+        let ch_info = LiveChannelInfo {
+            name: "ULB_MUSHROOM".to_string(),
+            raw_seeds: raw,
+            active_gpus: gpus_out.len(),
+            biomes_count: 1,
+            cursor_offset,
+            target_seeds,
+            exhausted,
+            covered_intervals,
+        };
+
+        let phase = phase_override.unwrap_or_else(|| {
+            if pause_flag.load(Ordering::Relaxed) {
+                SearchPhase::Paused
+            } else {
+                SearchPhase::Running
+            }
+        });
+        let status_message = match &phase {
+            SearchPhase::Running => format!(
+                "ULB Mushroom Whale ({}) — {:.2} B/s | pairs: {} | CRT: {}",
+                cfg.name,
+                agg_bps,
+                tot_pairs.load(Ordering::Relaxed),
+                tot_crt.load(Ordering::Relaxed)
+            ),
+            SearchPhase::Paused => "Paused — ULB OpenCL kernels kept warm".to_string(),
+            SearchPhase::Completed => "Requested ULB seed range completed (0 duplicates)".to_string(),
+            SearchPhase::Stopped => "Stopped cleanly — searched intervals saved".to_string(),
+            SearchPhase::Error(e) => e.clone(),
+            _ => "Working...".to_string(),
+        };
+
+        let populated = if best_hit.is_some() { 1 } else { 0 };
+        let wr_broken = if best_hit.map_or(false, |b| b.area > wr) { 1 } else { 0 };
+
+        if let Ok(mut out) = ctrl.snapshot.lock() {
+            *out = LiveSearchSnapshot {
+                phase,
+                status_message,
+                elapsed_secs: elapsed,
+                large_biomes: true,
+                unbounded: true,
+                scope: SearchScope::Unbounded,
+                tot_raw: raw,
+                target_total_seeds: target_seeds,
+                agg_bps,
+                inst_bps,
+                populated,
+                total_biomes: 1,
+                wr_broken,
+                orig_populated: 0,
+                orig_wr_broken: 0,
+                crt_total: tot_crt.load(Ordering::Relaxed),
+                verified_total: hrs.len() as u64,
+                cpu_dropped: 0,
+                gpus: gpus_out,
+                channels: vec![ch_info],
+                biomes: vec![biome_row],
+                events: events_out,
+            };
+        }
+    };
+
+    if let Some(ref ctrl) = control {
+        publish_ulb_snapshot(ctrl, Some(SearchPhase::Running), 0.0);
+    }
+
     // Progress reporter loop on main thread
     let mut last_print = Instant::now();
+    let mut last_tick = Instant::now();
+    let mut prev_raw = 0u64;
     loop {
-        thread::sleep(std::time::Duration::from_millis(250));
+        thread::sleep(std::time::Duration::from_millis(200));
+        let now = Instant::now();
+        let dt = now.duration_since(last_tick).as_secs_f64().max(1e-3);
+        let cur_raw = tot_raw.load(Ordering::Relaxed);
+        let inst_bps = (cur_raw.saturating_sub(prev_raw) as f64 / dt) / 1e9;
+        prev_raw = cur_raw;
+        last_tick = now;
+
+        if let Some(ref ctrl) = control {
+            publish_ulb_snapshot(ctrl, None, inst_bps);
+        }
+
         let all_done = gpu_threads.iter().all(|h| h.is_finished());
-        if last_print.elapsed().as_secs_f64() >= 2.0 || all_done {
+        if !quiet && (last_print.elapsed().as_secs_f64() >= 2.0 || all_done) {
             let elapsed = t0.elapsed().as_secs_f64().max(1e-6);
             let raw = tot_raw.load(Ordering::Relaxed);
             let best_e = best_exact.load(Ordering::Relaxed);
@@ -1787,8 +2068,17 @@ pub fn run_ulb_hunt(
         }
     }
 
+    let was_stopped = stop_flag.load(Ordering::Relaxed);
     for h in gpu_threads {
-        h.join().map_err(|_| "GPU worker panicked".to_string())??;
+        if let Err(e) = h.join().map_err(|_| "GPU worker panicked".to_string()).and_then(|r| r) {
+            if let Some(ref ctrl) = control {
+                if let Ok(mut s) = ctrl.snapshot.lock() {
+                    s.phase = SearchPhase::Error(e.clone());
+                    s.status_message = e.clone();
+                }
+            }
+            return Err(e);
+        }
     }
     for w in crt_workers {
         let _ = w.join();
@@ -1801,18 +2091,29 @@ pub fn run_ulb_hunt(
         let _ = hh.join();
     }
 
-    let drain_s = t0.elapsed().as_secs_f64().max(1e-6);
-    let raw = tot_raw.load(Ordering::Relaxed);
-    println!(
-        "[DRAINED {:6.2}s] {:.2}B seeds -> {:.2}B/s end-to-end | pairs:{} -> CRT:{} | best_est={:.1}m best_exact={:.3}m",
-        drain_s,
-        raw as f64 / 1e9,
-        (raw as f64 / drain_s) / 1e9,
-        tot_pairs.load(Ordering::Relaxed),
-        tot_crt.load(Ordering::Relaxed),
-        best_est.load(Ordering::Relaxed) as f64 / 1e6,
-        best_exact.load(Ordering::Relaxed) as f64 / 1e6
-    );
+    if let Some(ref ctrl) = control {
+        let final_phase = if was_stopped {
+            SearchPhase::Stopped
+        } else {
+            SearchPhase::Completed
+        };
+        publish_ulb_snapshot(ctrl, Some(final_phase), 0.0);
+    }
+
+    if !quiet {
+        let drain_s = t0.elapsed().as_secs_f64().max(1e-6);
+        let raw = tot_raw.load(Ordering::Relaxed);
+        println!(
+            "[DRAINED {:6.2}s] {:.2}B seeds -> {:.2}B/s end-to-end | pairs:{} -> CRT:{} | best_est={:.1}m best_exact={:.3}m",
+            drain_s,
+            raw as f64 / 1e9,
+            (raw as f64 / drain_s) / 1e9,
+            tot_pairs.load(Ordering::Relaxed),
+            tot_crt.load(Ordering::Relaxed),
+            best_est.load(Ordering::Relaxed) as f64 / 1e6,
+            best_exact.load(Ordering::Relaxed) as f64 / 1e6
+        );
+    }
 
     Ok(Arc::try_unwrap(finds).unwrap().into_inner().unwrap())
 }

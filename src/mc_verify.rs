@@ -8,6 +8,8 @@ pub const DIM_OVERWORLD: i32 = 0;
 extern "C" {
     fn mc_init_lut();
     fn mc_biome_at_q(seed: u64, large: c_int, dim: c_int, qx: c_int, qy: c_int, qz: c_int) -> c_int;
+    #[allow(dead_code)]
+    fn mc_biome_grid(seed: u64, large: c_int, dim: c_int, qx0: c_int, qz0: c_int, qy: c_int, step: c_int, w: c_int, h: c_int, out: *mut i32);
     fn mc_coarse_area(
         seed: u64,
         large: c_int,
@@ -68,6 +70,14 @@ pub struct ExactBiomeHit {
     pub area_blocks: u64,
     pub width_blocks: i64,
     pub height_blocks: i64,
+}
+
+/// Fill `out` (row-major, `out.len() / w` rows) with biomes at quart `(qx0 + i*step, qy, qz0 + j*step)`.
+#[allow(dead_code)]
+pub fn biome_grid_quart(seed: u64, large: bool, dim: i32, qx0: i32, qz0: i32, qy: i32, step: i32, w: usize, out: &mut [i32]) {
+    assert!(w > 0 && out.len() % w == 0);
+    let h = out.len() / w;
+    unsafe { mc_biome_grid(seed, large as c_int, dim, qx0, qz0, qy, step, w as c_int, h as c_int, out.as_mut_ptr()) };
 }
 
 pub fn init_mc_lut() {

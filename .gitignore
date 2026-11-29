@@ -1,3 +1,9 @@
 /target
 *.log
 hits*.txt
+mycelium_gui_history.json
+mycelium_gui_history.json.tmp
+.mycelium_wrs.tsv
+.mycelium_wrs.tsv.tmp
+logs/
+releases/

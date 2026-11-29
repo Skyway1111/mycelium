@@ -30,6 +30,12 @@ Every Overworld biome is hunted directly on GPU with lock-free per-channel batch
 ```bash
 cargo build --release
 
+# Launch native desktop GUI (zero Electron, OpenGL/eframe, deduplicated session history & 2D biome map)
+./target/release/mycelium gui
+
+# Headless zero-dependency CLI build (for RunPod / cloud Linux servers without display libs)
+cargo build --release --no-default-features
+
 # List all 56 Overworld + 4 Nether 26.3 biomes & spreadsheet WR targets
 ./target/release/mycelium list-biomes
 

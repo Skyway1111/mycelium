@@ -5,6 +5,10 @@
 #define XRSR_SILVER_RATIO 0x6a09e667f3bcc909UL
 #define XRSR_GOLDEN_RATIO 0x9e3779b97f4a7c15UL
 
+#ifndef SNIPER_LAT
+#define SNIPER_LAT 0
+#endif
+
 inline ulong mix64(ulong a) {
     a = (a ^ (a >> 30)) * XRSR_MIX1;
     a = (a ^ (a >> 27)) * XRSR_MIX2;
@@ -175,6 +179,17 @@ inline int bin_pv(float w) {
     return (pv >= -0.85f) + (pv >= -0.60f) + (pv >= 0.20f) + (pv >= 0.70f);
 }
 
+#if SNIPER_LAT
+inline float axis_margin(float v, float lo, float hi) {
+    bool has_lo = lo > -1.5f;
+    bool has_hi = hi < 1.5f;
+    if (has_lo && has_hi) return fmin(v - lo, hi - v);
+    if (has_lo) return fmin(v - lo, 1.5f);
+    if (has_hi) return fmin(hi - v, 1.5f);
+    return 0.0f;
+}
+#endif
+
 typedef struct __attribute__((aligned(8))) {
     ulong seed;
     int block_x;
@@ -196,6 +211,10 @@ inline float eval_origin_score(
     uint lane,
     ulong seed,
     uint *out_bucket
+#if SNIPER_LAT
+    , float4 sn_tc,
+    float4 sn_he
+#endif
 ) {
     ulong ss = seed ^ XRSR_SILVER_RATIO;
     ulong l = mix64(ss);
@@ -286,14 +305,46 @@ inline float eval_origin_score(
         sp2[ni] = mx2 - mn2;
     }
 
+#if SNIPER_LAT
+    // Single-biome sniper mode: score ONLY this biome's exact (T, C, H, E) climate envelope + interior depth!
+    float lo[4] = { sn_tc.x, sn_tc.z, sn_he.x, sn_he.z };
+    float hi[4] = { sn_tc.y, sn_tc.w, sn_he.y, sn_he.w };
+    bool act[4] = {
+        (lo[0] > -1.5f || hi[0] < 1.5f),
+        (lo[1] > -1.5f || hi[1] < 1.5f),
+        (lo[2] > -1.5f || hi[2] < 1.5f),
+        (lo[3] > -1.5f || hi[3] < 1.5f)
+    };
+    int m1 = 0, m2 = 0;
+    float depth_sum = 0.0f;
+    for (uint k = 0u; k < 9u; k++) {
+        bool ok = (v[0][k] >= lo[0] && v[0][k] <= hi[0])
+               && (v[1][k] >= lo[1] && v[1][k] <= hi[1])
+               && (v[2][k] >= lo[2] && v[2][k] <= hi[2])
+               && (v[3][k] >= lo[3] && v[3][k] <= hi[3]);
+        if (ok) {
+            if (k < 5u) m1++; else m2++;
+            float w = (k < 5u) ? 0.14f : 0.08f;
+            for (uint a = 0u; a < 4u; a++) {
+                if (act[a]) depth_sum += w * fmax(axis_margin(v[a][k], lo[a], hi[a]), 0.0f);
+            }
+        }
+    }
+    *out_bucket = 0u;
+    if (m1 < 2) return 0.0f;
+    float act_sp = (act[0] ? sp1[0] : 0.0f) + (act[1] ? sp1[1] : 0.0f)
+                 + (act[2] ? sp1[2] : 0.0f) + (act[3] ? sp1[3] : 0.0f);
+    return 0.24f * (float)m1 + 0.16f * (float)m2 + 0.55f * depth_sum - 0.26f * act_sp;
+#else
+
     int tb[9], cb[9], hb[9];
     bool land_ok[9];
     for (uint k = 0u; k < 9u; k++) {
         tb[k] = bin_t(v[0][k]);
         cb[k] = bin_c_macro(v[1][k]);
         hb[k] = bin_h(v[2][k]);
-        // True MC land envelope: C > -0.14 (land/coast) & E in (-0.42, 0.58) so plateaus/slopes/windswept aren't zeroed!
-        land_ok[k] = (v[1][k] > -0.14f) && (v[3][k] > -0.42f) && (v[3][k] < 0.58f);
+        // True MC land+beach envelope: C > -0.18 (includes beach [-0.19,-0.11]) & E in (-0.45, 0.62)
+        land_ok[k] = (v[1][k] > -0.18f) && (v[3][k] > -0.45f) && (v[3][k] < 0.62f);
     }
     int same_mid1 = land_ok[0] ? 1 : 0, same_tc1 = 1;
     bool ok_mid1[4], ok_mid2[4], ok_tc1[4], ok_tc2[4];
@@ -380,6 +431,9 @@ inline float eval_origin_score(
             sc0 = 0.96f + 0.05f * (float)(same_mid1 + same_mid2 - 6) - 0.30f * sp_th;
         } else if (same_mid1 == 5 && (sp1[0] + sp1[2]) < 0.32f) {
             sc0 = 1.16f - 0.65f * (sp1[0] + sp1[2]);
+        } else if (same_mid1 >= 3 && (sp1[0] + sp1[2]) < 0.36f) {
+            // Flat mid-band plateau near a T/H bin edge (common in SB (0,0) WRs & LB (0,0) River)
+            sc0 = fmax(0.0f, 1.04f - 0.58f * (sp1[0] + sp1[2]) - 0.12f * sp1[1]);
         }
     }
 
@@ -387,6 +441,7 @@ inline float eval_origin_score(
     if (sc1 >= sc2) { *out_bucket = 1u; return sc1; }
     *out_bucket = 2u;
     return sc2;
+#endif
 }
 
 // High-throughput GPU Origin scanner: 4 seeds/thread (512 seeds/WG) with in-SMEM 3-bucket top-1 reduction!
@@ -400,6 +455,10 @@ void scan_origin_gpu(
     __global uint *out_len,
     uint max_out,
     __global uint *overflow_flags
+#if SNIPER_LAT
+    , float4 sn_tc,
+    float4 sn_he
+#endif
 ) {
     __local uchar sp[256][128];
     __local float bsc[3][128];
@@ -416,7 +475,82 @@ void scan_origin_gpu(
         if (idx >= count) break;
         ulong seed = (s0 + (ulong)idx * XRSR_GOLDEN_RATIO) ^ XRSR_SILVER_RATIO;
         uint bkt = 0u;
+#if SNIPER_LAT
+        float sc = eval_origin_score(sp, lane, seed, &bkt, sn_tc, sn_he);
+#else
         float sc = eval_origin_score(sp, lane, seed, &bkt);
+#endif
+        if (sc > my_sc[bkt]) {
+            my_sc[bkt] = sc;
+            my_sd[bkt] = seed;
+        }
+    }
+
+    for (uint b = 0u; b < 3u; b++) {
+        bsc[b][lane] = my_sc[b];
+        bsd[b][lane] = my_sd[b];
+    }
+    barrier(CLK_LOCAL_MEM_FENCE);
+
+    if (lane < 3u) {
+        uint b = lane;
+        float best_s = origin_thresh;
+        ulong best_seed = 0UL;
+        int found = 0;
+        for (uint i = 0u; i < 128u; i++) {
+            float sc = bsc[b][i];
+            if (sc >= best_s) {
+                best_s = sc;
+                best_seed = bsd[b][i];
+                found = 1;
+            }
+        }
+        if (found) {
+            uint oidx = atomic_inc(out_len);
+            if (oidx < max_out) {
+                GpuLatticeHit hit = { best_seed, 0, 0, best_s, b };
+                out_hits[oidx] = hit;
+            } else {
+                atomic_or(&overflow_flags[0], 1u);
+            }
+        }
+    }
+}
+
+__kernel __attribute__((reqd_work_group_size(128, 1, 1)))
+void scan_origin_survivors_gpu(
+    __global const ulong *in_seeds,
+    __global const uint *in_len,
+    uint max_in,
+    float origin_thresh,
+    __global GpuLatticeHit *out_hits,
+    __global uint *out_len,
+    uint max_out,
+    __global uint *overflow_flags
+#if SNIPER_LAT
+    , float4 sn_tc,
+    float4 sn_he
+#endif
+) {
+    __local uchar sp[256][128];
+    __local float bsc[3][128];
+    __local ulong bsd[3][128];
+
+    uint lane = get_local_id(0);
+    uint n = min(in_len[0], max_in);
+    uint stride = get_global_size(0);
+
+    float my_sc[3] = { -1.0f, -1.0f, -1.0f };
+    ulong my_sd[3] = { 0UL, 0UL, 0UL };
+
+    for (uint idx = get_global_id(0); idx < n; idx += stride) {
+        ulong seed = in_seeds[idx];
+        uint bkt = 0u;
+#if SNIPER_LAT
+        float sc = eval_origin_score(sp, lane, seed, &bkt, sn_tc, sn_he);
+#else
+        float sc = eval_origin_score(sp, lane, seed, &bkt);
+#endif
         if (sc > my_sc[bkt]) {
             my_sc[bkt] = sc;
             my_sd[bkt] = seed;
@@ -463,13 +597,21 @@ void scan_origin_seeds(
     __global uint *out_len,
     uint max_out,
     __global uint *overflow_flags
+#if SNIPER_LAT
+    , float4 sn_tc,
+    float4 sn_he
+#endif
 ) {
     __local uchar sp[256][128];
     uint lane = get_local_id(0);
     uint gid = get_global_id(0);
     if (gid >= count) return;
     uint bkt = 0u;
+#if SNIPER_LAT
+    float sc = eval_origin_score(sp, lane, seeds[gid], &bkt, sn_tc, sn_he);
+#else
     float sc = eval_origin_score(sp, lane, seeds[gid], &bkt);
+#endif
     if (sc >= origin_thresh) {
         uint idx = atomic_inc(out_len);
         if (idx < max_out) {
@@ -501,10 +643,15 @@ inline void eval_lattice_wg(
     __local float bsc[3][256],
     __local int bkx[3][256],
     __local int bkz[3][256],
+    __local volatile int *g_emit,
     __global GpuLatticeHit *out_hits,
     __global uint *out_len,
     uint max_out,
     __global uint *overflow_flags
+#if SNIPER_LAT
+    , float4 sn_tc,
+    float4 sn_he
+#endif
 ) {
     const ulong n_lo[4]  = { T_NOISE_LO, C_NOISE_LO, H_NOISE_LO, E_NOISE_LO };
     const ulong n_hi[4]  = { T_NOISE_HI, C_NOISE_HI, H_NOISE_HI, E_NOISE_HI };
@@ -556,8 +703,9 @@ inline void eval_lattice_wg(
         if (tid < 16u) {
             uint px = tid & 3u, pz = tid >> 2;
             float shift = LAT_HALF ? 128.0f : 64.0f;
+            float shift1 = LAT_HALF ? 0.0f : 128.0f;
             float x0 = xo[0] + (float)px * shift, y0 = yo[0], z0 = zo[0] + (float)pz * shift, r0 = r0a[0];
-            float x1 = xo[1], y1 = yo[1], z1 = zo[1], r1_ = r1a[0];
+            float x1 = xo[1] + (float)(px & 1u) * shift1, y1 = yo[1], z1 = zo[1] + (float)(pz & 1u) * shift1, r1_ = r1a[0];
             a_t[tid][0] = eval_p_flat(lp[0], x0,      y0, z0)      * vf0[0] + eval_p_flat(lp[1], x1,       y1, z1)       * vf1[0];
             a_t[tid][1] = eval_p_flat(lp[0], x0 + r0, y0, z0)      * vf0[0] + eval_p_flat(lp[1], x1 + r1_, y1, z1)       * vf1[0];
             a_t[tid][2] = eval_p_flat(lp[0], x0 - r0, y0, z0)      * vf0[0] + eval_p_flat(lp[1], x1 - r1_, y1, z1)       * vf1[0];
@@ -651,6 +799,89 @@ inline void eval_lattice_wg(
         float c_sp = c_mx - c_mn;
         float c_ext = (c_mn > 0.60f) ? c_mn : ((c_mx < -0.45f) ? -c_mx : 0.0f);
 
+#if SNIPER_LAT
+        // Fast T+C climate envelope gate: skip H & E completely on 95%+ non-target sites!
+        const bool act_t = (sn_tc.x > -1.5f || sn_tc.y < 1.5f);
+        const bool act_c = (sn_tc.z > -1.5f || sn_tc.w < 1.5f);
+        const bool act_h = (sn_he.x > -1.5f || sn_he.y < 1.5f);
+        const bool act_e = (sn_he.z > -1.5f || sn_he.w < 1.5f);
+        int tc_ok = 0;
+        for (int k = 0; k < 5; k++) {
+            if (t[k] >= sn_tc.x && t[k] <= sn_tc.y
+             && c[k] >= sn_tc.z && c[k] <= sn_tc.w) tc_ok++;
+        }
+        if (tc_ok < 2) continue;
+
+        float h[5], h_sp = 0.0f;
+        if (act_h) {
+            float hx0 = xo[10] + (float)kx * d0b[2], hz0 = zo[10] + (float)kz * d0b[2], hy0 = yo[10];
+            float hx1 = xo[11] + (float)kx * d1b[2], hz1 = zo[11] + (float)kz * d1b[2], hy1 = yo[11];
+            h[0] = a_h[0][0] + eval_p_flat(lp[10], hx0,          hy0, hz0)          * vf0[2] + eval_p_flat(lp[11], hx1,          hy1, hz1)          * vf1[2];
+            h[1] = a_h[0][1] + eval_p_flat(lp[10], hx0 + r0b[2], hy0, hz0)          * vf0[2] + eval_p_flat(lp[11], hx1 + r1b[2], hy1, hz1)          * vf1[2];
+            h[2] = a_h[0][2] + eval_p_flat(lp[10], hx0 - r0b[2], hy0, hz0)          * vf0[2] + eval_p_flat(lp[11], hx1 - r1b[2], hy1, hz1)          * vf1[2];
+            h[3] = a_h[0][3] + eval_p_flat(lp[10], hx0,          hy0, hz0 + r0b[2]) * vf0[2] + eval_p_flat(lp[11], hx1,          hy1, hz1 + r1b[2]) * vf1[2];
+            h[4] = a_h[0][4] + eval_p_flat(lp[10], hx0,          hy0, hz0 - r0b[2]) * vf0[2] + eval_p_flat(lp[11], hx1,          hy1, hz1 - r1b[2]) * vf1[2];
+            float h_mn = fmin(h[0], fmin(fmin(h[1], h[2]), fmin(h[3], h[4])));
+            float h_mx = fmax(h[0], fmax(fmax(h[1], h[2]), fmax(h[3], h[4])));
+            h_sp = h_mx - h_mn;
+        } else {
+            for (int k = 0; k < 5; k++) h[k] = 0.0f;
+        }
+
+        float e[5], e_sp = 0.0f;
+        if (act_e) {
+            float ex0 = xo[14] + (float)kx * d0b[3], ez0 = zo[14] + (float)kz * d0b[3], ey0 = yo[14];
+            float ex1 = xo[15] + (float)kx * d1b[3], ez1 = zo[15] + (float)kz * d1b[3], ey1 = yo[15];
+            e[0] = a_e[ce_cls][0] + eval_p_flat(lp[14], ex0,          ey0, ez0)          * vf0[3] + eval_p_flat(lp[15], ex1,          ey1, ez1)          * vf1[3];
+            e[1] = a_e[ce_cls][1] + eval_p_flat(lp[14], ex0 + r0b[3], ey0, ez0)          * vf0[3] + eval_p_flat(lp[15], ex1 + r1b[3], ey1, ez1)          * vf1[3];
+            e[2] = a_e[ce_cls][2] + eval_p_flat(lp[14], ex0 - r0b[3], ey0, ez0)          * vf0[3] + eval_p_flat(lp[15], ex1 - r1b[3], ey1, ez1)          * vf1[3];
+            e[3] = a_e[ce_cls][3] + eval_p_flat(lp[14], ex0,          ey0, ez0 + r0b[3]) * vf0[3] + eval_p_flat(lp[15], ex1,          ey1, ez1 + r1b[3]) * vf1[3];
+            e[4] = a_e[ce_cls][4] + eval_p_flat(lp[14], ex0,          ey0, ez0 - r0b[3]) * vf0[3] + eval_p_flat(lp[15], ex1,          ey1, ez1 - r1b[3]) * vf1[3];
+            float e_mn = fmin(e[0], fmin(fmin(e[1], e[2]), fmin(e[3], e[4])));
+            float e_mx = fmax(e[0], fmax(fmax(e[1], e[2]), fmax(e[3], e[4])));
+            e_sp = e_mx - e_mn;
+        } else {
+            for (int k = 0; k < 5; k++) e[k] = 0.0f;
+        }
+
+        int all_ok = 0;
+        float m_avg = 0.0f;
+        float m_min_t = 9.0f, m_min_c = 9.0f, m_min_h = 9.0f, m_min_e = 9.0f;
+        // Broad "any land" C gate (c_min in [-0.35, -0.10], c_max >= 1.5): far-inland C > 0.30 prevents rivers/coasts!
+        const bool c_is_land_gate = (sn_tc.z > -0.40f && sn_tc.z < 0.0f && sn_tc.w >= 1.5f);
+        const float c_cap = c_is_land_gate ? 0.85f : 1.50f;
+        for (int k = 0; k < 5; k++) {
+            bool ok = (t[k] >= sn_tc.x && t[k] <= sn_tc.y)
+                   && (c[k] >= sn_tc.z && c[k] <= sn_tc.w)
+                   && (!act_h || (h[k] >= sn_he.x && h[k] <= sn_he.y))
+                   && (!act_e || (e[k] >= sn_he.z && e[k] <= sn_he.w));
+            if (ok) all_ok++;
+            if (act_t) { float m = axis_margin(t[k], sn_tc.x, sn_tc.y); m_avg += fmax(m, 0.0f); m_min_t = fmin(m_min_t, m); }
+            if (act_c) { float m = fmin(axis_margin(c[k], sn_tc.z, sn_tc.w), c_cap); m_avg += fmax(m, 0.0f); m_min_c = fmin(m_min_c, m); }
+            if (act_h) { float m = axis_margin(h[k], sn_he.x, sn_he.y); m_avg += fmax(m, 0.0f); m_min_h = fmin(m_min_h, m); }
+            if (act_e) { float m = axis_margin(e[k], sn_he.z, sn_he.w); m_avg += fmax(m, 0.0f); m_min_e = fmin(m_min_e, m); }
+        }
+        if (all_ok >= 2) {
+            float m_min_sum = (act_t ? fmax(m_min_t, -0.25f) : 0.0f)
+                            + (act_c ? fmax(m_min_c, -0.25f) : 0.0f)
+                            + (act_h ? fmax(m_min_h, -0.25f) : 0.0f)
+                            + (act_e ? fmax(m_min_e, -0.25f) : 0.0f);
+            float act_sp = (act_t ? t_sp : 0.0f) + ((act_c && !c_is_land_gate) ? c_sp : 0.0f)
+                         + (act_h ? h_sp : 0.0f) + (act_e ? e_sp : 0.0f);
+            float sc_sn = 0.32f * (float)all_ok + 0.22f * m_avg + 0.45f * m_min_sum - 0.35f * act_sp;
+            // Maintain per-thread top-3 in mb[0..2] so strong clusters don't drop sibling sites!
+            if (sc_sn > mb[0]) {
+                mb[2] = mb[1]; mkx[2] = mkx[1]; mkz[2] = mkz[1];
+                mb[1] = mb[0]; mkx[1] = mkx[0]; mkz[1] = mkz[0];
+                mb[0] = sc_sn; mkx[0] = kx; mkz[0] = kz;
+            } else if (sc_sn > mb[1]) {
+                mb[2] = mb[1]; mkx[2] = mkx[1]; mkz[2] = mkz[1];
+                mb[1] = sc_sn; mkx[1] = kx; mkz[1] = kz;
+            } else if (sc_sn > mb[2]) {
+                mb[2] = sc_sn; mkx[2] = kx; mkz[2] = kz;
+            }
+        }
+#else
         // Bucket 1: Mid-Band Ocean (Ocean/Cold/Lukewarm: C in [-0.455, -0.16], flat T & C! No ext bonus so warm/deep don't evict!)
         if (c_mx < -0.15f && t_m >= 4 && c_m >= 4) {
             float sc1 = 0.20f * (float)(t_m + c_m) - 0.85f * (t_sp + c_sp);
@@ -701,6 +932,7 @@ inline void eval_lattice_wg(
             float sc2 = 0.15f * (float)(t_m + h_m) - 0.85f * (t_sp + h_sp);
             if (sc2 > mb[2]) { mb[2] = sc2; mkx[2] = kx; mkz[2] = kz; }
         }
+#endif
     }
 
     for (int b = 0; b < 3; b++) {
@@ -711,6 +943,16 @@ inline void eval_lattice_wg(
     barrier(CLK_LOCAL_MEM_FENCE);
 
     if (tid == 0u) {
+#if SNIPER_LAT
+        // 1) Find global best score across all 256 threads
+        float best_s = -9.0f;
+        for (uint i = 0u; i < 256u; i++) {
+            float sc = bsc[0][i];
+            if (sc > best_s) best_s = sc;
+        }
+        // Broadcast best_s in bsc[2][255] -> use dedicated locals below (wait: we can't declare locals inside if!)
+        bsc[0][0] = best_s;
+#else
         // Per-bucket calibrated thresholds; tag kind = 3+b (3=LatExt, 4=LatOcean, 5=LatMidLand)
         // Note: 8192 seeds/batch * 3 hits max = 24,576 < max_out (65,536), so zero overflow risk;
         // fleet.rs selects per-bucket top-K so every bucket sends its true elites to CPU!
@@ -736,8 +978,55 @@ inline void eval_lattice_wg(
                 }
             }
         }
+#endif
     }
     barrier(CLK_LOCAL_MEM_FENCE);
+#if SNIPER_LAT
+    // 2-tier parallel emit on elite seeds (best_s >= lat_thresh):
+    // Pass 1 emits ALL top sites within 0.35 of best_s FIRST (so top sites are NEVER displaced!),
+    // Pass 2 fills remaining slots up to 64 with sites within 0.90 of best_s.
+    {
+        float best_s = bsc[0][0];
+        if (tid == 0u) *g_emit = 0;
+        barrier(CLK_LOCAL_MEM_FENCE);
+        if (best_s >= lat_thresh) {
+            float cut1 = fmax(lat_thresh, best_s - 0.35f);
+            float cut2 = fmax(lat_thresh, best_s - 0.90f);
+            for (int b = 0; b < 3; b++) {
+                float sc = mb[b];
+                if (sc >= cut1) {
+                    int slot = atomic_inc(g_emit);
+                    if (slot < 64) {
+                        uint idx = atomic_inc(out_len);
+                        if (idx < max_out) {
+                            GpuLatticeHit hit = { seed, mkx[b] * step_blk, mkz[b] * step_blk, sc, 3u };
+                            out_hits[idx] = hit;
+                        } else {
+                            atomic_or(&overflow_flags[0], 2u);
+                        }
+                    }
+                }
+            }
+            barrier(CLK_LOCAL_MEM_FENCE);
+            for (int b = 0; b < 3; b++) {
+                float sc = mb[b];
+                if (sc >= cut2 && sc < cut1) {
+                    int slot = atomic_inc(g_emit);
+                    if (slot < 64) {
+                        uint idx = atomic_inc(out_len);
+                        if (idx < max_out) {
+                            GpuLatticeHit hit = { seed, mkx[b] * step_blk, mkz[b] * step_blk, sc, 3u };
+                            out_hits[idx] = hit;
+                        } else {
+                            atomic_or(&overflow_flags[0], 2u);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    barrier(CLK_LOCAL_MEM_FENCE);
+#endif
 }
 
 __kernel __attribute__((reqd_work_group_size(256, 1, 1)))
@@ -749,18 +1038,27 @@ void scan_lattice_wg_gpu(
     __global uint *out_len,
     uint max_out,
     __global uint *overflow_flags
+#if SNIPER_LAT
+    , float4 sn_tc,
+    float4 sn_he
+#endif
 ) {
     __local uchar lp[16][256];
     __local float xo[16], yo[16], zo[16];
     __local float a_t[16][5], a_c[4][5], a_h[1][5], a_e[4][5];
     __local float bsc[3][256];
     __local int bkx[3][256], bkz[3][256];
+    __local volatile int g_emit;
 
     uint tid = get_local_id(0);
     uint ng = get_num_groups(0);
     for (uint sidx = get_group_id(0); sidx < count; sidx += ng) {
         ulong seed = (s0 + (ulong)sidx * XRSR_GOLDEN_RATIO) ^ XRSR_SILVER_RATIO;
-        eval_lattice_wg(seed, tid, lat_thresh, lp, xo, yo, zo, a_t, a_c, a_h, a_e, bsc, bkx, bkz, out_hits, out_len, max_out, overflow_flags);
+#if SNIPER_LAT
+        eval_lattice_wg(seed, tid, lat_thresh, lp, xo, yo, zo, a_t, a_c, a_h, a_e, bsc, bkx, bkz, &g_emit, out_hits, out_len, max_out, overflow_flags, sn_tc, sn_he);
+#else
+        eval_lattice_wg(seed, tid, lat_thresh, lp, xo, yo, zo, a_t, a_c, a_h, a_e, bsc, bkx, bkz, &g_emit, out_hits, out_len, max_out, overflow_flags);
+#endif
     }
 }
 
@@ -773,16 +1071,25 @@ void scan_lattice_wg_seeds(
     __global uint *out_len,
     uint max_out,
     __global uint *overflow_flags
+#if SNIPER_LAT
+    , float4 sn_tc,
+    float4 sn_he
+#endif
 ) {
     __local uchar lp[16][256];
     __local float xo[16], yo[16], zo[16];
     __local float a_t[16][5], a_c[4][5], a_h[1][5], a_e[4][5];
     __local float bsc[3][256];
     __local int bkx[3][256], bkz[3][256];
+    __local volatile int g_emit;
 
     uint tid = get_local_id(0);
     uint ng = get_num_groups(0);
     for (uint sidx = get_group_id(0); sidx < count; sidx += ng) {
-        eval_lattice_wg(seeds[sidx], tid, lat_thresh, lp, xo, yo, zo, a_t, a_c, a_h, a_e, bsc, bkx, bkz, out_hits, out_len, max_out, overflow_flags);
+#if SNIPER_LAT
+        eval_lattice_wg(seeds[sidx], tid, lat_thresh, lp, xo, yo, zo, a_t, a_c, a_h, a_e, bsc, bkx, bkz, &g_emit, out_hits, out_len, max_out, overflow_flags, sn_tc, sn_he);
+#else
+        eval_lattice_wg(seeds[sidx], tid, lat_thresh, lp, xo, yo, zo, a_t, a_c, a_h, a_e, bsc, bkx, bkz, &g_emit, out_hits, out_len, max_out, overflow_flags);
+#endif
     }
 }

@@ -137,6 +137,17 @@ int mc_biome_at_q(uint64_t seed, int large, int dim, int qx, int qy, int qz) {
     return sample_q(&g, dim, qx, qy, qz);
 }
 
+// Row-major w*h grid at quart (qx0 + i*step, qy, qz0 + j*step); seeds the generator once.
+void mc_biome_grid(uint64_t seed, int large, int dim, int qx0, int qz0, int qy, int step, int w, int h, int32_t *out) {
+    mc_init_lut();
+    Generator g;
+    setupGenerator(&g, MC_26_3, large ? LARGE_BIOMES : 0);
+    applySeed(&g, dim, seed);
+    for (int j = 0; j < h; j++)
+        for (int i = 0; i < w; i++)
+            out[(size_t)j * w + i] = sample_q(&g, dim, qx0 + i * step, qy, qz0 + j * step);
+}
+
 #include "connectivity.inc"
 
 // Fast open-addressed hash set of 64-bit packed (qx, qz) coordinates for coarse flood

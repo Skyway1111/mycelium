@@ -2,20 +2,25 @@ mod connectivity;
 mod biomes;
 mod cpu_engine;
 mod crt;
+mod engine_control;
 mod fleet;
 mod gpu_crt;
 mod gpu_multi;
 mod gpu_opencl;
 mod gpu_ulb;
+#[cfg(feature = "gui")]
+mod gui;
 mod kernels;
 mod mc_verify;
 mod multi_crt;
 mod noise;
 mod rng;
+mod sniper;
 mod ulb_audit;
 mod ulb_crt;
 mod verifier;
 mod web_ui;
+mod wr_sync;
 
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -32,7 +37,10 @@ fn print_usage() {
         "mycelium — Analytical Minecraft 1.18–26.3+ All-Biome WR Hunter (Mod-331 CRT + AVX-512 + RTX OpenCL)
 
 USAGE:
+  mycelium gui                           Launch native desktop GUI (configure, live analytics, deduplicated history, 2D map)
   mycelium list-biomes                   List all 56 Overworld + 4 Nether 26.3 biomes & current spreadsheet WRs
+  mycelium sync-wrs [url|file] [--no-ai] [--reset]
+                                         Scan Google Sheets URL or local .xlsx/.csv/.tsv and update current WR values
   mycelium verify                        Verify Mushroom CPU+GPU CRT parity + 26.3 multi-biome MC-Measure parity
   mycelium proof [--secs N] [--large]
                                          Live GPU proof-of-work across all 7 unified GPU channels (6 CRT + Origin/Lattice)
@@ -351,6 +359,7 @@ fn audit_sites(args: &[String]) {
 }
 
 fn main() {
+    let _ = wr_sync::load_persisted_wrs();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
         print_usage();
@@ -359,6 +368,56 @@ fn main() {
 
     match args[0].as_str() {
         "list-biomes" => print_biome_catalog(),
+        "sync-wrs" => {
+            if args.iter().any(|a| a == "--reset") {
+                match wr_sync::reset_wrs_to_defaults() {
+                    Ok(()) => println!("Reset all WR values back to compiled defaults."),
+                    Err(e) => {
+                        eprintln!("sync-wrs --reset failed: {e}");
+                        std::process::exit(1);
+                    }
+                }
+                return;
+            }
+            let include_ai = !args.iter().any(|a| a == "--no-ai");
+            let source = args[1..]
+                .iter()
+                .find(|a| !a.starts_with("--"))
+                .map(|s| s.as_str())
+                .unwrap_or(wr_sync::OFFICIAL_SPREADSHEET_URL);
+            match wr_sync::scan_and_apply_source(source, wr_sync::WrSheetTarget::Auto, include_ai) {
+                Ok(rep) => {
+                    println!(
+                        "Synced {} ({} tab(s), {} row(s)): {} updated, {} unchanged",
+                        rep.source,
+                        rep.tabs_scanned,
+                        rep.rows_matched,
+                        rep.changes.len(),
+                        rep.unchanged
+                    );
+                    for c in &rep.changes {
+                        let tag = format!(
+                            "{}{}",
+                            if c.large { "LB" } else { "SB" },
+                            if c.origin { "@0,0" } else { "" }
+                        );
+                        let pct = if c.old_area > 0 {
+                            (c.new_area as f64 / c.old_area as f64 - 1.0) * 100.0
+                        } else {
+                            0.0
+                        };
+                        println!(
+                            "  {:<25} {:<8} {:>13} -> {:>13} ({:+.1}%)",
+                            c.biome_name, tag, c.old_area, c.new_area, pct
+                        );
+                    }
+                }
+                Err(e) => {
+                    eprintln!("sync-wrs failed: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         "verify" => cmd_verify(),
         "measure" => cmd_measure(&args[1..]),
         "audit-sites" => audit_sites(&args[1..]),
@@ -366,6 +425,15 @@ fn main() {
             use std::io::BufRead;
             let large = args.iter().any(|a| a == "--large");
             let origin_only = args.iter().any(|a| a == "--origin");
+            let probe = args.iter().any(|a| a == "--probe");
+            let sniper = args.iter().any(|a| a == "--sniper");
+            if sniper {
+                if let Err(e) = gpu_crt::verify_sniper_profiles_gpu(large) {
+                    eprintln!("verify-records --sniper failed: {}", e);
+                    std::process::exit(1);
+                }
+                return;
+            }
             let mut rows = Vec::new();
             for line in std::io::stdin().lock().lines().flatten() {
                 let parts: Vec<&str> = line.split_whitespace().collect();
@@ -375,7 +443,12 @@ fn main() {
                 let Ok(z) = parts[3].parse::<i32>() else { continue };
                 rows.push((parts[0].to_string(), seed as u64, x, z));
             }
-            if let Err(e) = gpu_crt::verify_records_gpu(&rows, large, origin_only) {
+            let res = if probe {
+                gpu_crt::probe_records_gpu(&rows, large)
+            } else {
+                gpu_crt::verify_records_gpu(&rows, large, origin_only)
+            };
+            if let Err(e) = res {
                 eprintln!("verify-records failed: {}", e);
                 std::process::exit(1);
             }
@@ -494,6 +567,12 @@ fn main() {
             let mut plain = false;
             let mut http_bind: Option<String> = None;
             let mut hourly_rate = 0.0f64;
+            let mut origin_mode: Option<engine_control::SearchScope> = None;
+            let mut sniper_flag = false;
+            let mut biome_rules: std::collections::HashMap<String, engine_control::BiomeRule> =
+                std::collections::HashMap::new();
+            let mut channel_overrides: std::collections::HashMap<String, engine_control::ChannelTuning> =
+                std::collections::HashMap::new();
 
             let mut i = 1;
             while i < args.len() {
@@ -519,10 +598,68 @@ fn main() {
                                 .collect(),
                         );
                     }
+                    "--min-area" => {
+                        i += 1;
+                        for entry in args[i].split(',').map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                            let (slug_q, raw_val) = entry
+                                .split_once('=')
+                                .expect("--min-area expects biome=blocks (e.g. forest=1.5B)");
+                            let spec = find_biome(slug_q.trim()).unwrap_or_else(|| {
+                                panic!("Unknown biome '{}' in --min-area", slug_q);
+                            });
+                            let clean = raw_val.trim().replace(['_', ','], "").to_ascii_lowercase();
+                            let (num_s, mult) = if let Some(s) = clean.strip_suffix('b') {
+                                (s, 1e9)
+                            } else if let Some(s) = clean.strip_suffix('m') {
+                                (s, 1e6)
+                            } else if let Some(s) = clean.strip_suffix('k') {
+                                (s, 1e3)
+                            } else {
+                                (clean.as_str(), 1.0)
+                            };
+                            let blocks = (num_s.parse::<f64>().expect("invalid --min-area value") * mult)
+                                .round() as u64;
+                            biome_rules.entry(spec.slug.to_string()).or_default().min_area = Some(blocks);
+                        }
+                    }
+                    "--keep-hunting" => {
+                        i += 1;
+                        for slug_q in args[i].split(',').map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                            let spec = find_biome(slug_q).unwrap_or_else(|| {
+                                panic!("Unknown biome '{}' in --keep-hunting", slug_q);
+                            });
+                            biome_rules.entry(spec.slug.to_string()).or_default().keep_hunting_past_wr = true;
+                        }
+                    }
+                    "--ch-gate" => {
+                        i += 1;
+                        // Syntax: C_EXT:q_max=0.0008,hi_cut=0.26
+                        let (ch_name, kvs) = args[i]
+                            .split_once(':')
+                            .expect("--ch-gate expects CHANNEL:key=val,... (e.g. C_EXT:q_max=0.0008)");
+                        let entry = channel_overrides
+                            .entry(ch_name.trim().to_ascii_uppercase())
+                            .or_default();
+                        for kv in kvs.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                            let (k, v) = kv.split_once('=').expect("invalid key=val in --ch-gate");
+                            let fv: f32 = v.trim().parse().expect("invalid float in --ch-gate");
+                            match k.trim() {
+                                "q_max" | "p" => entry.q_max = Some(fv),
+                                "hi_cut" => entry.hi_cut = Some(fv),
+                                "lo_cut" => entry.lo_cut = Some(fv),
+                                "sum_min" => entry.sum_min = Some(fv),
+                                "ab01_min" => entry.ab01_min = Some(fv),
+                                other => panic!("unknown --ch-gate field '{}'", other),
+                            }
+                        }
+                    }
                     "--part-offset" => { i += 1; part_offset = args[i].parse().expect("invalid --part-offset"); }
                     "--large" => large = true,
                     "--bounded" => unbounded_override = Some(false),
                     "--unbounded" => unbounded_override = Some(true),
+                    "--origin-turbo" | "--at-origin" => origin_mode = Some(engine_control::SearchScope::OriginOnlyTurbo),
+                    "--origin-exact" => origin_mode = Some(engine_control::SearchScope::OriginOnlyExact),
+                    "--sniper" => sniper_flag = true,
                     "--start" => { i += 1; start_seed = args[i].parse::<i64>().expect("invalid --start") as u64; }
                     "--threads" => { i += 1; threads = args[i].parse().expect("invalid --threads"); }
                     "--slice" => { i += 1; slice_secs = args[i].parse().expect("invalid --slice"); }
@@ -541,12 +678,46 @@ fn main() {
                 !fb.is_empty() && fb.iter().all(|q| find_biome(q).map_or(false, |b| b.slug == "mushroom_fields"))
             });
             let unbounded = unbounded_override.unwrap_or(only_mushroom);
+            let mut scope = origin_mode.unwrap_or(if unbounded {
+                engine_control::SearchScope::Unbounded
+            } else {
+                engine_control::SearchScope::Bounded30M
+            });
+
+            if sniper_flag {
+                if let Some(ref fb) = focus_biomes {
+                    if fb.len() == 1 {
+                        if let Some(spec) = find_biome(&fb[0]) {
+                            if let Some(prof) = sniper::sniper_profile(spec.slug, large) {
+                                if origin_mode.is_none() && unbounded_override.is_none() {
+                                    scope = prof.scope;
+                                }
+                                channel_overrides
+                                    .entry(prof.channel.to_string())
+                                    .or_insert_with(|| prof.to_channel_tuning());
+                                biome_rules
+                                    .entry(spec.slug.to_string())
+                                    .or_insert_with(|| prof.to_biome_rule());
+                                println!(
+                                    "[SNIPER] Loaded WR-verified {} profile for {}: {}",
+                                    if large { "LB" } else { "SB" },
+                                    spec.name,
+                                    prof.summary_line()
+                                );
+                            }
+                        }
+                    }
+                }
+            }
 
             let fcfg = fleet::FleetConfig {
                 gpu_filter,
                 focus_biomes,
                 large_biomes: large,
-                unbounded,
+                unbounded: scope.is_unbounded(),
+                scope,
+                biome_rules,
+                channel_overrides,
                 start_seed,
                 part_offset,
                 cpu_threads: threads,
@@ -557,6 +728,7 @@ fn main() {
                 plain,
                 http_bind,
                 hourly_rate,
+                control: None,
             };
             if let Err(e) = fleet::run_fleet(fcfg) {
                 eprintln!("Fleet error: {}", e);
@@ -731,6 +903,20 @@ fn main() {
             }
             if let Err(e) = web_ui::run_dashboard_server(&bind_addr, &pods, &logs, default_large) {
                 eprintln!("Dashboard error: {}", e);
+                std::process::exit(1);
+            }
+        }
+        "gui" => {
+            #[cfg(feature = "gui")]
+            {
+                if let Err(e) = gui::launch_gui() {
+                    eprintln!("GUI error: {}", e);
+                    std::process::exit(1);
+                }
+            }
+            #[cfg(not(feature = "gui"))]
+            {
+                eprintln!("This binary was built without the `gui` feature. Rebuild with `cargo build --release`.");
                 std::process::exit(1);
             }
         }

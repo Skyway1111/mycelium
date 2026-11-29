@@ -8,6 +8,7 @@
 //! - Lock-free `AtomicU64` batch cursor per channel (0% duplicate work across GPUs)
 //! - Dynamic ratchet exact `MC-Measure 26.3` verification + live terminal & HTTP web dashboard
 
+use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::io::Write;
 use std::ptr;
@@ -16,12 +17,16 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::biomes::ALL_BIOMES;
+use crate::biomes::{GateMode, NoiseKind, ALL_BIOMES};
 use crate::connectivity::Scout;
+use crate::engine_control::{
+    BiomeRule, ChannelIntervalCursor, ChannelTuning, LiveBiomeRow, LiveChannelInfo, LiveFindEvent,
+    LiveGpuInfo, LiveSearchSnapshot, SearchControl, SearchPhase, SearchScope,
+};
 use crate::gpu_crt::{
-    build_cl_program, build_dual_channels, build_dual_stage0_lut, dual_crt_build_opts,
-    lattice_build_opts, score_crt_collision, DualChannelKind, DualChannelSpec, GpuCrtColl,
-    GpuLatticeHit, CRT_DUAL_CL, FUSED5_CL, LATTICE_CL,
+    build_cl_program, build_dual_channels, build_dual_stage0_lut, build_dual_stage0_lut_weighted,
+    dual_crt_build_opts, lattice_build_opts_sniper, score_crt_collision, DualChannelKind,
+    DualChannelSpec, GpuCrtColl, GpuLatticeHit, CRT_DUAL_CL, FUSED5_CL, LATTICE_CL,
 };
 use crate::gpu_opencl::{
     check_cl, ClApi, ClCommandQueue, ClContext, ClDeviceId, ClKernel, ClMem, ClProgram,
@@ -32,12 +37,15 @@ use crate::mc_verify::{init_mc_lut, measure_exact_bounded, ExactBiomeHit, DIM_OV
 use crate::rng::{mix64, step_fork_state, HASH_OCTAVE, XRSR_GOLDEN_RATIO, XRSR_MIX1, XRSR_MIX2, XRSR_SILVER_RATIO};
 use crate::web_ui::{json_escape, spawn_http_server};
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct FleetConfig {
     pub gpu_filter: Option<Vec<usize>>,
     pub focus_biomes: Option<Vec<String>>,
     pub large_biomes: bool,
     pub unbounded: bool,
+    pub scope: SearchScope,
+    pub biome_rules: HashMap<String, BiomeRule>,
+    pub channel_overrides: HashMap<String, ChannelTuning>,
     pub start_seed: u64,
     pub part_offset: usize,
     pub cpu_threads: usize,
@@ -48,6 +56,196 @@ pub struct FleetConfig {
     pub plain: bool,
     pub http_bind: Option<String>,
     pub hourly_rate: f64,
+    pub control: Option<Arc<SearchControl>>,
+}
+
+#[allow(dead_code)]
+pub fn list_opencl_gpus() -> Result<Vec<(usize, String, u32)>, String> {
+    let gpus = discover_all_gpus(None)?;
+    Ok(gpus.into_iter().map(|g| (g.index, g.name, g.cus)).collect())
+}
+
+#[allow(dead_code)]
+pub fn preview_fleet_channels(
+    focus: Option<&[String]>,
+    large: bool,
+    scope: SearchScope,
+) -> Vec<(String, usize)> {
+    let mut raw_channels = build_dual_channels(focus, large);
+    if scope.is_origin_only() {
+        let mut active: Vec<usize> = raw_channels.iter().flat_map(|c| c.all_indices()).collect();
+        active.sort_unstable();
+        active.dedup();
+        if active.is_empty() {
+            return Vec::new();
+        }
+        let ch_name = match scope {
+            SearchScope::OriginOnlyTurbo => "ORIG_TURBO",
+            _ => "ORIG_EXACT",
+        };
+        return vec![(ch_name.to_string(), active.len())];
+    }
+    let ext_kinds = [
+        DualChannelKind::CExt,
+        DualChannelKind::TExt,
+        DualChannelKind::EExt,
+        DualChannelKind::HExt,
+        DualChannelKind::WExt,
+    ];
+    let has_all5 = ext_kinds.iter().all(|k| raw_channels.iter().any(|c| c.kind == *k));
+    let mut out = Vec::new();
+    if has_all5 {
+        let mut union_indices: Vec<usize> = Vec::new();
+        for k in ext_kinds {
+            let pos = raw_channels.iter().position(|c| c.kind == k).unwrap();
+            let ch = raw_channels.remove(pos);
+            union_indices.extend(ch.all_indices());
+        }
+        union_indices.sort_unstable();
+        union_indices.dedup();
+        out.push(("ALL_EXT".to_string(), union_indices.len()));
+    }
+    for ch in raw_channels {
+        out.push((ch.name.to_string(), ch.all_indices().len()));
+    }
+    out
+}
+
+/// Calibrated default GPU channel gate parameters (single source of truth for engine & GUI).
+#[allow(dead_code)]
+pub fn default_channel_tuning(channel_name: &str, large: bool) -> ChannelTuning {
+    match channel_name {
+        "ORIG_TURBO" => ChannelTuning {
+            q_max: Some(0.00045),
+            q_w0: Some(0.75),
+            q_w1: Some(0.25),
+            hi_cut: Some(0.90),
+            lo_cut: None,
+            sum_min: None,
+            ab01_min: None,
+            top_k: None,
+        },
+        "ORIG_EXACT" => ChannelTuning {
+            q_max: None,
+            q_w0: None,
+            q_w1: None,
+            hi_cut: Some(0.86),
+            lo_cut: None,
+            sum_min: None,
+            ab01_min: None,
+            top_k: None,
+        },
+        _ => {
+            let all = build_dual_channels(None, large);
+            if let Some(ch) = all.into_iter().find(|c| c.name == channel_name) {
+                ChannelTuning {
+                    q_max: if ch.kind == DualChannelKind::Lattice { None } else { Some(ch.q_max) },
+                    q_w0: if ch.kind == DualChannelKind::Lattice { None } else { Some(ch.q_w0) },
+                    q_w1: if ch.kind == DualChannelKind::Lattice { None } else { Some(ch.q_w1) },
+                    hi_cut: Some(ch.hi_cut),
+                    lo_cut: Some(ch.lo_cut),
+                    sum_min: if ch.kind == DualChannelKind::Lattice { None } else { Some(ch.sum_min) },
+                    ab01_min: if ch.kind == DualChannelKind::Lattice { None } else { Some(ch.ab01_min) },
+                    top_k: if ch.kind == DualChannelKind::Lattice { None } else { Some(ch.top_k) },
+                }
+            } else {
+                ChannelTuning::default()
+            }
+        }
+    }
+}
+
+/// Primary GPU channel driving a given Overworld biome slug in the given `SearchScope`.
+#[allow(dead_code)]
+pub fn primary_channel_for_biome(slug: &str, scope: SearchScope) -> &'static str {
+    if scope.is_origin_only() {
+        return match scope {
+            SearchScope::OriginOnlyTurbo => "ORIG_TURBO",
+            _ => "ORIG_EXACT",
+        };
+    }
+    let all = build_dual_channels(None, false);
+    for ch in &all {
+        if ch.kind == DualChannelKind::Lattice {
+            continue;
+        }
+        if ch.pos_biomes.iter().any(|b| b.slug == slug) || ch.neg_biomes.iter().any(|b| b.slug == slug) {
+            return ch.name;
+        }
+    }
+    "LATTICE"
+}
+
+fn apply_channel_tuning(spec: &mut DualChannelSpec, tuning: &ChannelTuning) {
+    if let Some(v) = tuning.q_max {
+        if v.is_finite() && v > 0.0 {
+            spec.q_max = v;
+        }
+    }
+    if let Some(v) = tuning.q_w0 {
+        if v.is_finite() && v >= 0.0 {
+            spec.q_w0 = v;
+        }
+    }
+    if let Some(v) = tuning.q_w1 {
+        if v.is_finite() && v >= 0.0 {
+            spec.q_w1 = v;
+        }
+    }
+    if let Some(v) = tuning.hi_cut {
+        if v.is_finite() && v > 0.0 {
+            spec.hi_cut = v;
+        }
+    }
+    if let Some(v) = tuning.lo_cut {
+        if v.is_finite() && v >= 0.0 {
+            spec.lo_cut = v;
+        }
+    }
+    if let Some(v) = tuning.sum_min {
+        if v.is_finite() && v >= 0.0 {
+            spec.sum_min = v;
+        }
+    }
+    if let Some(v) = tuning.ab01_min {
+        if v.is_finite() && v >= 0.0 {
+            spec.ab01_min = v;
+        }
+    }
+    if let Some(tk) = tuning.top_k {
+        spec.top_k = tk.clamp(6, 96);
+    }
+}
+
+fn canonical_salt_index(kind: DualChannelKind) -> u64 {
+    match kind {
+        DualChannelKind::AllExt => 1,
+        DualChannelKind::WFlat => 2,
+        DualChannelKind::Lattice => 3,
+        DualChannelKind::CExt => 4,
+        DualChannelKind::TExt => 5,
+        DualChannelKind::EExt => 6,
+        DualChannelKind::HExt => 7,
+        DualChannelKind::WExt => 8,
+        DualChannelKind::OriginTurbo => 9,
+        DualChannelKind::OriginExact => 10,
+    }
+}
+
+/// Bitmask of the 5 fused Stage-0 channels for `ORIG_TURBO`:
+/// bit 0 = C ext, bit 1 = T ext, bit 2 = E ext, bit 3 = H ext, bit 4 = T flat (mid-band).
+fn origin_turbo_bit_for_biome(spec: &crate::biomes::BiomeSpec) -> u32 {
+    if spec.mode == GateMode::MidBandFlat {
+        1u32 << 4
+    } else {
+        match spec.primary {
+            NoiseKind::Continentalness => 1u32 << 0,
+            NoiseKind::Temperature => 1u32 << 1,
+            NoiseKind::Erosion => 1u32 << 2,
+            NoiseKind::Humidity => 1u32 << 3,
+            NoiseKind::Weirdness => 1u32 << 4,
+        }
+    }
 }
 
 struct DiscoveredGpu {
@@ -107,6 +305,7 @@ struct ChannelRuntime {
     base_s0: u64,
     batch_raw_seeds: u64,
     next_batch_idx: AtomicU64,
+    cursor: Option<ChannelIntervalCursor>,
     total_raw_seeds: AtomicU64,
     gpu_millis: AtomicU64,
     active_gpus: AtomicUsize,
@@ -129,12 +328,18 @@ struct LeaderEntry {
 
 #[derive(Clone)]
 struct RecentEvent {
+    slug: String,
     name: String,
+    is_origin: bool,
     area: u64,
+    wr: u64,
     pct: f64,
     seed: i64,
     x: i64,
     z: i64,
+    y: i32,
+    width: i64,
+    height: i64,
     t: f64,
     is_wr: bool,
 }
@@ -166,6 +371,18 @@ enum CompiledChannel {
         k_orig: [ClKernel; 2],
         k_lat: [ClKernel; 2],
     },
+    OriginTurbo {
+        f_prog: ClProgram,
+        k_fused: [ClKernel; 2],
+        d_luts: ClMem,
+        d_consts: [ClMem; 7],
+        lat_prog: ClProgram,
+        k_surv: [[ClKernel; 2]; 5],
+    },
+    OriginExact {
+        prog: ClProgram,
+        k_orig: [ClKernel; 2],
+    },
 }
 
 struct GpuVramSlot {
@@ -187,6 +404,7 @@ struct GpuVramSlot {
     h_colls: Vec<GpuCrtColl>,
     h_lhits: Vec<GpuLatticeHit>,
     in_flight_s0: u64,
+    in_flight_offset: u64,
     in_flight_count: u64,
     in_flight_ch: usize,
     in_flight_lat_sub: u8, // 0 = CRT, 1 = GPU_ORIG, 2 = GPU_LAT, 3 = FUSED5
@@ -195,8 +413,33 @@ struct GpuVramSlot {
 
 fn batch_raw_for_channel(spec: &DualChannelSpec) -> u64 {
     match spec.kind {
-        DualChannelKind::Lattice => 1u64 << 22, // GPU_ORIG 4M seeds/batch (~40ms, 98% GPU util, per-bucket top-K!)
-        _ => 1u64 << 28,                        // 268M seeds/batch (~2-3ms at 120+ B/s, 99%+ GPU util!)
+        DualChannelKind::Lattice | DualChannelKind::OriginExact => 1u64 << 22, // 4M seeds/batch
+        DualChannelKind::OriginTurbo | DualChannelKind::AllExt => 1u64 << 28,  // 268M seeds/batch
+        _ => {
+            // Exact 4D Stage-0 phase-space pass rate so we ALWAYS stay well below max_crunchy (131K)
+            // and max_out (65K) -> ZERO overflow replays for ANY sniper q_max / (q_w0, q_w1) / top_k!
+            let pi = std::f64::consts::PI;
+            let q = (spec.q_max as f64).max(1e-6);
+            let p_pass = if spec.flat_w {
+                let v4 = 0.5 * pi * pi * q * q;
+                let r = q.sqrt().min(0.5);
+                v4.min((2.0 * r).powi(4)).min(1.0)
+            } else {
+                let w0 = (spec.q_w0 as f64).max(1e-4);
+                let w1 = (spec.q_w1 as f64).max(1e-4);
+                let v4 = 0.5 * pi * pi * q * q / (w0 * w1);
+                let a0 = (pi * (q / w0)).min(1.0);
+                let a1 = (pi * (q / w1)).min(1.0);
+                v4.min(a0 * a1).min(1.0)
+            };
+            let sign_mult = if spec.only_pos || spec.only_neg { 1.0 } else { 2.0 };
+            let max_per_seed = (spec.top_k as f64 * sign_mult).max(6.0);
+            // Guarantee crunchy_seeds * max_per_seed stays well below max_out (65,536) even with Xoroshiro correlation!
+            let target_crunchy = (28_000.0 / max_per_seed).clamp(256.0, 20_000.0);
+            let raw = (target_crunchy / p_pass.max(1e-7)) as u64;
+            let clamped = raw.clamp(1u64 << 17, 1u64 << 28);
+            (clamped & !0xFFFFu64).max(1u64 << 17)
+        }
     }
 }
 
@@ -206,6 +449,7 @@ unsafe fn compile_channel_for_gpu(
     dev: ClDeviceId,
     spec: &DualChannelSpec,
     sub_specs: &[DualChannelSpec],
+    channel_overrides: &HashMap<String, ChannelTuning>,
     large: bool,
     unbounded: bool,
     slots: &[GpuVramSlot; 2],
@@ -353,8 +597,139 @@ unsafe fn compile_channel_for_gpu(
         });
     }
 
+    if spec.kind == DualChannelKind::OriginTurbo {
+        let f_prog = build_cl_program(
+            api,
+            ctx,
+            dev,
+            FUSED5_CL,
+            "-DF5_FLAT_MASK=16u -cl-mad-enable -cl-fast-relaxed-math",
+        )?;
+        let ov_q = |key: &str, default_q: f32| -> f32 {
+            channel_overrides
+                .get(key)
+                .and_then(|t| t.q_max)
+                .or_else(|| channel_overrides.get("ORIG_TURBO").and_then(|t| t.q_max))
+                .filter(|&v| v.is_finite() && v > 0.0)
+                .unwrap_or(default_q)
+        };
+        let turbo_defs: [(NoiseKind, bool, f32); 5] = [
+            (NoiseKind::Continentalness, false, ov_q("C_EXT", 0.00045)),
+            (NoiseKind::Temperature, false, ov_q("T_EXT", 0.00040)),
+            (NoiseKind::Erosion, false, ov_q("E_EXT", 0.00040)),
+            (NoiseKind::Humidity, false, ov_q("H_EXT", 0.00045)),
+            (NoiseKind::Temperature, true, ov_q("LATTICE", 0.00100)), // Flat yo≈0 for mid-band Forest/Plains/Oceans!
+        ];
+        let mut all_luts = Vec::with_capacity(5 * 2048);
+        let mut noise_lo = [0u64; 5];
+        let mut noise_hi = [0u64; 5];
+        let mut h0_lo = [0u64; 5];
+        let mut h0_hi = [0u64; 5];
+        let mut h1_lo = [0u64; 5];
+        let mut h1_hi = [0u64; 5];
+        let mut qmax = [0.0f32; 5];
+        for (c, &(nk, flat, qm)) in turbo_defs.iter().enumerate() {
+            let nh = nk.fork_hash(large);
+            noise_lo[c] = nh.lo;
+            noise_hi[c] = nh.hi;
+            let first = nk.first_octave(large);
+            let off1 = nk.active_octaves()[1].0 as i32;
+            let h0s = step_fork_state(HASH_OCTAVE[(first + 12) as usize]);
+            let h1s = step_fork_state(HASH_OCTAVE[(first + off1 + 12) as usize]);
+            h0_lo[c] = h0s.lo;
+            h0_hi[c] = h0s.hi;
+            h1_lo[c] = h1s.lo;
+            h1_hi[c] = h1s.hi;
+            qmax[c] = qm;
+            let lut = build_dual_stage0_lut(nk, flat, qm, large);
+            all_luts.extend_from_slice(&lut);
+        }
+        let mk_ro = |ptr_v: *const c_void, bytes: usize, tag: &str| -> Result<ClMem, String> {
+            let mut be = 0;
+            let m = (api.clCreateBuffer)(ctx, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, bytes, ptr_v as *mut c_void, &mut be);
+            check_cl(be, tag)?;
+            Ok(m)
+        };
+        let d_luts = mk_ro(all_luts.as_ptr() as *const c_void, all_luts.len() * 4, "ot_luts")?;
+        let d_consts = [
+            mk_ro(noise_lo.as_ptr() as *const c_void, 40, "ot_nlo")?,
+            mk_ro(noise_hi.as_ptr() as *const c_void, 40, "ot_nhi")?,
+            mk_ro(h0_lo.as_ptr() as *const c_void, 40, "ot_h0lo")?,
+            mk_ro(h0_hi.as_ptr() as *const c_void, 40, "ot_h0hi")?,
+            mk_ro(h1_lo.as_ptr() as *const c_void, 40, "ot_h1lo")?,
+            mk_ro(h1_hi.as_ptr() as *const c_void, 40, "ot_h1hi")?,
+            mk_ro(qmax.as_ptr() as *const c_void, 20, "ot_qmax")?,
+        ];
+        let mut k_fused = [ptr::null_mut(); 2];
+        for s in 0..2 {
+            let sl = &slots[s];
+            k_fused[s] = mk_k(f_prog, "filter_q1_fused5")?;
+            sa!(k_fused[s], 1, d_luts);
+            for ci in 0..7 {
+                sa!(k_fused[s], (2 + ci) as u32, d_consts[ci]);
+            }
+            for c in 0..5 {
+                sa!(k_fused[s], (10 + 2 * c) as u32, sl.d_f_seeds[c]);
+                sa!(k_fused[s], (11 + 2 * c) as u32, sl.d_f_lens[c]);
+            }
+            sa!(k_fused[s], 20, max_crunchy);
+            sa!(k_fused[s], 21, XRSR_MIX1);
+            sa!(k_fused[s], 22, XRSR_MIX2);
+            sa!(k_fused[s], 23, sl.d_overflow);
+        }
+        let lat_opts = lattice_build_opts_sniper(large, spec.sniper_climate.is_some());
+        let lat_prog = build_cl_program(api, ctx, dev, LATTICE_CL, &lat_opts)?;
+        let mut k_surv = [[ptr::null_mut(); 2]; 5];
+        for c in 0..5 {
+            for s in 0..2 {
+                let sl = &slots[s];
+                k_surv[c][s] = mk_k(lat_prog, "scan_origin_survivors_gpu")?;
+                sa!(k_surv[c][s], 0, sl.d_f_seeds[c]);
+                sa!(k_surv[c][s], 1, sl.d_f_lens[c]);
+                sa!(k_surv[c][s], 2, max_crunchy);
+                sa!(k_surv[c][s], 3, spec.hi_cut);
+                sa!(k_surv[c][s], 4, sl.d_lhits);
+                sa!(k_surv[c][s], 5, sl.d_out_len);
+                sa!(k_surv[c][s], 6, max_out);
+                sa!(k_surv[c][s], 7, sl.d_overflow);
+                if let Some(cl) = spec.sniper_climate {
+                    sa!(k_surv[c][s], 8, [cl.t_min, cl.t_max, cl.c_min, cl.c_max]);
+                    sa!(k_surv[c][s], 9, [cl.h_min, cl.h_max, cl.e_min, cl.e_max]);
+                }
+            }
+        }
+        return Ok(CompiledChannel::OriginTurbo {
+            f_prog,
+            k_fused,
+            d_luts,
+            d_consts,
+            lat_prog,
+            k_surv,
+        });
+    }
+
+    if spec.kind == DualChannelKind::OriginExact {
+        let opts = lattice_build_opts_sniper(large, spec.sniper_climate.is_some());
+        let prog = build_cl_program(api, ctx, dev, LATTICE_CL, &opts)?;
+        let mut k_orig = [ptr::null_mut(); 2];
+        for s in 0..2 {
+            let sl = &slots[s];
+            k_orig[s] = mk_k(prog, "scan_origin_gpu")?;
+            sa!(k_orig[s], 2, spec.hi_cut);
+            sa!(k_orig[s], 3, sl.d_lhits);
+            sa!(k_orig[s], 4, sl.d_out_len);
+            sa!(k_orig[s], 5, max_out);
+            sa!(k_orig[s], 6, sl.d_overflow);
+            if let Some(cl) = spec.sniper_climate {
+                sa!(k_orig[s], 7, [cl.t_min, cl.t_max, cl.c_min, cl.c_max]);
+                sa!(k_orig[s], 8, [cl.h_min, cl.h_max, cl.e_min, cl.e_max]);
+            }
+        }
+        return Ok(CompiledChannel::OriginExact { prog, k_orig });
+    }
+
     if spec.kind == DualChannelKind::Lattice {
-        let opts = lattice_build_opts(large);
+        let opts = lattice_build_opts_sniper(large, spec.sniper_climate.is_some());
         let prog = build_cl_program(api, ctx, dev, LATTICE_CL, &opts)?;
         let mut k_orig = [ptr::null_mut(); 2];
         let mut k_lat = [ptr::null_mut(); 2];
@@ -373,6 +748,12 @@ unsafe fn compile_channel_for_gpu(
             sa!(k_lat[s], 4, sl.d_out_len);
             sa!(k_lat[s], 5, max_out);
             sa!(k_lat[s], 6, sl.d_overflow);
+            if let Some(cl) = spec.sniper_climate {
+                sa!(k_orig[s], 7, [cl.t_min, cl.t_max, cl.c_min, cl.c_max]);
+                sa!(k_orig[s], 8, [cl.h_min, cl.h_max, cl.e_min, cl.e_max]);
+                sa!(k_lat[s], 7, [cl.t_min, cl.t_max, cl.c_min, cl.c_max]);
+                sa!(k_lat[s], 8, [cl.h_min, cl.h_max, cl.e_min, cl.e_max]);
+            }
         }
         return Ok(CompiledChannel::Lattice { prog, k_orig, k_lat });
     }
@@ -383,7 +764,7 @@ unsafe fn compile_channel_for_gpu(
     let off1 = spec.gate_noise.active_octaves()[1].0 as i32;
     let h0s = step_fork_state(HASH_OCTAVE[(first + 12) as usize]);
     let h1s = step_fork_state(HASH_OCTAVE[(first + off1 + 12) as usize]);
-    let lut = build_dual_stage0_lut(spec.gate_noise, spec.flat_w, spec.q_max, large);
+    let lut = build_dual_stage0_lut_weighted(spec.gate_noise, spec.flat_w, spec.q_max, spec.q_w0, spec.q_w1, large);
     let mut lut_err = 0;
     let d_lut = (api.clCreateBuffer)(
         ctx,
@@ -464,18 +845,26 @@ fn is_lattice_primary(slug: &str) -> bool {
 }
 
 #[inline]
-fn is_wr_done(best_exact_area: &[AtomicU64], bidx: usize, large: bool) -> bool {
+fn is_wr_done(best_exact_area: &[AtomicU64], rules: &[BiomeRule], bidx: usize, large: bool) -> bool {
+    if rules[bidx].keep_hunting_past_wr {
+        return false;
+    }
     let wr = ALL_BIOMES[bidx].wr_target(large, false);
-    best_exact_area[bidx].load(Ordering::Relaxed) > wr
+    let target = rules[bidx].min_area.map_or(wr, |m| m.max(wr));
+    best_exact_area[bidx].load(Ordering::Relaxed) > target
 }
 
 #[inline]
-fn is_orig_wr_done(best_orig_area: &[AtomicU64], bidx: usize, large: bool) -> bool {
+fn is_orig_wr_done(best_orig_area: &[AtomicU64], rules: &[BiomeRule], bidx: usize, large: bool) -> bool {
+    if rules[bidx].keep_hunting_past_wr {
+        return false;
+    }
     let wr = ALL_BIOMES[bidx].wr_target(large, true);
-    best_orig_area[bidx].load(Ordering::Relaxed) > wr
+    let target = rules[bidx].min_area.map_or(wr, |m| m.max(wr));
+    best_orig_area[bidx].load(Ordering::Relaxed) > target
 }
 
-fn wr_progress_counts(best_exact_area: &[AtomicU64], large: bool) -> (usize, usize) {
+fn wr_progress_counts(best_exact_area: &[AtomicU64], rules: &[BiomeRule], large: bool) -> (usize, usize) {
     let mut wr_broken = 0usize;
     let mut hot85 = 0usize;
     for (bidx, spec) in ALL_BIOMES.iter().enumerate() {
@@ -484,7 +873,7 @@ fn wr_progress_counts(best_exact_area: &[AtomicU64], large: bool) -> (usize, usi
         }
         let best = best_exact_area[bidx].load(Ordering::Relaxed);
         let wr = spec.wr_target(large, false).max(1);
-        if best > wr {
+        if is_wr_done(best_exact_area, rules, bidx, large) {
             wr_broken += 1;
         } else if (best as f64) * 100.0 / (wr as f64) >= 85.0 {
             hot85 += 1;
@@ -500,10 +889,11 @@ fn channel_priority_weight(
     ch: &ChannelRuntime,
     best_exact_area: &[AtomicU64],
     best_orig_area: &[AtomicU64],
+    rules: &[BiomeRule],
     large: bool,
 ) -> u64 {
     let is_lat = ch.spec.kind == DualChannelKind::Lattice;
-    let (wr_broken, hot85) = wr_progress_counts(best_exact_area, large);
+    let (wr_broken, hot85) = wr_progress_counts(best_exact_area, rules, large);
     let sniper = wr_broken >= 32 && hot85 >= 6;
 
     let mut w = 0u64;
@@ -511,20 +901,20 @@ fn channel_priority_weight(
     let mut any_orig_unb = false;
     for bidx in ch.spec.all_indices() {
         let spec = &ALL_BIOMES[bidx];
-        if is_lat && !is_orig_wr_done(best_orig_area, bidx, large) {
+        if is_lat && !is_orig_wr_done(best_orig_area, rules, bidx, large) {
             any_orig_unb = true;
+        }
+        if is_wr_done(best_exact_area, rules, bidx, large) {
+            continue;
         }
         let best = best_exact_area[bidx].load(Ordering::Relaxed);
         let wr = spec.wr_target(large, false).max(1);
-        if best > wr {
-            continue;
-        }
         any_unb = true;
         if is_lat && !is_lattice_primary(spec.slug) {
             continue;
         }
         let pct = (best as f64) * 100.0 / (wr as f64);
-        w += if sniper {
+        let base_w = if sniper {
             if pct >= 90.0 {
                 20
             } else if pct >= 85.0 {
@@ -543,6 +933,7 @@ fn channel_priority_weight(
         } else {
             1
         };
+        w += base_w * rules[bidx].eff_priority();
     }
     if is_lat && any_orig_unb {
         // Keep GPU_ORIG actively hunting (0,0) records even if mid-band oceans/land are done!
@@ -558,28 +949,46 @@ fn pick_next_channel(
     channels: &[ChannelRuntime],
     best_exact_area: &[AtomicU64],
     best_orig_area: &[AtomicU64],
+    rules: &[BiomeRule],
     large: bool,
     prev: Option<usize>,
     gpu_idx: usize,
-) -> usize {
+) -> Option<usize> {
     let n = channels.len();
+    let is_avail = |i: usize| -> bool {
+        channels[i].cursor.as_ref().map_or(true, |c| !c.is_exhausted())
+    };
+    let avail_count = (0..n).filter(|&i| is_avail(i)).count();
+    if avail_count == 0 {
+        return None;
+    }
     if n == 1 {
-        return 0;
+        return Some(0);
     }
     let weights: Vec<u64> = channels
         .iter()
-        .map(|c| channel_priority_weight(c, best_exact_area, best_orig_area, large))
+        .enumerate()
+        .map(|(i, c)| {
+            if is_avail(i) {
+                channel_priority_weight(c, best_exact_area, best_orig_area, rules, large)
+            } else {
+                0
+            }
+        })
         .collect();
     let any_unbeaten = weights.iter().any(|&w| w > 0);
-    let mut best_i = 0usize;
+    let mut best_i = None;
     let mut best_key = (usize::MAX, u64::MAX, usize::MAX);
     for i in 0..n {
+        if !is_avail(i) {
+            continue;
+        }
         let w = weights[i];
         if any_unbeaten && w == 0 {
             continue;
         }
-        if prev == Some(i) && n > 1 {
-            let other_elig = (0..n).any(|j| j != i && (!any_unbeaten || weights[j] > 0));
+        if prev == Some(i) && avail_count > 1 {
+            let other_elig = (0..n).any(|j| j != i && is_avail(j) && (!any_unbeaten || weights[j] > 0));
             if other_elig {
                 continue;
             }
@@ -591,10 +1000,10 @@ fn pick_next_channel(
         let key = (active, eff_millis, tie);
         if key < best_key {
             best_key = key;
-            best_i = i;
+            best_i = Some(i);
         }
     }
-    best_i
+    best_i.or_else(|| (0..n).find(|&i| is_avail(i)))
 }
 
 fn fmt_area(a: u64) -> String {
@@ -613,7 +1022,7 @@ fn fmt_area(a: u64) -> String {
 fn render_dashboard(
     t0: &Instant,
     large: bool,
-    unbounded: bool,
+    scope: SearchScope,
     gpus: &[GpuTelemetry],
     channels: &[ChannelRuntime],
     active_biome_indices: &[usize],
@@ -628,13 +1037,14 @@ fn render_dashboard(
     let tot_raw: u64 = gpus.iter().map(|g| g.raw_seeds.load(Ordering::Relaxed)).sum();
     let agg_bps = (tot_raw as f64 / elapsed.max(1e-6)) / 1e9;
     let tot_replays: u64 = gpus.iter().map(|g| g.replays.load(Ordering::Relaxed)).sum();
+    let orig_only = scope.is_origin_only();
 
     let mut populated = 0usize;
     let mut wr_broken = 0usize;
     let mut rows: Vec<(f64, usize, Option<&LeaderEntry>)> = Vec::with_capacity(active_biome_indices.len());
     for &bidx in active_biome_indices {
         let spec = &ALL_BIOMES[bidx];
-        let wr = spec.wr_target(large, false).max(1) as f64;
+        let wr = spec.wr_target(large, orig_only).max(1) as f64;
         if let Some(ref le) = leaders[bidx] {
             populated += 1;
             if le.is_wr {
@@ -657,11 +1067,17 @@ fn render_dashboard(
     let hrs = (elapsed as u64) / 3600;
     let mins = ((elapsed as u64) % 3600) / 60;
     let secs = (elapsed as u64) % 60;
+    let scope_tag = match scope {
+        SearchScope::Bounded30M => "BOUNDED_30M",
+        SearchScope::Unbounded => "ALL_331x331",
+        SearchScope::OriginOnlyTurbo => "ORIGIN_TURBO",
+        SearchScope::OriginOnlyExact => "ORIGIN_EXACT",
+    };
     buf.push_str(&format!(
         "=== MYCELIUM FLEET | {:02}:{:02}:{:02} | {} {} | {} GPUs @ {:.2} B/s ({:.3}T raw) | {}/{} biomes | WRs BROKEN: {} | GPU_HITS:{} ver:{} ===\n",
         hrs, mins, secs,
         if large { "LARGE_BIOMES" } else { "SMALL_BIOMES" },
-        if unbounded { "ALL_331x331" } else { "BOUNDED_30M" },
+        scope_tag,
         gpus.len(),
         agg_bps,
         tot_raw as f64 / 1e12,
@@ -697,7 +1113,7 @@ fn render_dashboard(
 
     for (pct, bidx, opt) in rows {
         let spec = &ALL_BIOMES[bidx];
-        let wr = spec.wr_target(large, false);
+        let wr = spec.wr_target(large, orig_only);
         if let Some(le) = opt {
             let tag = if le.is_wr {
                 "*** NEW WR ***"
@@ -743,6 +1159,11 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
     if raw_channels.is_empty() {
         return Err("No matching Overworld biomes selected for fleet.".into());
     }
+    for ch in &mut raw_channels {
+        if let Some(t) = fcfg.channel_overrides.get(ch.name) {
+            apply_channel_tuning(ch, t);
+        }
+    }
 
     let mut active_biome_indices: Vec<usize> = raw_channels
         .iter()
@@ -751,63 +1172,166 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
     active_biome_indices.sort_unstable();
     active_biome_indices.dedup();
 
-    // When all 5 extreme CRT channels (C/T/E/H/W) are present, fuse their Stage-0 pass into ONE
-    // `ALL_EXT` channel sharing mix64 + root Xoroshiro (~2.8x faster Stage-0, +25-60% net throughput!).
-    let ext_kinds = [
-        DualChannelKind::CExt,
-        DualChannelKind::TExt,
-        DualChannelKind::EExt,
-        DualChannelKind::HExt,
-        DualChannelKind::WExt,
-    ];
-    let has_all5 = ext_kinds.iter().all(|k| raw_channels.iter().any(|c| c.kind == *k));
-    let mut final_channels: Vec<(DualChannelSpec, Vec<DualChannelSpec>)> = Vec::new();
-    if has_all5 {
-        let mut sub_specs = Vec::with_capacity(5);
-        for k in ext_kinds {
-            let pos = raw_channels.iter().position(|c| c.kind == k).unwrap();
-            sub_specs.push(raw_channels.remove(pos));
+    // Single-biome sniper specialization: when focusing a single biome with an explicit
+    // channel override (e.g. a CRT/W_FLAT sniper preset), drop unrelated channels (like LATTICE)
+    // so 100% of GPU time stays locked on the highest WR/GPU-hr channel!
+    if active_biome_indices.len() == 1 && !fcfg.scope.is_origin_only() {
+        let ov_non_lat: Vec<&str> = raw_channels
+            .iter()
+            .filter(|c| c.kind != DualChannelKind::Lattice && fcfg.channel_overrides.contains_key(c.name))
+            .map(|c| c.name)
+            .collect();
+        if !ov_non_lat.is_empty() {
+            raw_channels.retain(|c| ov_non_lat.contains(&c.name));
+        } else if fcfg.channel_overrides.contains_key("LATTICE") {
+            raw_channels.retain(|c| c.kind == DualChannelKind::Lattice);
         }
-        let mut union_indices: Vec<usize> = sub_specs.iter().flat_map(|s| s.all_indices()).collect();
-        union_indices.sort_unstable();
-        union_indices.dedup();
+    }
+
+    let mut final_channels: Vec<(DualChannelSpec, Vec<DualChannelSpec>)> = Vec::new();
+    if fcfg.scope.is_origin_only() {
         let union_biomes: Vec<&'static crate::biomes::BiomeSpec> =
-            union_indices.iter().map(|&bi| &ALL_BIOMES[bi]).collect();
-        let all_spec = DualChannelSpec {
-            kind: DualChannelKind::AllExt,
-            name: "ALL_EXT",
-            gate_noise: sub_specs[0].gate_noise,
-            scan_noise: sub_specs[0].scan_noise,
+            active_biome_indices.iter().map(|&bi| &ALL_BIOMES[bi]).collect();
+        let (kind, name, hi_cut) = match fcfg.scope {
+            SearchScope::OriginOnlyTurbo => (DualChannelKind::OriginTurbo, "ORIG_TURBO", 0.90f32),
+            _ => (DualChannelKind::OriginExact, "ORIG_EXACT", 0.86f32),
+        };
+        let sniper_climate = if active_biome_indices.len() == 1 {
+            Some(crate::sniper::biome_climate(ALL_BIOMES[active_biome_indices[0]].slug))
+        } else {
+            None
+        };
+        let mut orig_spec = DualChannelSpec {
+            kind,
+            name,
+            gate_noise: NoiseKind::Temperature,
+            scan_noise: NoiseKind::Temperature,
             flat_w: false,
-            only_pos: false,
-            q_max: sub_specs[0].q_max,
-            hi_cut: 0.0,
+            only_pos: true,
+            only_neg: false,
+            q_max: 1.0,
+            q_w0: 0.75,
+            q_w1: 0.25,
+            hi_cut,
             lo_cut: 0.0,
             sum_min: 0.0,
             ab01_min: 0.0,
             ab_cut: 0.0,
+            top_k: 6,
+            sniper_climate,
             pos_biomes: union_biomes,
-            pos_indices: union_indices,
+            pos_indices: active_biome_indices.clone(),
             neg_biomes: Vec::new(),
             neg_indices: Vec::new(),
         };
-        final_channels.push((all_spec, sub_specs));
+        if let Some(t) = fcfg.channel_overrides.get(name) {
+            apply_channel_tuning(&mut orig_spec, t);
+        }
+        final_channels.push((orig_spec, Vec::new()));
+    } else {
+        // When all 5 extreme CRT channels (C/T/E/H/W) are present, fuse their Stage-0 pass into ONE
+        // `ALL_EXT` channel sharing mix64 + root Xoroshiro (~2.8x faster Stage-0, +25-60% net throughput!).
+        let ext_kinds = [
+            DualChannelKind::CExt,
+            DualChannelKind::TExt,
+            DualChannelKind::EExt,
+            DualChannelKind::HExt,
+            DualChannelKind::WExt,
+        ];
+        let has_all5 = ext_kinds.iter().all(|k| raw_channels.iter().any(|c| c.kind == *k));
+        if has_all5 {
+            let mut sub_specs = Vec::with_capacity(5);
+            for k in ext_kinds {
+                let pos = raw_channels.iter().position(|c| c.kind == k).unwrap();
+                sub_specs.push(raw_channels.remove(pos));
+            }
+            let mut union_indices: Vec<usize> = sub_specs.iter().flat_map(|s| s.all_indices()).collect();
+            union_indices.sort_unstable();
+            union_indices.dedup();
+            let union_biomes: Vec<&'static crate::biomes::BiomeSpec> =
+                union_indices.iter().map(|&bi| &ALL_BIOMES[bi]).collect();
+            let all_spec = DualChannelSpec {
+                kind: DualChannelKind::AllExt,
+                name: "ALL_EXT",
+                gate_noise: sub_specs[0].gate_noise,
+                scan_noise: sub_specs[0].scan_noise,
+                flat_w: false,
+                only_pos: false,
+                only_neg: false,
+                q_max: sub_specs[0].q_max,
+                q_w0: 0.75,
+                q_w1: 0.25,
+                hi_cut: 0.0,
+                lo_cut: 0.0,
+                sum_min: 0.0,
+                ab01_min: 0.0,
+                ab_cut: 0.0,
+                top_k: 6,
+                sniper_climate: None,
+                pos_biomes: union_biomes,
+                pos_indices: union_indices,
+                neg_biomes: Vec::new(),
+                neg_indices: Vec::new(),
+            };
+            final_channels.push((all_spec, sub_specs));
+        }
+        for ch in raw_channels {
+            final_channels.push((ch, Vec::new()));
+        }
     }
-    for ch in raw_channels {
-        final_channels.push((ch, Vec::new()));
-    }
-    let has_fused = final_channels.iter().any(|(s, _)| s.kind == DualChannelKind::AllExt);
+    let has_fused = final_channels
+        .iter()
+        .any(|(s, _)| matches!(s.kind, DualChannelKind::AllExt | DualChannelKind::OriginTurbo));
 
-    println!(
-        "[FLEET] Initializing {} GPU(s) + {} CPU workers across {} unified GPU channel(s){} covering {} Overworld 26.3 biomes (+/-30M & 0,0)...",
-        discovered.len(),
-        fcfg.cpu_threads,
-        final_channels.len(),
-        if has_fused { " [FUSED-5 ALL_EXT]" } else { "" },
-        active_biome_indices.len()
+    let biome_rules: Arc<Vec<BiomeRule>> = Arc::new(
+        ALL_BIOMES
+            .iter()
+            .map(|b| fcfg.biome_rules.get(b.slug).cloned().unwrap_or_default())
+            .collect(),
     );
-    for g in &discovered {
-        println!("  - GPU{}: {} ({} SMs)", g.index, g.name, g.cus);
+
+    let quiet = fcfg.control.as_ref().map_or(false, |c| c.quiet_stdout);
+    let canonical_salts = fcfg.control.as_ref().map_or(false, |c| c.canonical_salts);
+
+    if let Some(ref ctrl) = fcfg.control {
+        if let Ok(mut s) = ctrl.snapshot.lock() {
+            s.phase = SearchPhase::Compiling;
+            s.large_biomes = fcfg.large_biomes;
+            s.unbounded = fcfg.unbounded;
+            s.scope = fcfg.scope;
+            s.total_biomes = active_biome_indices.len();
+            s.status_message = format!(
+                "Compiling {} OpenCL channel(s) on {} GPU(s)...",
+                final_channels.len(),
+                discovered.len()
+            );
+        }
+    }
+
+    if !quiet {
+        let mode_tag = match fcfg.scope {
+            SearchScope::OriginOnlyTurbo => " [ORIG_TURBO]",
+            SearchScope::OriginOnlyExact => " [ORIG_EXACT]",
+            _ if has_fused => " [FUSED-5 ALL_EXT]",
+            _ => "",
+        };
+        let region_tag = match fcfg.scope {
+            SearchScope::OriginOnlyTurbo | SearchScope::OriginOnlyExact => "(0,0) ONLY",
+            SearchScope::Unbounded => "UNBOUNDED",
+            SearchScope::Bounded30M => "+/-30M & 0,0",
+        };
+        println!(
+            "[FLEET] Initializing {} GPU(s) + {} CPU workers across {} unified GPU channel(s){} covering {} Overworld 26.3 biomes ({})...",
+            discovered.len(),
+            fcfg.cpu_threads,
+            final_channels.len(),
+            mode_tag,
+            active_biome_indices.len(),
+            region_tag,
+        );
+        for g in &discovered {
+            println!("  - GPU{}: {} ({} SMs)", g.index, g.name, g.cus);
+        }
     }
 
     let channels: Arc<Vec<ChannelRuntime>> = Arc::new(
@@ -817,11 +1341,24 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
             .map(|(i, (spec, sub_specs))| {
                 let biomes_count = spec.all_indices().len();
                 let batch_raw_seeds = batch_raw_for_channel(&spec);
-                let salt = mix64(((i as u64) + 1).wrapping_mul(XRSR_GOLDEN_RATIO));
+                let salt_idx = if canonical_salts {
+                    canonical_salt_index(spec.kind)
+                } else {
+                    (i as u64) + 1
+                };
+                let salt = mix64(salt_idx.wrapping_mul(XRSR_GOLDEN_RATIO));
                 let part_shift = (fcfg.part_offset as u64)
                     .wrapping_mul(1u64 << 56)
                     .wrapping_mul(XRSR_GOLDEN_RATIO);
                 let base_s0 = ((fcfg.start_seed ^ salt) ^ XRSR_SILVER_RATIO).wrapping_add(part_shift);
+                let cursor = fcfg.control.as_ref().map(|ctrl| {
+                    let ivs = ctrl
+                        .channel_intervals
+                        .get(spec.name)
+                        .cloned()
+                        .unwrap_or_else(|| vec![(0, u64::MAX)]);
+                    ChannelIntervalCursor::new(ivs, ctrl.finite_range)
+                });
                 ChannelRuntime {
                     spec,
                     sub_specs,
@@ -829,6 +1366,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                     base_s0,
                     batch_raw_seeds,
                     next_batch_idx: AtomicU64::new(0),
+                    cursor,
                     total_raw_seeds: AtomicU64::new(0),
                     gpu_millis: AtomicU64::new(0),
                     active_gpus: AtomicUsize::new(0),
@@ -946,7 +1484,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                 }
             }
         }
-        if restored > 0 || restored_orig > 0 {
+        if (restored > 0 || restored_orig > 0) && !quiet {
             println!(
                 "[FLEET] Restored {} world + {} (0,0) origin biome leaders & ratchets from {}",
                 restored, restored_orig, fcfg.out_path
@@ -956,11 +1494,22 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
 
     let recent_events: Arc<Mutex<Vec<RecentEvent>>> = Arc::new(Mutex::new(Vec::with_capacity(64)));
     let out_file_lock = Arc::new(Mutex::new(()));
-    let stop_flag = Arc::new(AtomicBool::new(false));
+    let stop_flag = fcfg
+        .control
+        .as_ref()
+        .map(|c| Arc::clone(&c.stop))
+        .unwrap_or_else(|| Arc::new(AtomicBool::new(false)));
+    let pause_flag = fcfg
+        .control
+        .as_ref()
+        .map(|c| Arc::clone(&c.pause))
+        .unwrap_or_else(|| Arc::new(AtomicBool::new(false)));
     let crt_total = Arc::new(AtomicU64::new(0));
     let verified_total = Arc::new(AtomicU64::new(0));
     let cpu_dropped = Arc::new(AtomicU64::new(0));
-    let t0 = Instant::now();
+    let gpus_finished = Arc::new(AtomicUsize::new(0));
+    let compile_t0 = Instant::now();
+    let start_epoch: Arc<std::sync::OnceLock<Instant>> = Arc::new(std::sync::OnceLock::new());
 
     let (tx, rx) = std::sync::mpsc::sync_channel::<CpuWorkBatch>((discovered.len() * 64).max(256));
     let rx = Arc::new(Mutex::new(rx));
@@ -985,6 +1534,8 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
         let out_file_lock = Arc::clone(&out_file_lock);
         let crt_total = Arc::clone(&crt_total);
         let verified_total = Arc::clone(&verified_total);
+        let rules_w = Arc::clone(&biome_rules);
+        let start_w = Arc::clone(&start_epoch);
         let out_path = fcfg.out_path.clone();
         let large = fcfg.large_biomes;
         let bounded = !fcfg.unbounded;
@@ -994,22 +1545,33 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                 if stop_w.load(Ordering::Relaxed) {
                     return;
                 }
+                let rule = &rules_w[bidx];
+                let min_req = rule.min_area.unwrap_or(0);
                 let best_tbl = if is_orig { &best_orig_area } else { &best_exact_area };
                 let claimed_tbl = if is_orig { &claimed_orig_coarse } else { &claimed_coarse };
                 let in_flight_tbl = if is_orig { &in_flight_orig_exact } else { &in_flight_exact };
                 let cur_best = best_tbl[bidx].load(Ordering::Relaxed);
                 let wr = ALL_BIOMES[bidx].wr_target(large, is_orig);
-                // Never waste exact flood-fill compute on a biome that already broke its WR!
-                if cur_best > wr {
+                let stop_target = wr.max(min_req);
+                // Never waste exact flood-fill compute on a biome that already broke its WR/target unless keep_hunting_past_wr!
+                if !rule.keep_hunting_past_wr && cur_best > stop_target {
                     return;
                 }
-                let thresh = if is_river {
-                    (cur_best as f64 * 0.45) as u64
-                } else if large {
-                    (cur_best as f64 * 0.75) as u64
-                } else {
-                    (cur_best as f64 * 0.62) as u64
-                };
+                let floor_ref = cur_best.max(min_req);
+                let ratio = rule
+                    .coarse_ratio
+                    .filter(|&r| r.is_finite())
+                    .map(|r| r.clamp(0.10, 1.00) as f64)
+                    .unwrap_or_else(|| {
+                        if is_river {
+                            0.45
+                        } else if large {
+                            0.75
+                        } else {
+                            0.62
+                        }
+                    });
+                let thresh = (floor_ref as f64 * ratio) as u64;
                 if coarse_area < thresh {
                     return;
                 }
@@ -1026,6 +1588,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                 in_flight_tbl[bidx].fetch_max(coarse_area, Ordering::Relaxed);
 
                 let spec = &ALL_BIOMES[bidx];
+                let eff_y = rule.sample_y.unwrap_or(sample_y);
                 let max_cells = if large { 200_000_000 } else { 20_000_000 };
                 let (vx, vz) = if is_orig { (0, 0) } else { (block_x, block_z) };
                 let exact_opt = measure_exact_bounded(
@@ -1033,7 +1596,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                     large,
                     DIM_OVERWORLD,
                     spec.id,
-                    sample_y,
+                    eff_y,
                     vx,
                     vz,
                     max_cells,
@@ -1047,10 +1610,14 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                 );
                 if let Some(exact) = exact_opt {
                     verified_total.fetch_add(1, Ordering::Relaxed);
+                    // Honor per-biome minimum exact area filter before reporting/recording!
+                    if exact.area_blocks < min_req {
+                        return;
+                    }
                     let prev = best_tbl[bidx].fetch_max(exact.area_blocks, Ordering::SeqCst);
                     if exact.area_blocks > prev {
                         let is_wr = exact.area_blocks > wr;
-                        let now_s = t0.elapsed().as_secs_f64();
+                        let now_s = start_w.get().map_or(0.0, |t| t.elapsed().as_secs_f64());
                         let target_leaders = if is_orig { &orig_leaders } else { &leaders };
                         {
                             let mut guard = target_leaders.lock().unwrap();
@@ -1068,21 +1635,27 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                         {
                             let mut evs = recent_events.lock().unwrap();
                             evs.insert(0, RecentEvent {
+                                slug: spec.slug.to_string(),
                                 name: if is_orig {
                                     format!("[0,0] {}", spec.name)
                                 } else {
                                     spec.name.to_string()
                                 },
+                                is_origin: is_orig,
                                 area: exact.area_blocks,
+                                wr,
                                 pct: 100.0 * (exact.area_blocks as f64) / (wr.max(1) as f64),
                                 seed: exact.seed as i64,
                                 x: exact.block_x,
                                 z: exact.block_z,
+                                y: exact.sample_y,
+                                width: exact.width_blocks,
+                                height: exact.height_blocks,
                                 t: now_s,
                                 is_wr,
                             });
-                            if evs.len() > 40 {
-                                evs.truncate(40);
+                            if evs.len() > 80 {
+                                evs.truncate(80);
                             }
                         }
                         let _fg = out_file_lock.lock().unwrap();
@@ -1120,7 +1693,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                         let ov_prev = best_exact_area[bidx].fetch_max(exact.area_blocks, Ordering::SeqCst);
                         if exact.area_blocks > ov_prev {
                             let ov_is_wr = exact.area_blocks > ov_wr;
-                            let now_s = t0.elapsed().as_secs_f64();
+                            let now_s = start_w.get().map_or(0.0, |t| t.elapsed().as_secs_f64());
                             {
                                 let mut guard = leaders.lock().unwrap();
                                 if guard[bidx].as_ref().map_or(true, |old| exact.area_blocks > old.hit.area_blocks) {
@@ -1177,7 +1750,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                                 coll,
                                 ch_spec,
                                 large,
-                                |bi| is_wr_done(&best_exact_area, bi, large),
+                                |bi| is_wr_done(&best_exact_area, &rules_w, bi, large),
                                 |bidx, y, area, bx, bz| {
                                     verify(bidx, coll.seed, bx, bz, area, y, ALL_BIOMES[bidx].river(), false);
                                 },
@@ -1204,9 +1777,9 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                                 Some(100_000),
                                 |bi| {
                                     if is_orig {
-                                        is_orig_wr_done(&best_orig_area, bi, large)
+                                        is_orig_wr_done(&best_orig_area, &rules_w, bi, large)
                                     } else {
-                                        is_wr_done(&best_exact_area, bi, large)
+                                        is_wr_done(&best_exact_area, &rules_w, bi, large)
                                     }
                                 },
                                 |bidx, y, area, bx, bz| {
@@ -1225,16 +1798,22 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
     let ready_barrier = Arc::new(std::sync::Barrier::new(discovered.len() + 1));
     let gpu_errors = Arc::new(Mutex::new(Vec::<String>::new()));
 
+    let channel_overrides = Arc::new(fcfg.channel_overrides.clone());
     for (gi, gpu) in discovered.iter().enumerate() {
         let dev_ptr = gpu.dev_ptr;
         let channels = Arc::clone(&channels);
         let best_exact_area = Arc::clone(&best_exact_area);
         let best_orig_area = Arc::clone(&best_orig_area);
+        let rules_g = Arc::clone(&biome_rules);
+        let ch_ov_g = Arc::clone(&channel_overrides);
         let gpu_tel = Arc::clone(&gpu_telemetry);
         let stop_g = Arc::clone(&stop_flag);
+        let pause_g = Arc::clone(&pause_flag);
+        let gpus_done_g = Arc::clone(&gpus_finished);
         let cpu_dropped_g = Arc::clone(&cpu_dropped);
         let tx_g = tx.clone();
         let barrier = Arc::clone(&ready_barrier);
+        let start_g = Arc::clone(&start_epoch);
         let gpu_errors = Arc::clone(&gpu_errors);
         let slice_secs = fcfg.slice_secs;
         let max_seconds = fcfg.max_seconds;
@@ -1242,6 +1821,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
         let unbounded = fcfg.unbounded;
 
         gpu_handles.push(thread::spawn(move || {
+            let mut passed_barrier = false;
             let res: Result<(), String> = (|| unsafe {
                 let api = ClApi::load()?;
                 let dev = dev_ptr as ClDeviceId;
@@ -1293,6 +1873,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                         h_colls: vec![GpuCrtColl::default(); max_out as usize],
                         h_lhits: vec![GpuLatticeHit::default(); max_out as usize],
                         in_flight_s0: 0,
+                        in_flight_offset: 0,
                         in_flight_count: 0,
                         in_flight_ch: 0,
                         in_flight_lat_sub: 0,
@@ -1304,34 +1885,54 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                 let mut compiled = Vec::with_capacity(channels.len());
                 for ch in channels.iter() {
                     compiled.push(compile_channel_for_gpu(
-                        &api, ctx, dev, &ch.spec, &ch.sub_specs, large, unbounded, &slots, max_crunchy, max_out,
+                        &api, ctx, dev, &ch.spec, &ch.sub_specs, &ch_ov_g, large, unbounded, &slots, max_crunchy, max_out,
                     )?);
                 }
 
                 barrier.wait();
+                passed_barrier = true;
+                let _ = start_g.set(Instant::now());
+                let t0_g = *start_g.get().unwrap();
 
                 let fused_active_mask = |ch_i: usize| -> u32 {
                     let subs = &channels[ch_i].sub_specs;
                     let mut mask = 0u32;
                     for (c, sub) in subs.iter().enumerate() {
-                        if sub.all_indices().into_iter().any(|bi| !is_wr_done(&best_exact_area, bi, large)) {
+                        if sub.all_indices().into_iter().any(|bi| !is_wr_done(&best_exact_area, &rules_g, bi, large)) {
                             mask |= 1u32 << c;
                         }
                     }
                     if mask == 0 { 0x1Fu32 } else { mask }
                 };
 
-                let enqueue = |slots: &mut [GpuVramSlot; 2], sidx: usize, ch_i: usize, s0: u64, raw_count: u64, lat_sub: u8| -> Result<(), String> {
+                let orig_turbo_active_mask = |ch_i: usize| -> u32 {
+                    let mut mask = 0u32;
+                    for &bi in &channels[ch_i].spec.pos_indices {
+                        if !is_orig_wr_done(&best_orig_area, &rules_g, bi, large) {
+                            mask |= origin_turbo_bit_for_biome(&ALL_BIOMES[bi]);
+                        }
+                    }
+                    if mask == 0 {
+                        for &bi in &channels[ch_i].spec.pos_indices {
+                            mask |= origin_turbo_bit_for_biome(&ALL_BIOMES[bi]);
+                        }
+                    }
+                    if mask == 0 { 0x1Fu32 } else { mask }
+                };
+
+                let enqueue = |slots: &mut [GpuVramSlot; 2], sidx: usize, ch_i: usize, s0: u64, offset: u64, raw_count: u64, lat_sub: u8| -> Result<(), String> {
                     static ZEROS: [u32; 4] = [0u32; 4];
                     let sl = &mut slots[sidx];
                     check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_overflow, 0, 0, 16, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w ovf")?;
 
                     let mut amask = 0u32;
+                    let actual_count;
                     match &compiled[ch_i] {
                         CompiledChannel::Crt { k_filter, k_init, k_scan, .. } => {
                             let lws_256 = 256usize;
                             let lws_32 = 32usize;
-                            let filter_gws = ((raw_count / 64) as usize).max(256);
+                            let filter_gws = ((((raw_count + 63) / 64) as usize).max(256) + 255) / 256 * 256;
+                            actual_count = (filter_gws as u64) * 64;
                             let init_gws = max_crunchy as usize;
                             let scan_gws = 1024usize * 256;
                             check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_out_len, 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w out_len")?;
@@ -1348,7 +1949,8 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                                 check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_f_clens[c], 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w f_clen")?;
                             }
                             let lws_512 = 512usize;
-                            let filter_gws = (((raw_count / 16) as usize) + 511) / 512 * 512;
+                            let filter_gws = ((((raw_count + 15) / 16) as usize).max(512) + 511) / 512 * 512;
+                            actual_count = (filter_gws as u64) * 16;
                             check_cl((api.clSetKernelArg)(k_fused[sidx], 0, 8, &s0 as *const u64 as *const c_void), "f5 s0")?;
                             check_cl((api.clSetKernelArg)(k_fused[sidx], 9, 4, &amask as *const u32 as *const c_void), "f5 mask")?;
                             check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_fused[sidx], 1, ptr::null(), &filter_gws, &lws_512, 0, ptr::null(), ptr::null_mut()), "fused5")?;
@@ -1366,7 +1968,8 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                         }
                         CompiledChannel::Lattice { k_orig, k_lat, .. } => {
                             check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_out_len, 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w out_len")?;
-                            let cnt_u32 = raw_count as u32;
+                            let cnt_u32 = raw_count.max(1) as u32;
+                            actual_count = cnt_u32 as u64;
                             if lat_sub == 1 {
                                 let lws = 128usize;
                                 let threads = ((cnt_u32 as usize + 3) / 4 + 127) / 128 * 128;
@@ -1381,69 +1984,183 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                                 check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_lat[sidx], 1, ptr::null(), &gws, &lws, 0, ptr::null(), ptr::null_mut()), "lat")?;
                             }
                         }
+                        CompiledChannel::OriginTurbo { k_fused, k_surv, .. } => {
+                            amask = orig_turbo_active_mask(ch_i);
+                            check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_out_len, 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w ot_out")?;
+                            for c in 0..5 {
+                                check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_f_lens[c], 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w ot_len")?;
+                            }
+                            let lws_512 = 512usize;
+                            let filter_gws = ((((raw_count + 15) / 16) as usize).max(512) + 511) / 512 * 512;
+                            actual_count = (filter_gws as u64) * 16;
+                            check_cl((api.clSetKernelArg)(k_fused[sidx], 0, 8, &s0 as *const u64 as *const c_void), "ot s0")?;
+                            check_cl((api.clSetKernelArg)(k_fused[sidx], 9, 4, &amask as *const u32 as *const c_void), "ot mask")?;
+                            check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_fused[sidx], 1, ptr::null(), &filter_gws, &lws_512, 0, ptr::null(), ptr::null_mut()), "ot fused5")?;
+                            let lws_128 = 128usize;
+                            let surv_gws = 64usize * 128;
+                            for c in 0..5 {
+                                if (amask & (1u32 << c)) == 0 {
+                                    continue;
+                                }
+                                check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_surv[c][sidx], 1, ptr::null(), &surv_gws, &lws_128, 0, ptr::null(), ptr::null_mut()), "ot surv")?;
+                            }
+                        }
+                        CompiledChannel::OriginExact { k_orig, .. } => {
+                            check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_out_len, 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w oe_out")?;
+                            let cnt_u32 = raw_count.max(1) as u32;
+                            actual_count = cnt_u32 as u64;
+                            let lws = 128usize;
+                            let threads = ((cnt_u32 as usize + 3) / 4 + 127) / 128 * 128;
+                            check_cl((api.clSetKernelArg)(k_orig[sidx], 0, 8, &s0 as *const u64 as *const c_void), "oe s0")?;
+                            check_cl((api.clSetKernelArg)(k_orig[sidx], 1, 4, &cnt_u32 as *const u32 as *const c_void), "oe cnt")?;
+                            check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_orig[sidx], 1, ptr::null(), &threads, &lws, 0, ptr::null(), ptr::null_mut()), "oe orig")?;
+                        }
                     }
                     check_cl((api.clFlush)(sl.queue), "clFlush")?;
                     sl.in_flight_s0 = s0;
-                    sl.in_flight_count = raw_count;
+                    sl.in_flight_offset = offset;
+                    sl.in_flight_count = actual_count;
                     sl.in_flight_ch = ch_i;
                     sl.in_flight_lat_sub = lat_sub;
                     sl.in_flight_active_mask = amask;
                     Ok(())
                 };
 
-                let next_range = |ch_i: usize| -> (u64, u64, u8) {
+                let mut lat_toggle = 0u64;
+                let mut next_range = |ch_i: usize| -> Option<(u64, u64, u64, u8)> {
                     let ch = &channels[ch_i];
+                    if let Some(ref cur) = ch.cursor {
+                        let (want, sub) = match ch.spec.kind {
+                            DualChannelKind::Lattice => {
+                                let t = lat_toggle;
+                                lat_toggle = lat_toggle.wrapping_add(1);
+                                if (t & 1) == 0 { (ch.batch_raw_seeds, 1) } else { (8192, 2) }
+                            }
+                            DualChannelKind::AllExt => (ch.batch_raw_seeds, 3),
+                            DualChannelKind::OriginTurbo => (ch.batch_raw_seeds, 4),
+                            DualChannelKind::OriginExact => (ch.batch_raw_seeds, 5),
+                            _ => (ch.batch_raw_seeds, 0),
+                        };
+                        let (_seq, offset, cnt) = cur.next_batch(want)?;
+                        let s0 = ch.base_s0.wrapping_add(offset.wrapping_mul(XRSR_GOLDEN_RATIO));
+                        return Some((s0, offset, cnt, sub));
+                    }
                     let b = ch.next_batch_idx.fetch_add(1, Ordering::Relaxed);
-                    let s0 = ch.base_s0.wrapping_add(
-                        b.wrapping_mul(ch.batch_raw_seeds).wrapping_mul(XRSR_GOLDEN_RATIO),
-                    );
-                    if ch.spec.kind == DualChannelKind::Lattice {
-                        // 1:1 ratio GPU_ORIG (4M seeds/batch) : GPU_LAT (8192 seeds/batch = 26M-104M lattice sites)
-                        if (b & 1) == 0 {
-                            (s0, ch.batch_raw_seeds, 1)
-                        } else {
-                            (s0, 8192, 2)
+                    let offset = b.wrapping_mul(ch.batch_raw_seeds);
+                    let s0 = ch.base_s0.wrapping_add(offset.wrapping_mul(XRSR_GOLDEN_RATIO));
+                    match ch.spec.kind {
+                        DualChannelKind::Lattice => {
+                            if (b & 1) == 0 {
+                                Some((s0, offset, ch.batch_raw_seeds, 1))
+                            } else {
+                                Some((s0, offset, 8192, 2))
+                            }
                         }
-                    } else if ch.spec.kind == DualChannelKind::AllExt {
-                        (s0, ch.batch_raw_seeds, 3)
-                    } else {
-                        (s0, ch.batch_raw_seeds, 0)
+                        DualChannelKind::AllExt => Some((s0, offset, ch.batch_raw_seeds, 3)),
+                        DualChannelKind::OriginTurbo => Some((s0, offset, ch.batch_raw_seeds, 4)),
+                        DualChannelKind::OriginExact => Some((s0, offset, ch.batch_raw_seeds, 5)),
+                        _ => Some((s0, offset, ch.batch_raw_seeds, 0)),
                     }
                 };
 
-                let mut cur_ch = pick_next_channel(&channels, &best_exact_area, &best_orig_area, large, None, gi);
-                channels[cur_ch].active_gpus.fetch_add(1, Ordering::Relaxed);
-                gpu_tel[gi].active_channel.store(cur_ch, Ordering::Relaxed);
+                let mut replay_queue: Vec<(usize, u64, u64, u64, u8)> = Vec::new();
+                let mut cur_ch_opt = pick_next_channel(&channels, &best_exact_area, &best_orig_area, &rules_g, large, None, gi);
+                if let Some(ch_i) = cur_ch_opt {
+                    channels[ch_i].active_gpus.fetch_add(1, Ordering::Relaxed);
+                    gpu_tel[gi].active_channel.store(ch_i, Ordering::Relaxed);
+                }
                 let mut slice_start = Instant::now();
-                let mut replay_queue: Vec<(usize, u64, u64, u8)> = Vec::new();
-
-                let (s0_init, cnt_init, sub_init) = next_range(cur_ch);
-                enqueue(&mut slots, 0, cur_ch, s0_init, cnt_init, sub_init)?;
                 let mut cur_slot = 0usize;
+                let mut has_in_flight = false;
+
+                // Prime first batch
+                if let Some(ch_i) = cur_ch_opt {
+                    if let Some((s0_init, off_init, cnt_init, sub_init)) = next_range(ch_i) {
+                        enqueue(&mut slots, 0, ch_i, s0_init, off_init, cnt_init, sub_init)?;
+                        has_in_flight = true;
+                    }
+                }
 
                 while !stop_g.load(Ordering::Relaxed) {
-                    let next_slot = cur_slot ^ 1;
-                    let time_left = max_seconds.map_or(true, |m| t0.elapsed().as_secs_f64() < m)
-                        && !stop_g.load(Ordering::Relaxed);
-
-                    if time_left && slice_start.elapsed().as_secs_f64() >= slice_secs && channels.len() > 1 {
-                        channels[cur_ch].gpu_millis.fetch_add(slice_start.elapsed().as_millis() as u64, Ordering::Relaxed);
-                        let new_ch = pick_next_channel(&channels, &best_exact_area, &best_orig_area, large, Some(cur_ch), gi);
-                        channels[cur_ch].active_gpus.fetch_sub(1, Ordering::Relaxed);
-                        cur_ch = new_ch;
-                        channels[cur_ch].active_gpus.fetch_add(1, Ordering::Relaxed);
-                        gpu_tel[gi].active_channel.store(cur_ch, Ordering::Relaxed);
-                        slice_start = Instant::now();
+                    if !has_in_flight {
+                        if pause_g.load(Ordering::Relaxed) {
+                            thread::sleep(Duration::from_millis(50));
+                            continue;
+                        }
+                        let next_job = if let Some(it) = replay_queue.pop() {
+                            Some(it)
+                        } else if let Some(ch_i) = cur_ch_opt {
+                            if let Some((s, off, c, sub)) = next_range(ch_i) {
+                                Some((ch_i, s, off, c, sub))
+                            } else {
+                                channels[ch_i].active_gpus.fetch_sub(1, Ordering::Relaxed);
+                                cur_ch_opt = pick_next_channel(&channels, &best_exact_area, &best_orig_area, &rules_g, large, Some(ch_i), gi);
+                                if let Some(nch) = cur_ch_opt {
+                                    channels[nch].active_gpus.fetch_add(1, Ordering::Relaxed);
+                                    gpu_tel[gi].active_channel.store(nch, Ordering::Relaxed);
+                                    slice_start = Instant::now();
+                                    next_range(nch).map(|(s, off, c, sub)| (nch, s, off, c, sub))
+                                } else {
+                                    None
+                                }
+                            }
+                        } else {
+                            None
+                        };
+                        if let Some((nch, ns, noff, nc, nsub)) = next_job {
+                            enqueue(&mut slots, cur_slot, nch, ns, noff, nc, nsub)?;
+                        } else {
+                            break;
+                        }
                     }
 
+                    let next_slot = cur_slot ^ 1;
+                    let paused = pause_g.load(Ordering::Relaxed);
+                    let time_left = max_seconds.map_or(true, |m| t0_g.elapsed().as_secs_f64() < m)
+                        && !stop_g.load(Ordering::Relaxed)
+                        && !paused;
+
+                    if time_left && slice_start.elapsed().as_secs_f64() >= slice_secs && channels.len() > 1 {
+                        if let Some(ch_i) = cur_ch_opt {
+                            channels[ch_i].gpu_millis.fetch_add(slice_start.elapsed().as_millis() as u64, Ordering::Relaxed);
+                            if let Some(new_ch) = pick_next_channel(&channels, &best_exact_area, &best_orig_area, &rules_g, large, Some(ch_i), gi) {
+                                if new_ch != ch_i {
+                                    channels[ch_i].active_gpus.fetch_sub(1, Ordering::Relaxed);
+                                    cur_ch_opt = Some(new_ch);
+                                    channels[new_ch].active_gpus.fetch_add(1, Ordering::Relaxed);
+                                    gpu_tel[gi].active_channel.store(new_ch, Ordering::Relaxed);
+                                }
+                            }
+                            slice_start = Instant::now();
+                        }
+                    }
+
+                    let mut next_enqueued = false;
                     if time_left {
-                        let (nch, ns, nc, nsub) = if let Some(it) = replay_queue.pop() {
-                            it
+                        let next_job = if let Some(it) = replay_queue.pop() {
+                            Some(it)
+                        } else if let Some(ch_i) = cur_ch_opt {
+                            if let Some((s, off, c, sub)) = next_range(ch_i) {
+                                Some((ch_i, s, off, c, sub))
+                            } else {
+                                channels[ch_i].active_gpus.fetch_sub(1, Ordering::Relaxed);
+                                cur_ch_opt = pick_next_channel(&channels, &best_exact_area, &best_orig_area, &rules_g, large, Some(ch_i), gi);
+                                if let Some(nch) = cur_ch_opt {
+                                    channels[nch].active_gpus.fetch_add(1, Ordering::Relaxed);
+                                    gpu_tel[gi].active_channel.store(nch, Ordering::Relaxed);
+                                    slice_start = Instant::now();
+                                    next_range(nch).map(|(s, off, c, sub)| (nch, s, off, c, sub))
+                                } else {
+                                    None
+                                }
+                            }
                         } else {
-                            let (s, c, sub) = next_range(cur_ch);
-                            (cur_ch, s, c, sub)
+                            None
                         };
-                        enqueue(&mut slots, next_slot, nch, ns, nc, nsub)?;
+                        if let Some((nch, ns, noff, nc, nsub)) = next_job {
+                            enqueue(&mut slots, next_slot, nch, ns, noff, nc, nsub)?;
+                            next_enqueued = true;
+                        }
                     }
 
                     let sl = &mut slots[cur_slot];
@@ -1463,12 +2180,15 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                     }
 
                     let global_ovf = (ovf[0] | ovf[1] | ovf[2]) != 0;
-                    if global_ovf && sl.in_flight_count >= 4096 && time_left {
+                    let not_stopped = !stop_g.load(Ordering::Relaxed);
+                    if global_ovf && sl.in_flight_count >= 4096 && not_stopped {
                         let half = sl.in_flight_count / 2;
                         let s_a = sl.in_flight_s0;
                         let s_b = s_a.wrapping_add(half.wrapping_mul(XRSR_GOLDEN_RATIO));
-                        replay_queue.push((sl.in_flight_ch, s_b, half, sl.in_flight_lat_sub));
-                        replay_queue.push((sl.in_flight_ch, s_a, half, sl.in_flight_lat_sub));
+                        let off_a = sl.in_flight_offset;
+                        let off_b = off_a.saturating_add(half);
+                        replay_queue.push((sl.in_flight_ch, s_b, off_b, half, sl.in_flight_lat_sub));
+                        replay_queue.push((sl.in_flight_ch, s_a, off_a, half, sl.in_flight_lat_sub));
                         gpu_tel[gi].replays.fetch_add(1, Ordering::Relaxed);
                     } else {
                         let dispatch_crt = |colls_buf: &mut [GpuCrtColl], n_read: usize, ch_sp: &DualChannelSpec, ch_idx: usize, sub_idx: Option<usize>| {
@@ -1485,7 +2205,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                             };
                             let pos_mx = max_unb_pct(&ch_sp.pos_indices);
                             let neg_mx = max_unb_pct(&ch_sp.neg_indices);
-                            let (wr_broken, hot85) = wr_progress_counts(&best_exact_area, large);
+                            let (wr_broken, hot85) = wr_progress_counts(&best_exact_area, &rules_g, large);
                             let sniper = wr_broken >= 32 && hot85 >= 6;
                             let keep_pos = pos_mx >= 0.0 && !(sniper && neg_mx >= 85.0 && pos_mx < 80.0);
                             let keep_neg = neg_mx >= 0.0 && !(sniper && pos_mx >= 85.0 && neg_mx < 80.0);
@@ -1514,7 +2234,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                             }
                         };
 
-                        if sl.in_flight_lat_sub == 3 && time_left {
+                        if sl.in_flight_lat_sub == 3 && not_stopped {
                             for c in 0..5 {
                                 if (sl.in_flight_active_mask & (1u32 << c)) == 0 {
                                     continue;
@@ -1539,10 +2259,13 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                             }
                             let eff_raw = sl.in_flight_count * (sl.in_flight_active_mask.count_ones().max(1) as u64);
                             channels[sl.in_flight_ch].total_raw_seeds.fetch_add(eff_raw, Ordering::Relaxed);
+                            if let Some(ref cur) = channels[sl.in_flight_ch].cursor {
+                                cur.record_completed(sl.in_flight_offset, sl.in_flight_count);
+                            }
                             gpu_tel[gi].raw_seeds.fetch_add(eff_raw, Ordering::Relaxed);
                         } else {
                             let n_read = n_out.min(max_out) as usize;
-                            if n_read > 0 && time_left {
+                            if n_read > 0 && not_stopped {
                                 if sl.in_flight_lat_sub == 0 {
                                     check_cl((api.clEnqueueReadBuffer)(
                                         sl.queue,
@@ -1576,10 +2299,10 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                                                 .iter()
                                                 .position(|b| b.slug == slug)
                                                 .map_or(false, |bi| {
-                                                    if sl.in_flight_lat_sub == 1 {
-                                                        !is_orig_wr_done(&best_orig_area, bi, large)
+                                                    if sl.in_flight_lat_sub == 1 || sl.in_flight_lat_sub == 4 || sl.in_flight_lat_sub == 5 {
+                                                        !is_orig_wr_done(&best_orig_area, &rules_g, bi, large)
                                                     } else {
-                                                        !is_wr_done(&best_exact_area, bi, large)
+                                                        !is_wr_done(&best_exact_area, &rules_g, bi, large)
                                                     }
                                                 })
                                         });
@@ -1597,8 +2320,8 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                                     b_ocn.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
                                     b_ext.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
                                     let mut selected: Vec<GpuLatticeHit> = Vec::with_capacity(32);
-                                    let (n_mid, n_ocn, n_ext) = if sl.in_flight_lat_sub == 1 {
-                                        if mid_ocean_unb { (8, 4, 4) } else { (16, 0, 4) }
+                                    let (n_mid, n_ocn, n_ext) = if sl.in_flight_lat_sub == 1 || sl.in_flight_lat_sub == 4 || sl.in_flight_lat_sub == 5 {
+                                        if mid_ocean_unb { (8, 4, 8) } else { (16, 0, 8) }
                                     } else {
                                         // GPU_LAT runs 5x more batches/sec than GPU_ORIG -> keep only top elites so CPUs stay ahead!
                                         if mid_ocean_unb { (4, 2, 2) } else { (6, 0, 2) }
@@ -1616,18 +2339,39 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                                     }
                                 }
                             }
-                            channels[sl.in_flight_ch].total_raw_seeds.fetch_add(sl.in_flight_count, Ordering::Relaxed);
-                            gpu_tel[gi].raw_seeds.fetch_add(sl.in_flight_count, Ordering::Relaxed);
+                            let eff_raw = if sl.in_flight_lat_sub == 4 {
+                                sl.in_flight_count * (sl.in_flight_active_mask.count_ones().max(1) as u64)
+                            } else {
+                                sl.in_flight_count
+                            };
+                            channels[sl.in_flight_ch].total_raw_seeds.fetch_add(eff_raw, Ordering::Relaxed);
+                            if let Some(ref cur) = channels[sl.in_flight_ch].cursor {
+                                cur.record_completed(sl.in_flight_offset, sl.in_flight_count);
+                            }
+                            gpu_tel[gi].raw_seeds.fetch_add(eff_raw, Ordering::Relaxed);
                         }
                     }
 
-                    if !time_left {
-                        break;
+                    if next_enqueued {
+                        cur_slot = next_slot;
+                        has_in_flight = true;
+                    } else {
+                        has_in_flight = false;
+                        if stop_g.load(Ordering::Relaxed)
+                            || max_seconds.map_or(false, |m| t0_g.elapsed().as_secs_f64() >= m)
+                        {
+                            break;
+                        }
+                        if !paused && replay_queue.is_empty() && cur_ch_opt.is_none() {
+                            break;
+                        }
                     }
-                    cur_slot = next_slot;
                 }
 
-                channels[cur_ch].active_gpus.fetch_sub(1, Ordering::Relaxed);
+                if let Some(ch_i) = cur_ch_opt {
+                    channels[ch_i].active_gpus.fetch_sub(1, Ordering::Relaxed);
+                }
+                gpus_done_g.fetch_add(1, Ordering::SeqCst);
                 for s in slots {
                     (api.clFinish)(s.queue);
                     for m in [
@@ -1681,6 +2425,28 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                             }
                             (api.clReleaseProgram)(prog);
                         }
+                        CompiledChannel::OriginTurbo { f_prog, k_fused, d_luts, d_consts, lat_prog, k_surv } => {
+                            for s in 0..2 {
+                                (api.clReleaseKernel)(k_fused[s]);
+                            }
+                            (api.clReleaseMemObject)(d_luts);
+                            for m in d_consts {
+                                (api.clReleaseMemObject)(m);
+                            }
+                            (api.clReleaseProgram)(f_prog);
+                            for c in 0..5 {
+                                for s in 0..2 {
+                                    (api.clReleaseKernel)(k_surv[c][s]);
+                                }
+                            }
+                            (api.clReleaseProgram)(lat_prog);
+                        }
+                        CompiledChannel::OriginExact { prog, k_orig } => {
+                            for s in 0..2 {
+                                (api.clReleaseKernel)(k_orig[s]);
+                            }
+                            (api.clReleaseProgram)(prog);
+                        }
                     }
                 }
                 (api.clReleaseContext)(ctx);
@@ -1688,7 +2454,10 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
             })();
             if let Err(e) = res {
                 gpu_errors.lock().unwrap().push(format!("GPU{}: {}", gi, e));
-                barrier.wait();
+                gpus_done_g.fetch_add(1, Ordering::SeqCst);
+                if !passed_barrier {
+                    barrier.wait();
+                }
             }
         }));
     }
@@ -1698,18 +2467,29 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
     {
         let errs = gpu_errors.lock().unwrap();
         if !errs.is_empty() {
+            let msg = errs.join("\n");
             stop_flag.store(true, Ordering::Relaxed);
             for h in gpu_handles { let _ = h.join(); }
             for w in cpu_workers { let _ = w.join(); }
-            return Err(errs.join("\n"));
+            if let Some(ref ctrl) = fcfg.control {
+                if let Ok(mut s) = ctrl.snapshot.lock() {
+                    s.phase = SearchPhase::Error(msg.clone());
+                    s.status_message = msg.clone();
+                }
+            }
+            return Err(msg);
         }
     }
-    println!(
-        "[FLEET] All {} GPU(s) compiled {} channels in {:.2}s. Hunting LIVE!",
-        discovered.len(),
-        channels.len(),
-        t0.elapsed().as_secs_f64()
-    );
+    let _ = start_epoch.set(Instant::now());
+    let t0 = *start_epoch.get().unwrap();
+    if !quiet {
+        println!(
+            "[FLEET] All {} GPU(s) compiled {} channels in {:.2}s. Hunting LIVE!",
+            discovered.len(),
+            channels.len(),
+            compile_t0.elapsed().as_secs_f64()
+        );
+    }
 
     // Optional live HTTP browser dashboard (`--http 0.0.0.0:8080`)
     let http_handle = if let Some(ref bind_addr) = fcfg.http_bind {
@@ -1841,21 +2621,271 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
         None
     };
 
-    // Live dashboard loop
+    // Live dashboard & GUI telemetry loop
+    let publish_gui_snapshot = |ctrl: &SearchControl, phase_override: Option<SearchPhase>, inst_bps: f64| {
+        let elapsed = t0.elapsed().as_secs_f64();
+        let tot_raw: u64 = gpu_telemetry.iter().map(|g| g.raw_seeds.load(Ordering::Relaxed)).sum();
+        let agg_bps = (tot_raw as f64 / elapsed.max(1e-6)) / 1e9;
+
+        let snap = leaders.lock().unwrap().clone();
+        let osnap = orig_leaders.lock().unwrap().clone();
+        let evs = recent_events.lock().unwrap().clone();
+
+        let mut populated = 0usize;
+        let mut wr_broken = 0usize;
+        let mut orig_populated = 0usize;
+        let mut orig_wr_broken = 0usize;
+        let mut biome_rows: Vec<LiveBiomeRow> = Vec::with_capacity(active_biome_indices.len());
+        for &bidx in &active_biome_indices {
+            let spec = &ALL_BIOMES[bidx];
+            let wr = spec.wr_target(fcfg.large_biomes, false);
+            let wr_orig = spec.wr_target(fcfg.large_biomes, true);
+            let (orig_y, orig_area, orig_pct, orig_seed, orig_t, orig_is_wr) = if let Some(ref ole) = osnap[bidx] {
+                orig_populated += 1;
+                if ole.is_wr {
+                    orig_wr_broken += 1;
+                }
+                (
+                    ole.hit.sample_y,
+                    ole.hit.area_blocks,
+                    100.0 * (ole.hit.area_blocks as f64) / (wr_orig.max(1) as f64),
+                    ole.hit.seed as i64,
+                    ole.found_at_secs,
+                    ole.is_wr,
+                )
+            } else {
+                (spec.record_y(fcfg.large_biomes, true), 0, 0.0, 0, 0.0, false)
+            };
+            let row = if let Some(ref le) = snap[bidx] {
+                populated += 1;
+                if le.is_wr {
+                    wr_broken += 1;
+                }
+                LiveBiomeRow {
+                    slug: spec.slug.to_string(),
+                    name: spec.name.to_string(),
+                    y: le.hit.sample_y,
+                    area: le.hit.area_blocks,
+                    wr,
+                    pct: 100.0 * (le.hit.area_blocks as f64) / (wr.max(1) as f64),
+                    seed: le.hit.seed as i64,
+                    x: le.hit.block_x,
+                    z: le.hit.block_z,
+                    width: le.hit.width_blocks,
+                    height: le.hit.height_blocks,
+                    found_at_secs: le.found_at_secs,
+                    is_wr: le.is_wr,
+                    wr_orig,
+                    orig_y,
+                    orig_area,
+                    orig_pct,
+                    orig_seed,
+                    orig_found_at_secs: orig_t,
+                    orig_is_wr,
+                    min_area_rule: biome_rules[bidx].min_area,
+                }
+            } else {
+                LiveBiomeRow {
+                    slug: spec.slug.to_string(),
+                    name: spec.name.to_string(),
+                    y: biome_rules[bidx].sample_y.unwrap_or(spec.sample_y),
+                    area: 0,
+                    wr,
+                    pct: 0.0,
+                    seed: 0,
+                    x: 0,
+                    z: 0,
+                    width: 0,
+                    height: 0,
+                    found_at_secs: 0.0,
+                    is_wr: false,
+                    wr_orig,
+                    orig_y,
+                    orig_area,
+                    orig_pct,
+                    orig_seed,
+                    orig_found_at_secs: orig_t,
+                    orig_is_wr,
+                    min_area_rule: biome_rules[bidx].min_area,
+                }
+            };
+            biome_rows.push(row);
+        }
+
+        let gpus_out: Vec<LiveGpuInfo> = gpu_telemetry
+            .iter()
+            .enumerate()
+            .map(|(gi, g)| {
+                let gr = g.raw_seeds.load(Ordering::Relaxed);
+                let gbps = (gr as f64 / elapsed.max(1e-6)) / 1e9;
+                let ch_i = g.active_channel.load(Ordering::Relaxed);
+                let ch_nm = channels.get(ch_i).map_or("-", |c| c.spec.name).to_string();
+                LiveGpuInfo {
+                    id: gi,
+                    name: g.name.clone(),
+                    cus: g.cus,
+                    bps: gbps,
+                    raw_seeds: gr,
+                    active_channel: ch_nm,
+                    replays: g.replays.load(Ordering::Relaxed),
+                }
+            })
+            .collect();
+
+        let channels_out: Vec<LiveChannelInfo> = channels
+            .iter()
+            .map(|c| {
+                let (cursor_offset, target_seeds, exhausted, covered_intervals) = match &c.cursor {
+                    Some(cur) => (
+                        cur.current_offset(),
+                        cur.target_total(),
+                        cur.is_exhausted(),
+                        cur.covered_intervals(),
+                    ),
+                    None => (
+                        c.next_batch_idx.load(Ordering::Relaxed).saturating_mul(c.batch_raw_seeds),
+                        None,
+                        false,
+                        Vec::new(),
+                    ),
+                };
+                LiveChannelInfo {
+                    name: c.spec.name.to_string(),
+                    raw_seeds: c.total_raw_seeds.load(Ordering::Relaxed),
+                    active_gpus: c.active_gpus.load(Ordering::Relaxed),
+                    biomes_count: c.biomes_count,
+                    cursor_offset,
+                    target_seeds,
+                    exhausted,
+                    covered_intervals,
+                }
+            })
+            .collect();
+
+        let events_out: Vec<LiveFindEvent> = evs
+            .into_iter()
+            .map(|e| LiveFindEvent {
+                slug: e.slug,
+                name: e.name,
+                is_origin: e.is_origin,
+                area: e.area,
+                wr: e.wr,
+                pct: e.pct,
+                seed: e.seed,
+                x: e.x,
+                z: e.z,
+                y: e.y,
+                width: e.width,
+                height: e.height,
+                t: e.t,
+                is_wr: e.is_wr,
+            })
+            .collect();
+
+        let target_total_seeds = if ctrl.finite_range {
+            let sum: u64 = channels_out
+                .iter()
+                .filter_map(|c| c.target_seeds)
+                .fold(0u64, |a, b| a.saturating_add(b));
+            Some(sum)
+        } else {
+            None
+        };
+
+        let phase = phase_override.unwrap_or_else(|| {
+            if pause_flag.load(Ordering::Relaxed) {
+                SearchPhase::Paused
+            } else {
+                SearchPhase::Running
+            }
+        });
+        let status_message = match &phase {
+            SearchPhase::Running => format!(
+                "Hunting {} biome(s) across {} channel(s) on {} GPU(s)",
+                active_biome_indices.len(),
+                channels.len(),
+                discovered.len()
+            ),
+            SearchPhase::Paused => "Paused — OpenCL kernels kept warm for instant resume".to_string(),
+            SearchPhase::Completed => "Requested seed range completed (0 duplicates)".to_string(),
+            SearchPhase::Stopped => "Stopped cleanly — searched intervals saved".to_string(),
+            SearchPhase::Error(e) => e.clone(),
+            _ => "Working...".to_string(),
+        };
+
+        if let Ok(mut out) = ctrl.snapshot.lock() {
+            *out = LiveSearchSnapshot {
+                phase,
+                status_message,
+                elapsed_secs: elapsed,
+                large_biomes: fcfg.large_biomes,
+                unbounded: fcfg.unbounded,
+                scope: fcfg.scope,
+                tot_raw,
+                target_total_seeds,
+                agg_bps,
+                inst_bps,
+                populated,
+                total_biomes: active_biome_indices.len(),
+                wr_broken,
+                orig_populated,
+                orig_wr_broken,
+                crt_total: crt_total.load(Ordering::Relaxed),
+                verified_total: verified_total.load(Ordering::Relaxed),
+                cpu_dropped: cpu_dropped.load(Ordering::Relaxed),
+                gpus: gpus_out,
+                channels: channels_out,
+                biomes: biome_rows,
+                events: events_out,
+            };
+        }
+    };
+
+    if let Some(ref ctrl) = fcfg.control {
+        publish_gui_snapshot(ctrl, Some(SearchPhase::Running), 0.0);
+    }
+
     let mut last_draw = Instant::now();
+    let mut last_tick = Instant::now();
+    let mut prev_tot_raw = 0u64;
+    let mut completed_naturally = false;
     loop {
-        thread::sleep(Duration::from_millis(250));
-        let done = fcfg.max_seconds.map_or(false, |m| t0.elapsed().as_secs_f64() >= m);
-        if done {
+        thread::sleep(Duration::from_millis(200));
+        let now = Instant::now();
+        let dt = now.duration_since(last_tick).as_secs_f64().max(1e-3);
+        let cur_tot: u64 = gpu_telemetry.iter().map(|g| g.raw_seeds.load(Ordering::Relaxed)).sum();
+        let inst_bps = (cur_tot.saturating_sub(prev_tot_raw) as f64 / dt) / 1e9;
+        prev_tot_raw = cur_tot;
+        last_tick = now;
+
+        if let Some(ref ctrl) = fcfg.control {
+            publish_gui_snapshot(ctrl, None, inst_bps);
+        }
+
+        if gpus_finished.load(Ordering::SeqCst) >= discovered.len() {
+            completed_naturally = !stop_flag.load(Ordering::Relaxed);
             stop_flag.store(true, Ordering::Relaxed);
             break;
         }
-        if last_draw.elapsed().as_secs_f64() >= fcfg.refresh_secs {
-            let snap = leaders.lock().unwrap().clone();
+        if stop_flag.load(Ordering::Relaxed) {
+            break;
+        }
+        let done = fcfg.max_seconds.map_or(false, |m| t0.elapsed().as_secs_f64() >= m);
+        if done {
+            completed_naturally = true;
+            stop_flag.store(true, Ordering::Relaxed);
+            break;
+        }
+        if !quiet && last_draw.elapsed().as_secs_f64() >= fcfg.refresh_secs {
+            let snap = if fcfg.scope.is_origin_only() {
+                orig_leaders.lock().unwrap().clone()
+            } else {
+                leaders.lock().unwrap().clone()
+            };
             render_dashboard(
                 &t0,
                 fcfg.large_biomes,
-                fcfg.unbounded,
+                fcfg.scope,
                 &gpu_telemetry,
                 &channels,
                 &active_biome_indices,
@@ -1873,6 +2903,9 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
     for h in gpu_handles {
         let _ = h.join();
     }
+    if let Some(ref ctrl) = fcfg.control {
+        publish_gui_snapshot(ctrl, Some(SearchPhase::Stopping), 0.0);
+    }
     for w in cpu_workers {
         let _ = w.join();
     }
@@ -1880,20 +2913,35 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
         let _ = hh.join();
     }
 
-    let snap = leaders.lock().unwrap().clone();
-    render_dashboard(
-        &t0,
-        fcfg.large_biomes,
-        fcfg.unbounded,
-        &gpu_telemetry,
-        &channels,
-        &active_biome_indices,
-        &snap,
-        crt_total.load(Ordering::Relaxed),
-        verified_total.load(Ordering::Relaxed),
-        &fcfg.out_path,
-        true,
-        true,
-    );
+    if let Some(ref ctrl) = fcfg.control {
+        let final_phase = if completed_naturally {
+            SearchPhase::Completed
+        } else {
+            SearchPhase::Stopped
+        };
+        publish_gui_snapshot(ctrl, Some(final_phase), 0.0);
+    }
+
+    if !quiet {
+        let snap = if fcfg.scope.is_origin_only() {
+            orig_leaders.lock().unwrap().clone()
+        } else {
+            leaders.lock().unwrap().clone()
+        };
+        render_dashboard(
+            &t0,
+            fcfg.large_biomes,
+            fcfg.scope,
+            &gpu_telemetry,
+            &channels,
+            &active_biome_indices,
+            &snap,
+            crt_total.load(Ordering::Relaxed),
+            verified_total.load(Ordering::Relaxed),
+            &fcfg.out_path,
+            true,
+            true,
+        );
+    }
     Ok(())
 }

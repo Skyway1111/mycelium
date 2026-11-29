@@ -1,8 +1,17 @@
 [package]
 name = "mycelium"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Analytical Minecraft 1.21 Seed-Cracker & Mushroom Island WR Hunter (Meet-in-the-Middle CRT + AVX-512 + OpenCL)"
+
+[features]
+default = ["gui"]
+gui = ["dep:eframe", "dep:serde", "dep:serde_json"]
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"], optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
 
 [profile.release]
 opt-level = 3

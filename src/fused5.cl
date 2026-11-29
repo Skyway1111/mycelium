@@ -5,6 +5,9 @@
 #define XRSR_GOLDEN_RATIO 0x9e3779b97f4a7c15UL
 #define F5_NSEED 16u
 #define F5_SURV_CAP 2048u
+#ifndef F5_FLAT_MASK
+#define F5_FLAT_MASK 0u
+#endif
 
 inline ulong mix64(ulong a) {
     a = (a ^ (a >> 30)) * 0xbf58476d1ce4e5b9UL;
@@ -333,17 +336,36 @@ void filter_q1_fused5(
         ulong fas_lo = xrsr_next(&nr_lo, &nr_hi);
         ulong fas_hi = xrsr_next(&nr_lo, &nr_hi);
         xrsr_advance(&fas_lo, &fas_hi);
-        float d0a = yo_mod1_direct(fas_lo, fas_hi, c_h0_lo[ch], c_h0_hi[ch]) - 0.5f;
-        float d1a = yo_mod1_direct(fas_lo, fas_hi, c_h1_lo[ch], c_h1_hi[ch]) - 0.5f;
-        float qa = 0.75f * d0a * d0a + 0.25f * d1a * d1a;
+        float y0a = yo_mod1_direct(fas_lo, fas_hi, c_h0_lo[ch], c_h0_hi[ch]);
+        float y1a = yo_mod1_direct(fas_lo, fas_hi, c_h1_lo[ch], c_h1_hi[ch]);
+        float qa;
+        if ((F5_FLAT_MASK & (1u << ch)) != 0u) {
+            float d0a = fmin(y0a, 1.0f - y0a);
+            float d1a = fmin(y1a, 1.0f - y1a);
+            qa = d0a * d0a + d1a * d1a;
+        } else {
+            float d0a = y0a - 0.5f;
+            float d1a = y1a - 0.5f;
+            qa = 0.75f * d0a * d0a + 0.25f * d1a * d1a;
+        }
         float qm = c_qmax[ch];
         if (qa < qm) {
             ulong fbs_lo = xrsr_next(&nr_lo, &nr_hi);
             ulong fbs_hi = rol64(nr_lo + nr_hi, 17) + nr_lo;
             xrsr_advance(&fbs_lo, &fbs_hi);
-            float d0b = yo_mod1_direct(fbs_lo, fbs_hi, c_h0_lo[ch], c_h0_hi[ch]) - 0.5f;
-            float d1b = yo_mod1_direct(fbs_lo, fbs_hi, c_h1_lo[ch], c_h1_hi[ch]) - 0.5f;
-            if (qa + 0.75f * d0b * d0b + 0.25f * d1b * d1b < qm) {
+            float y0b = yo_mod1_direct(fbs_lo, fbs_hi, c_h0_lo[ch], c_h0_hi[ch]);
+            float y1b = yo_mod1_direct(fbs_lo, fbs_hi, c_h1_lo[ch], c_h1_hi[ch]);
+            float qb;
+            if ((F5_FLAT_MASK & (1u << ch)) != 0u) {
+                float d0b = fmin(y0b, 1.0f - y0b);
+                float d1b = fmin(y1b, 1.0f - y1b);
+                qb = d0b * d0b + d1b * d1b;
+            } else {
+                float d0b = y0b - 0.5f;
+                float d1b = y1b - 0.5f;
+                qb = 0.75f * d0b * d0b + 0.25f * d1b * d1b;
+            }
+            if (qa + qb < qm) {
                 __global ulong *dst_s = (ch == 0u) ? out_s0 : (ch == 1u) ? out_s1 : (ch == 2u) ? out_s2 : (ch == 3u) ? out_s3 : out_s4;
                 __global uint  *dst_l = (ch == 0u) ? out_l0 : (ch == 1u) ? out_l1 : (ch == 2u) ? out_l2 : (ch == 3u) ? out_l3 : out_l4;
                 uint idx = atomic_inc(dst_l);
