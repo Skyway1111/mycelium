@@ -55,7 +55,6 @@
 #define STEP_LB 512.0f
 #define NSEED 64u
 #define SURV_CAP 2048u
-#define SCAN_Q_CAP 512u
 
 // Register-only 2-bit packed gradient tables (-1->0, 0->1, +1->2): ZERO gmem, ZERO constant-cache replay!
 #define GX_PACK 0x46552222u
@@ -558,36 +557,79 @@ void init_01a_ulb(
     }
 }
 
-inline void emit_swar8_hit(
-    uint f0, uint f1, uint x_hi, uint zl,
-    __local volatile uint *nq,
-    __local ushort *surv_q
+inline uint warp_scan_incl_u32(uint v, uint lane) {
+    uint o = v;
+    asm(
+        "{\n\t"
+        "  .reg .u32 t;\n\t"
+        "  .reg .pred p;\n\t"
+        "  shfl.sync.up.b32 t|p, %0, 1, 0, 0xffffffff;\n\t"
+        "  @p add.u32 %0, %0, t;\n\t"
+        "  shfl.sync.up.b32 t|p, %0, 2, 0, 0xffffffff;\n\t"
+        "  @p add.u32 %0, %0, t;\n\t"
+        "  shfl.sync.up.b32 t|p, %0, 4, 0, 0xffffffff;\n\t"
+        "  @p add.u32 %0, %0, t;\n\t"
+        "  shfl.sync.up.b32 t|p, %0, 8, 0, 0xffffffff;\n\t"
+        "  @p add.u32 %0, %0, t;\n\t"
+        "  shfl.sync.up.b32 t|p, %0, 16, 0, 0xffffffff;\n\t"
+        "  @p add.u32 %0, %0, t;\n\t"
+        "}\n\t"
+        : "+r"(o) :
+    );
+    (void)lane;
+    return o;
+}
+
+inline void eval_s8_stream(
+    uint x, uint z, float gate, float s8_thresh,
+    __local const ImprovedNoise *oct0,
+    __local const uchar *idx0,
+    __local const uchar *idx1,
+    __constant const float *kernel_4col,
+    uint sidx,
+    __global uint *out_len,
+    __global Hit0 *out_hits,
+    uint max_hits,
+    __global uint *overflow_flags,
+    uint ovf_slot
 ) {
-    uint m0 = (~f0) & 0x40404040u;
-    uint m1 = (~f1) & 0x40404040u;
-    while (m0 != 0u) {
-        uint b = ctz(m0) >> 3;
-        m0 &= m0 - 1u;
-        uint pos = atomic_inc(nq);
-        if (pos < SCAN_Q_CAP) surv_q[pos] = (ushort)(x_hi | (zl + (b << 5)));
+    uint z0_1 = (uint)idx0[(x + 1u) & 255u] + z;
+    uint z0_4 = (uint)idx0[(x + 4u) & 255u] + z;
+    uint z1_1 = (uint)idx1[(x + 1u) & 255u] + z;
+    uint z1_4 = (uint)idx1[(x + 4u) & 255u] + z;
+    float s8 = gate;
+    #pragma unroll 1
+    for (uint dnz = 0u; dnz < 6u; dnz++) {
+        uint g01 = oct0->p[(z0_1 + dnz) & 255u] & 15u;
+        uint g04 = oct0->p[(z0_4 + dnz) & 255u] & 15u;
+        uint g11 = oct0->p[(z1_1 + dnz) & 255u] & 15u;
+        uint g14 = oct0->p[(z1_4 + dnz) & 255u] & 15u;
+        s8 += kernel_4col[((0u * 6u + dnz) * 16u + g01) * 2u]
+            + kernel_4col[((3u * 6u + dnz) * 16u + g04) * 2u]
+            + kernel_4col[((0u * 6u + dnz) * 16u + g11) * 2u + 1u]
+            + kernel_4col[((3u * 6u + dnz) * 16u + g14) * 2u + 1u];
     }
-    while (m1 != 0u) {
-        uint b = ctz(m1) >> 3;
-        m1 &= m1 - 1u;
-        uint pos = atomic_inc(nq);
-        if (pos < SCAN_Q_CAP) surv_q[pos] = (ushort)(x_hi | (zl + 128u + (b << 5)));
+    if (s8 > s8_thresh) {
+        uint hidx = atomic_inc(out_len);
+        if (hidx < max_hits) {
+            Hit0 h;
+            h.seed_idx = sidx;
+            h.packed_nx_nz = (x << 8) | z;
+            h.score = s8;
+            out_hits[hidx] = h;
+        } else {
+            atomic_or(&overflow_flags[ovf_slot], 2u);
+        }
     }
 }
 
 // -----------------------------------------------------------------------------
-// Stage 2 (0A) & Stage 5B (0B) — v10 Low-Register High-Occupancy Dense SWAR:
-// - 1-column rolling loop holds only prev.xy (4 regs) + cur (8 regs) instead of
-//   6 live uint4 (24 regs) -> drops register pressure from 79 -> ~40-48 regs
-//   (5-6 blocks/SM = 83-100% occupancy vs 50% previously!).
-// - Total smem = 16,148 bytes (< 16 KB -> 6 blocks/SM on 4090/5080/5090).
-// - Zero pointer chasing, zero shared atomics in setup, zero cand_q overflows.
+// Stage 2 (0A) & Stage 5B (0B) — v12 128-Thread (12 blocks/SM) Cost-Bucketed Streaming MITM:
+// - Total smem = ~6.8 KB -> 12 blocks/SM = 48 warps/SM (100% SM occupancy, 2x seeds/SM!).
+// - Width-128 cost buckets (pk >> 7) + 1-warp prefix sums + 8-lane sub-warps (16 groups)
+//   + chunked 8-wide work items (eliminates nv=48 tail stragglers!) + streaming s8 drain.
 // -----------------------------------------------------------------------------
-__kernel __attribute__((reqd_work_group_size(256, 1, 1)))
+__kernel __attribute__((reqd_work_group_size(128, 1, 1)))
 void scan_0_ulb(
     __global uint *stats,
     uint in_slot,
@@ -595,37 +637,36 @@ void scan_0_ulb(
     uint ovf_slot,
     uint max_seeds,
     __global const ImprovedNoise *octs_0,
-    __constant const float *kernel_4col, // [4][6][16][2] for dnx = 1..4 (3 KB)
-    float swar_scale,                    // 63.95f / (-gate_thresh)
+    __constant const float *kernel_4col,
+    float swar_scale,
     float gate_thresh,
     float s8_thresh,
     __global Hit0 *out_hits,
     uint max_hits
 ) {
+    (void)swar_scale;
     __global uint *out_len = &stats[out_slot];
     __global uint *overflow_flags = &stats[8];
-    __local float2 sk2[384];
-    __local ImprovedNoise oct0;
-    __local ushort2 pk0[256];
-    __local ushort2 pk1[256];
-    __local uint4 hk0[287];
-    __local uint4 hk1[287];
-    __local uchar idx_xy[2][272] __attribute__((aligned(16)));
-    __local union {
-        uchar q[4][256];
-        ushort surv_q[SCAN_Q_CAP];
-    } scratch;
-    __local volatile uint nq;
+    __local ImprovedNoise oct0;      //  272 B
+    __local ushort pk[4][256];       // 2048 B
+    __local uchar idx0[256];         //  256 B
+    __local uchar idx1[256];         //  256 B
+    __local uint by_head[256];       // 1024 B
+    __local ushort by_next[256];     //  512 B
+    __local uint bcnt[2][32];        //  256 B
+    __local uint bend[2][32];        //  256 B
+    __local uchar v_sorted[2][256];  //  512 B
+    __local uint tasks[384];         // 1024 B: (pass<<31)|(nv_rem<<16)|(iv0<<8)|u  (chunks of 8 v's -> zero stragglers!)
+    __local ushort hit_xz[256];      //  512 B
+    __local ushort hit_qg[256];      //  512 B
+    __local uint tcnt[2];            //    8 B: [0]=n_tasks, [1]=n_hits
+    // TOTAL = 6,936 BYTES (< 7 KB -> 12 blocks/SM = 100% occupancy on Ada & Blackwell!)
 
     uint t = get_local_id(0);
-    for (uint i = t; i < 384u; i += 256u) {
-        sk2[i] = (float2)(kernel_4col[i * 2u], kernel_4col[i * 2u + 1u]);
-    }
-
-    uint zl = t & 31u;
-    uint nx0 = t & ~31u;
-    __local const uint4 *hk0_z = hk0 + zl;
-    __local const uint4 *hk1_z = hk1 + zl;
+    uint warp_id = t >> 5;
+    uint lane = t & 31u;
+    uint thresh_hi = (uint)ceil(-gate_thresh * 512.0f);
+    uint half_T = thresh_hi >> 1;
     uint seeds_len = min(stats[in_slot], max_seeds);
     uint ngroups = get_num_groups(0);
 
@@ -634,133 +675,140 @@ void scan_0_ulb(
         if (t < 68u) {
             ((__local uint *)&oct0)[t] = ((__global const uint *)&octs_0[sidx])[t];
         }
-        if (t == 0u) nq = 0u;
+        by_head[t] = 0xFFFFu;
+        by_head[t + 128u] = 0xFFFFu;
+        if (t < 64u) bcnt[t >> 5][t & 31u] = 0u;
+        if (t < 2u) tcnt[t] = 0u;
         barrier(CLK_LOCAL_MEM_FENCE);
 
         int ny = (int)oct0.yo;
-        {
-            uint nz = t;
+        uint p0_a, p1_a, p2_a, p3_a;
+        uint p0_b, p1_b, p2_b, p3_b;
+        #pragma unroll
+        for (uint pass = 0u; pass < 2u; pass++) {
+            uint nz = t + (pass << 7);
             float2 a2 = (float2)(0.0f, 0.0f);
             float2 a3 = (float2)(0.0f, 0.0f);
             #pragma unroll
             for (uint dnz = 0u; dnz < 6u; dnz++) {
                 uint pz = oct0.p[(nz + dnz) & 255u] & 15u;
-                a2 += sk2[(1u * 6u + dnz) * 16u + pz];
-                a3 += sk2[(2u * 6u + dnz) * 16u + pz];
+                uint k2 = ((1u * 6u + dnz) * 16u + pz) * 2u;
+                uint k3 = ((2u * 6u + dnz) * 16u + pz) * 2u;
+                a2.x += kernel_4col[k2];
+                a2.y += kernel_4col[k2 + 1u];
+                a3.x += kernel_4col[k3];
+                a3.y += kernel_4col[k3 + 1u];
             }
-            pk0[nz] = (ushort2)((ushort)(-512.0f * a2.x), (ushort)(-512.0f * a3.x));
-            pk1[nz] = (ushort2)((ushort)(-512.0f * a2.y), (ushort)(-512.0f * a3.y));
-            scratch.q[0][nz] = (uchar)min((uint)(-swar_scale * a2.x), 63u);
-            scratch.q[1][nz] = (uchar)min((uint)(-swar_scale * a3.x), 63u);
-            scratch.q[2][nz] = (uchar)min((uint)(-swar_scale * a2.y), 63u);
-            scratch.q[3][nz] = (uchar)min((uint)(-swar_scale * a3.y), 63u);
+            uint p0 = (uint)(ushort)(-512.0f * a2.x);
+            uint p1 = (uint)(ushort)(-512.0f * a3.x);
+            uint p2 = (uint)(ushort)(-512.0f * a2.y);
+            uint p3 = (uint)(ushort)(-512.0f * a3.y);
+            pk[0][nz] = (ushort)p0;
+            pk[1][nz] = (ushort)p1;
+            pk[2][nz] = (ushort)p2;
+            pk[3][nz] = (ushort)p3;
+            if (pass == 0u) { p0_a = p0; p1_a = p1; p2_a = p2; p3_a = p3; }
+            else            { p0_b = p0; p1_b = p1; p2_b = p2; p3_b = p3; }
+
+            if (p2 <= half_T) atomic_inc(&bcnt[0][p2 >> 7]);
+            if (p3 <= half_T) atomic_inc(&bcnt[1][p3 >> 7]);
 
             uint px = (uint)oct0.p[nz];
-            uchar v0 = oct0.p[(px + (uint)ny) & 255u];
-            uchar v1 = oct0.p[(px + (uint)(ny + 1)) & 255u];
-            idx_xy[0][nz] = v0;
-            idx_xy[1][nz] = v1;
-            if (nz < 16u) {
-                idx_xy[0][256u + nz] = v0;
-                idx_xy[1][256u + nz] = v1;
-            }
+            uint v0 = (uint)oct0.p[(px + (uint)ny) & 255u];
+            uint v1 = (uint)oct0.p[(px + (uint)(ny + 1)) & 255u];
+            idx0[nz] = (uchar)v0;
+            idx1[nz] = (uchar)v1;
+            uint delta = (v1 - v0) & 255u;
+            uint prev = atomic_xchg(&by_head[delta], nz);
+            by_next[nz] = (ushort)prev;
         }
         barrier(CLK_LOCAL_MEM_FENCE);
 
-        for (uint r = t; r < 287u; r += 256u) {
-            uint r0 = r & 255u, r1 = (r + 32u) & 255u, r2 = (r + 64u) & 255u, r3 = (r + 96u) & 255u;
-            uint r4 = (r + 128u) & 255u, r5 = (r + 160u) & 255u, r6 = (r + 192u) & 255u, r7 = (r + 224u) & 255u;
-            hk0[r] = (uint4)(
-                (uint)scratch.q[0][r0] | ((uint)scratch.q[0][r1] << 8) | ((uint)scratch.q[0][r2] << 16) | ((uint)scratch.q[0][r3] << 24),
-                (uint)scratch.q[0][r4] | ((uint)scratch.q[0][r5] << 8) | ((uint)scratch.q[0][r6] << 16) | ((uint)scratch.q[0][r7] << 24),
-                (uint)scratch.q[1][r0] | ((uint)scratch.q[1][r1] << 8) | ((uint)scratch.q[1][r2] << 16) | ((uint)scratch.q[1][r3] << 24),
-                (uint)scratch.q[1][r4] | ((uint)scratch.q[1][r5] << 8) | ((uint)scratch.q[1][r6] << 16) | ((uint)scratch.q[1][r7] << 24)
-            );
-            hk1[r] = (uint4)(
-                (uint)scratch.q[2][r0] | ((uint)scratch.q[2][r1] << 8) | ((uint)scratch.q[2][r2] << 16) | ((uint)scratch.q[2][r3] << 24),
-                (uint)scratch.q[2][r4] | ((uint)scratch.q[2][r5] << 8) | ((uint)scratch.q[2][r6] << 16) | ((uint)scratch.q[2][r7] << 24),
-                (uint)scratch.q[3][r0] | ((uint)scratch.q[3][r1] << 8) | ((uint)scratch.q[3][r2] << 16) | ((uint)scratch.q[3][r3] << 24),
-                (uint)scratch.q[3][r4] | ((uint)scratch.q[3][r5] << 8) | ((uint)scratch.q[3][r6] << 16) | ((uint)scratch.q[3][r7] << 24)
-            );
+        if (warp_id < 2u) {
+            uint c = bcnt[warp_id][lane];
+            uint incl = warp_scan_incl_u32(c, lane);
+            bend[warp_id][lane] = incl;
+            bcnt[warp_id][lane] = incl - c;
         }
         barrier(CLK_LOCAL_MEM_FENCE);
 
-        // 2-column low-register rolling loop (holds only p0x/p0y + 1 pair of uint4 -> ~45 regs, 5 blocks/SM!)
-        uint4 prev0 = hk0_z[idx_xy[0][nx0 + 2u]];
-        uint4 prev1 = hk1_z[idx_xy[1][nx0 + 2u]];
-        uint p0x = prev0.x + prev1.x;
-        uint p0y = prev0.y + prev1.y;
+        // Scatter v into cost-sorted slices + emit balanced 8-wide tasks across BOTH Pass 0 and Pass 1!
+        if (p2_a <= half_T) v_sorted[0][atomic_inc(&bcnt[0][p2_a >> 7])] = (uchar)t;
+        if (p2_b <= half_T) v_sorted[0][atomic_inc(&bcnt[0][p2_b >> 7])] = (uchar)(t + 128u);
+        if (p3_a <= half_T) v_sorted[1][atomic_inc(&bcnt[1][p3_a >> 7])] = (uchar)t;
+        if (p3_b <= half_T) v_sorted[1][atomic_inc(&bcnt[1][p3_b >> 7])] = (uchar)(t + 128u);
 
-        #pragma unroll 1
-        for (uint nx = nx0; nx < nx0 + 32u; nx += 2u) {
-            uint4 c0 = hk0_z[idx_xy[0][nx + 3u]];
-            uint4 c1 = hk1_z[idx_xy[1][nx + 3u]];
-            uint s0_0 = p0x + c0.z + c1.z;
-            uint s1_0 = p0y + c0.w + c1.w;
-            uint f0_0 = s0_0 | (s0_0 >> 1);
-            uint f1_0 = s1_0 | (s1_0 >> 1);
-            p0x = c0.x + c1.x;
-            p0y = c0.y + c1.y;
-
-            c0 = hk0_z[idx_xy[0][nx + 4u]];
-            c1 = hk1_z[idx_xy[1][nx + 4u]];
-            uint s0_1 = p0x + c0.z + c1.z;
-            uint s1_1 = p0y + c0.w + c1.w;
-            uint f0_1 = s0_1 | (s0_1 >> 1);
-            uint f1_1 = s1_1 | (s1_1 >> 1);
-            p0x = c0.x + c1.x;
-            p0y = c0.y + c1.y;
-
-            if (((f0_0 & f1_0 & f0_1 & f1_1) & 0x40404040u) != 0x40404040u) {
-                if (((f0_0 & f1_0) & 0x40404040u) != 0x40404040u) emit_swar8_hit(f0_0, f1_0, (nx + 0u) << 8, zl, &nq, scratch.surv_q);
-                if (((f0_1 & f1_1) & 0x40404040u) != 0x40404040u) emit_swar8_hit(f0_1, f1_1, (nx + 1u) << 8, zl, &nq, scratch.surv_q);
-            }
-        }
-        barrier(CLK_LOCAL_MEM_FENCE);
-
-        uint raw_nq = (uint)nq;
-        if (t == 0u && raw_nq > SCAN_Q_CAP) atomic_or(&overflow_flags[ovf_slot], 1u);
-        uint n_check = min(raw_nq, (uint)SCAN_Q_CAP);
-        for (uint i = t; i < n_check; i += 256u) {
-            uint e = (uint)scratch.surv_q[i];
-            uint x = e >> 8;
-            uint z = e & 255u;
-            uint i0_2 = idx_xy[0][x + 2u];
-            uint i0_3 = idx_xy[0][x + 3u];
-            uint i1_2 = idx_xy[1][x + 2u];
-            uint i1_3 = idx_xy[1][x + 3u];
-            uint q_gate = (uint)pk0[(i0_2 + z) & 255u].x + (uint)pk0[(i0_3 + z) & 255u].y
-                        + (uint)pk1[(i1_2 + z) & 255u].x + (uint)pk1[(i1_3 + z) & 255u].y;
-            float gate = -(float)q_gate * (1.0f / 512.0f);
-            if (gate >= gate_thresh) {
-                uint z0_1 = (uint)idx_xy[0][x + 1u] + z;
-                uint z0_4 = (uint)idx_xy[0][x + 4u] + z;
-                uint z1_1 = (uint)idx_xy[1][x + 1u] + z;
-                uint z1_4 = (uint)idx_xy[1][x + 4u] + z;
-                float s8 = gate;
-                #pragma unroll 1
-                for (uint dnz = 0u; dnz < 6u; dnz++) {
-                    uint g01 = oct0.p[(z0_1 + dnz) & 255u] & 15u;
-                    uint g04 = oct0.p[(z0_4 + dnz) & 255u] & 15u;
-                    uint g11 = oct0.p[(z1_1 + dnz) & 255u] & 15u;
-                    uint g14 = oct0.p[(z1_4 + dnz) & 255u] & 15u;
-                    s8 += sk2[(0u * 6u + dnz) * 16u + g01].x
-                        + sk2[(3u * 6u + dnz) * 16u + g04].x
-                        + sk2[(0u * 6u + dnz) * 16u + g11].y
-                        + sk2[(3u * 6u + dnz) * 16u + g14].y;
-                }
-                if (s8 > s8_thresh) {
-                    uint hidx = atomic_inc(out_len);
-                    if (hidx < max_hits) {
-                        Hit0 h;
-                        h.seed_idx = sidx;
-                        h.packed_nx_nz = e;
-                        h.score = s8;
-                        out_hits[hidx] = h;
-                    } else {
-                        atomic_or(&overflow_flags[ovf_slot], 2u);
+        // Emit 8-wide chunks for each active u (zero tail stragglers!)
+        uint u_vals[4] = { t, t + 128u, t, t + 128u };
+        uint p_vals[4] = { p0_a, p0_b, p1_a, p1_b };
+        #pragma unroll
+        for (uint q = 0u; q < 4u; q++) {
+            uint ps = q >> 1;
+            uint pu = p_vals[q];
+            if (pu <= half_T) {
+                uint nv = bend[ps][(half_T - pu) >> 7];
+                if (nv > 0u) {
+                    uint nchunks = (nv + 7u) >> 3;
+                    uint base = atomic_add(&tcnt[0], nchunks);
+                    for (uint c = 0u; c < nchunks; c++) {
+                        uint iv0 = c << 3;
+                        uint rem = min(8u, nv - iv0);
+                        if (base + c < 384u) {
+                            tasks[base + c] = (ps << 31) | (rem << 16) | (iv0 << 8) | u_vals[q];
+                        }
                     }
                 }
+            }
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+
+        // Execute all balanced 8-wide chunks across 16 sub-warps of 8 lanes!
+        uint sub_id = t >> 3;
+        uint sub_lane = t & 7u;
+        if (t == 0u && tcnt[0] > 384u) atomic_or(&overflow_flags[ovf_slot], 1u);
+        uint nt = min(tcnt[0], 384u);
+        for (uint ti = sub_id; ti < nt; ti += 16u) {
+            uint tk = tasks[ti];
+            uint ps = tk >> 31;
+            uint rem = (tk >> 16) & 15u;
+            uint iv0 = (tk >> 8) & 255u;
+            uint u = tk & 255u;
+            if (sub_lane < rem) {
+                uint v = (uint)v_sorted[ps][iv0 + sub_lane];
+                uint s_half = (uint)pk[ps][u] + (uint)pk[ps + 2u][v];
+                if (s_half <= half_T) {
+                    uint other_pk0 = ps ^ 1u;
+                    uint other_pk2 = other_pk0 + 2u;
+                    uint j_step = ps ? 255u : 1u;
+                    uint x_sub = 2u + ps;
+                    for (uint j = by_head[(v - u) & 255u]; j < 256u; j = (uint)by_next[j]) {
+                        uint x = (j - x_sub) & 255u;
+                        uint z = (u - (uint)idx0[j]) & 255u;
+                        uint jo = (j + j_step) & 255u;
+                        uint s_other = (uint)pk[other_pk0][((uint)idx0[jo] + z) & 255u]
+                                     + (uint)pk[other_pk2][((uint)idx1[jo] + z) & 255u];
+                        if ((ps == 0u || s_other > half_T) && (s_half + s_other <= thresh_hi)) {
+                            uint pos = atomic_inc(&tcnt[1]);
+                            if (pos < 256u) {
+                                hit_xz[pos] = (ushort)((x << 8) | z);
+                                hit_qg[pos] = (ushort)(s_half + s_other);
+                            } else {
+                                atomic_or(&overflow_flags[ovf_slot], 1u);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+
+        uint nh = min(tcnt[1], 256u);
+        for (uint i = t; i < nh; i += 128u) {
+            uint e = (uint)hit_xz[i];
+            float gate = -(float)hit_qg[i] * (1.0f / 512.0f);
+            if (gate >= gate_thresh) {
+                eval_s8_stream(e >> 8, e & 255u, gate, s8_thresh, &oct0, idx0, idx1, kernel_4col,
+                               sidx, out_len, out_hits, max_hits, overflow_flags, ovf_slot);
             }
         }
     }

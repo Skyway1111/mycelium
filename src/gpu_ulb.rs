@@ -839,17 +839,18 @@ unsafe fn enqueue_batch(
     }
 
     let lws_256 = 256usize;
+    let lws_128 = 128usize;
     let lws_32 = 32usize;
 
     let zero_gws = 65536usize;
     let filter_gws = ((raw_count / 64) as usize).max(256);
     let init01a_gws = (lim.max_crunchy as usize).min(262_144);
-    let scan0a_gws = (slot.cus * 5) * 256;
+    let scan0a_gws = (slot.cus * 12) * 128;
     let a01_gws = (slot.cus * 4) * 256;
     let inita24_gws = (lim.max_hits_a01 as usize).min(32768);
     let a04_gws = (slot.cus * 3) * 256;
     let init01b_gws = (lim.max_elite_a as usize).min(16384);
-    let scan0b_gws = (slot.cus * 4) * 256;
+    let scan0b_gws = (slot.cus * 8) * 128;
     let b01_gws = (slot.cus * 3) * 256;
     let initb24_gws = (lim.max_hits_b01 as usize).min(16384);
     let b04_gws = (slot.cus * 3) * 256;
@@ -869,12 +870,12 @@ unsafe fn enqueue_batch(
     enq!(0, slot.k_zero, zero_gws, lws_256, "zero_batch_state");
     enq!(1, slot.k_filter_seeds, filter_gws, lws_256, "filter_seeds_ulb");
     enq!(2, slot.k_init_01a, init01a_gws, lws_32, "init_01a_ulb");
-    enq!(3, slot.k_scan_0a, scan0a_gws, lws_256, "scan_0a");
+    enq!(3, slot.k_scan_0a, scan0a_gws, lws_128, "scan_0a");
     enq!(4, slot.k_filter_a01, a01_gws, lws_256, "filter_a01");
     enq!(5, slot.k_init_a24, inita24_gws, lws_32, "init_a24_ulb");
     enq!(6, slot.k_filter_a04, a04_gws, lws_256, "filter_a04_ulb");
     enq!(7, slot.k_init_01b, init01b_gws, lws_32, "init_01b_ulb");
-    enq!(8, slot.k_scan_0b, scan0b_gws, lws_256, "scan_0b");
+    enq!(8, slot.k_scan_0b, scan0b_gws, lws_128, "scan_0b");
     enq!(9, slot.k_filter_b01, b01_gws, lws_256, "filter_b01");
     enq!(10, slot.k_init_b24, initb24_gws, lws_32, "init_b24_ulb");
     enq!(11, slot.k_filter_b04, b04_gws, lws_256, "filter_b04_ulb");
