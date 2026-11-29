@@ -1457,14 +1457,9 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                                     kept += 1;
                                 }
                             }
-                            let send_n = if kept > 48 {
-                                colls_buf[..kept].sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
-                                48
-                            } else {
-                                colls_buf[..kept].sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
-                                kept
-                            };
-                            let target_chunk = ((send_n + 3) / 4).max(6);
+                            colls_buf[..kept].sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
+                            let send_n = kept.min(16);
+                            let target_chunk = ((send_n + 1) / 2).max(4);
                             for chunk in colls_buf[..send_n].chunks(target_chunk) {
                                 let payload = CpuWorkBatch::Crt {
                                     ch_idx,
@@ -1563,10 +1558,10 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                                     b_ext.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
                                     let mut selected: Vec<GpuLatticeHit> = Vec::with_capacity(32);
                                     let (n_mid, n_ocn, n_ext) = if sl.in_flight_lat_sub == 1 {
-                                        if mid_ocean_unb { (12, 6, 4) } else { (24, 0, 4) }
+                                        if mid_ocean_unb { (8, 4, 4) } else { (16, 0, 4) }
                                     } else {
                                         // GPU_LAT runs 5x more batches/sec than GPU_ORIG -> keep only top elites so CPUs stay ahead!
-                                        if mid_ocean_unb { (5, 3, 2) } else { (8, 0, 2) }
+                                        if mid_ocean_unb { (4, 2, 2) } else { (6, 0, 2) }
                                     };
                                     selected.extend_from_slice(&b_mid[..b_mid.len().min(n_mid)]);
                                     selected.extend_from_slice(&b_ocn[..b_ocn.len().min(n_ocn)]);

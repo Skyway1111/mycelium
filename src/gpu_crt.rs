@@ -237,10 +237,10 @@ pub fn build_dual_channels(focus: Option<&[String]>, large: bool) -> Vec<DualCha
         // + recall-verified ab01_min (checked via scripts/verify_spreadsheet.py & `verify-records --large`):
         let (q_max, ab01_min) = if large {
             match d.kind {
-                DualChannelKind::CExt => (0.00048, 0.520),
+                DualChannelKind::CExt => (0.00048, 0.540),
                 DualChannelKind::TExt => (0.00100, 0.615),
-                DualChannelKind::EExt => (0.00045, 0.505),
-                DualChannelKind::HExt => (0.00030, 0.418),
+                DualChannelKind::EExt => (0.00045, 0.520),
+                DualChannelKind::HExt => (0.00030, 0.445),
                 DualChannelKind::WExt => (0.00048, 0.620),
                 DualChannelKind::WFlat => (d.q_max, 0.680),
                 DualChannelKind::Lattice | DualChannelKind::AllExt => (d.q_max, d.ab01),
