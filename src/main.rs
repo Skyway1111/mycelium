@@ -36,6 +36,7 @@ OPTIONS:
   --q-max <float>              Override Stage-0 quadratic phase threshold (default: 1.50)
   --s8a <float>                Override Stage-2 0A 8-term score threshold (default: -14.95)
   --a04 <int>                  Override Stage-4 A04 count threshold (default: 40)
+  --gate <name=value>          Override any UlbConfig gate by field name (e.g. --gate min_b01=23); repeatable
   --min-size <blocks>          Minimum exact verified area in blocks^2 to report (default: 175000000)
   --start <seed>               Starting 64-bit seed (shared across cluster pods!)
   --node <name>                Node label for multi-pod dashboard (default: pod0)
@@ -109,10 +110,15 @@ fn parse_config(args: &[String]) -> CliOpts {
                     );
                 }
             }
-            "--q-max" => { i += 1; cfg.q_max = args[i].parse().expect("invalid --q-max"); }
-            "--s8a" => { i += 1; cfg.s8_0a = args[i].parse().expect("invalid --s8a"); }
-            "--a04" => { i += 1; cfg.min_a04 = args[i].parse().expect("invalid --a04"); }
-            "--min-size" => { i += 1; cfg.min_report_area = args[i].parse().expect("invalid --min-size"); }
+            "--q-max" => { i += 1; cfg.set("q_max", &args[i]); }
+            "--s8a" => { i += 1; cfg.set("s8_0a", &args[i]); }
+            "--a04" => { i += 1; cfg.set("min_a04", &args[i]); }
+            "--min-size" => { i += 1; cfg.set("min_report_area", &args[i]); }
+            "--gate" => {
+                i += 1;
+                let (k, v) = args[i].split_once('=').expect("--gate expects name=value");
+                cfg.set(k, v);
+            }
             "--start" => { i += 1; start_seed = args[i].parse::<i64>().expect("invalid --start") as u64; }
             "--node" => { i += 1; node_name = args[i].clone(); }
             "--part-offset" => { i += 1; part_offset = args[i].parse().expect("invalid --part-offset"); }

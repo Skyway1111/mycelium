@@ -41,9 +41,22 @@ pub struct UlbConfig {
 }
 
 impl UlbConfig {
-    /// Turbo WR preset: calibrated on Top-15 & all 6 200M+ ULB WRs (max q_xu = 1.11 across all 15!).
-    /// Cuts downstream scan_0a/filter_a01 work by 2.2-4x via the 6D q^3 ellipsoid law (+35-50% faster
-    /// 200M+ WRs/hr!) while retaining 6/6 (100%) recall on all 200M+ ULB world records.
+    /// Overrides one gate by field name (`--gate name=value`).
+    pub fn set(&mut self, key: &str, val: &str) {
+        macro_rules! put {
+            ($($f:ident),*) => {
+                match key {
+                    $(stringify!($f) => self.$f = val.parse().unwrap_or_else(|_| panic!("invalid value for gate {}", key)),)*
+                    _ => panic!("unknown gate '{}'", key),
+                }
+            };
+        }
+        put!(q_max, gate_0a, s8_0a, min_a01_c128, min_a01, min_a04, gate_0b, s8_0b,
+             min_b01_c128, min_b01, min_b04, min_ab_sum, min_coll_cnt, min_report_area);
+    }
+
+    /// Turbo 200M+ preset. Live GPU+CRT recall: 14/15 on the 195M+ records (6/6 on 200M+), 20/40 overall.
+    /// `s8_0a` and `min_b01` are deliberately loose: -14.3 / 25 each lose a 195M+ record to save ~1% speed.
     pub fn wr() -> Self {
         Self {
             name: "wr",
@@ -52,14 +65,14 @@ impl UlbConfig {
             w1: W_ULB_1,
             w2: W_ULB_2,
             gate_0a: -8.5,
-            s8_0a: -14.3,
+            s8_0a: -14.95,
             min_a01_c128: 15,
             min_a01: 28,
             min_a04: 40,
             gate_0b: -9.5,
             s8_0b: -15.0,
             min_b01_c128: 12,
-            min_b01: 25,
+            min_b01: 23,
             min_b04: 37,
             min_ab_sum: 89,
             min_coll_cnt: 26,
