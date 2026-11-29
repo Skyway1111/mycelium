@@ -605,18 +605,21 @@ pub fn score_crt_collision(
             .map(|i| biomes[broad_map[i]].wr_target(large, false))
             .max()
             .unwrap_or(0);
-        // Scale coarse grid so max_cells=16,000 ALWAYS exceeds 3x WR (fixes 262M E_EXT ceiling on 885M Deep Dark
-        // and 1.05B C_EXT/T_EXT ceiling on 1.44B Dripstone / 1.24B Warm Ocean / 1.20B Desert!).
-        let coarse_step_q = if large && max_wr >= 400_000_000 {
-            128 // 512b cells -> 4.19B blocks^2 ceiling, 4-16x faster coarse flood-fill
-        } else if large && max_wr >= 150_000_000 {
-            64 // 256b cells -> 1.05B blocks^2 ceiling (covers Swamp/Mangrove/Lush/Snowy Plains)
+        // Keep coarse_step_q = 64 (256b) for all large >=150M biomes (avoiding 512b gap-bridging on Deep Dark)
+        // and scale max_cells up to 48,000 (3.15B blocks^2 ceiling, >2x Dripstone 1.44B & >3.5x Deep Dark 885M!).
+        let coarse_step_q = if large && max_wr >= 150_000_000 {
+            64
         } else if matches!(ch.kind, DualChannelKind::WExt | DualChannelKind::EExt) {
             if large { 32 } else { 12 }
         } else if large {
             64
         } else {
             24
+        };
+        let coarse_max_cells: u32 = if large && max_wr >= 400_000_000 {
+            48_000 // 48,000 * 65,536 = 3.15B blocks^2 ceiling
+        } else {
+            16_000 // 16,000 * 65,536 = 1.05B blocks^2 ceiling
         };
         let probe_stride = ((cell_a / (2.5 * coarse_step_q as f64)).round() as i32).clamp(2, 10);
         let mut areas = [0u64; 12];
@@ -640,7 +643,7 @@ pub fn score_crt_collision(
                 coarse_step_q,
                 3,
                 probe_stride,
-                16_000,
+                coarse_max_cells,
                 &mut ca,
                 &mut cbx,
                 &mut cbz,

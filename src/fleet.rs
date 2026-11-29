@@ -1620,12 +1620,12 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                     return;
                 }
                 // For mega-biomes (WR >= 300M in LB), exact 1:4 flood-fills take 20-90s each while coarse
-                // (512b grid) takes ~2ms at ±8% accuracy. Floor initial exact-verify at ~48% WR so CPU workers
-                // never lock up measuring 10-40% hits, and cap concurrent exact verifies to 1 per mega-biome
-                // (unless it's a >=90% WR contender) so the other CPU cores keep draining the GPU at full speed!
+                // (256b grid) takes ~2ms. Floor initial exact-verify at ~30% WR (0.45 * 0.65) so CPU workers
+                // skip tiny hits while surfacing real mega-finds, and cap concurrent exact verifies to 1 per
+                // mega-biome (unless >=90% WR contender) so the other CPU cores keep draining the GPU!
                 let mega_biome = large && wr >= 200_000_000;
                 let mega_floor = if large && wr >= 300_000_000 {
-                    (wr as f64 * 0.72) as u64
+                    (wr as f64 * 0.45) as u64
                 } else {
                     0
                 };
