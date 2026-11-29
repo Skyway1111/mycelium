@@ -32,7 +32,8 @@ USAGE:
   mycelium verify                        Verify Mushroom CPU+GPU CRT parity + 26.3 multi-biome MC-Measure parity
   mycelium proof [--secs N] [--large]
                                          Live GPU proof-of-work across all 7 unified GPU channels (6 CRT + Origin/Lattice)
-  mycelium verify-records [--large]      Test spreadsheet WR seeds on stdin (`slug seed x z`) through the live GPU kernels
+  mycelium verify-records [--large] [--origin]
+                                         Test spreadsheet WR seeds on stdin (`slug seed x z`) through the live GPU kernels
   mycelium audit [--large]               Inspect single-field CRT proposal at supplied locations
   mycelium audit-sites [--large] [--anchor | --at-origin | --proposal] [--exact]
                                          Replay local connectivity on stdin rows: slug seed x z [y]
@@ -42,6 +43,13 @@ USAGE:
                                          Benchmark AVX-512 CPU vs RTX OpenCL GPU+CPU hybrid engines
   mycelium hunt [OPTIONS]                Hunt a single biome (or `--biome all --at-origin`)
   mycelium fleet [OPTIONS]               Multi-GPU all-56-biomes unified 7-channel hunter with live leaderboard & web UI
+  mycelium dashboard [OPTIONS]           Live multi-pod / local-log tabbed Biome Records web dashboard (Overall & 0,0)
+
+DASHBOARD OPTIONS:
+  --http <addr:port>      Bind address (default: 127.0.0.1:8088)
+  --pod [label=]<url>     Repeatable live fleet pod base URL (e.g. pod0=https://...-8080.proxy.runpod.net)
+  --log [label=]<path>    Repeatable local fleet log file to inspect offline or alongside live pods
+  --small                 Default to Small Biomes WR targets when inspecting offline logs (default: Large Biomes)
 
 FLEET OPTIONS:
   --gpus <all|0,1,..>     OpenCL GPU indices to use (default: all detected GPUs)
@@ -351,6 +359,7 @@ fn main() {
         "verify-records" => {
             use std::io::BufRead;
             let large = args.iter().any(|a| a == "--large");
+            let origin_only = args.iter().any(|a| a == "--origin");
             let mut rows = Vec::new();
             for line in std::io::stdin().lock().lines().flatten() {
                 let parts: Vec<&str> = line.split_whitespace().collect();
@@ -360,7 +369,7 @@ fn main() {
                 let Ok(z) = parts[3].parse::<i32>() else { continue };
                 rows.push((parts[0].to_string(), seed as u64, x, z));
             }
-            if let Err(e) = gpu_crt::verify_records_gpu(&rows, large) {
+            if let Err(e) = gpu_crt::verify_records_gpu(&rows, large, origin_only) {
                 eprintln!("verify-records failed: {}", e);
                 std::process::exit(1);
             }
@@ -675,6 +684,47 @@ fn main() {
 
             if let Err(e) = gpu_multi::run_multi_gpu_hunt(mcfg, start_seed, threads, secs, out_path) {
                 eprintln!("GPU multi-biome error: {}", e);
+                std::process::exit(1);
+            }
+        }
+        "dashboard" => {
+            let mut bind_addr = "127.0.0.1:8088".to_string();
+            let mut pods: Vec<(String, String)> = Vec::new();
+            let mut logs: Vec<(String, String)> = Vec::new();
+            let mut default_large = true;
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--http" => { i += 1; bind_addr = args[i].clone(); }
+                    "--small" => default_large = false,
+                    "--large" => default_large = true,
+                    "--pod" => {
+                        i += 1;
+                        let raw = &args[i];
+                        let (label, url) = match raw.split_once('=') {
+                            Some((l, u)) if !l.contains("://") => (l.to_string(), u.to_string()),
+                            _ => (format!("pod{}", pods.len()), raw.clone()),
+                        };
+                        pods.push((label, url));
+                    }
+                    "--log" => {
+                        i += 1;
+                        let raw = &args[i];
+                        let (label, path) = match raw.split_once('=') {
+                            Some((l, p)) => (l.to_string(), p.to_string()),
+                            None => (format!("log{}", logs.len()), raw.clone()),
+                        };
+                        logs.push((label, path));
+                    }
+                    other => {
+                        eprintln!("Unknown dashboard flag: {}", other);
+                        std::process::exit(1);
+                    }
+                }
+                i += 1;
+            }
+            if let Err(e) = web_ui::run_dashboard_server(&bind_addr, &pods, &logs, default_large) {
+                eprintln!("Dashboard error: {}", e);
                 std::process::exit(1);
             }
         }

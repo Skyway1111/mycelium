@@ -233,16 +233,15 @@ pub fn build_dual_channels(focus: Option<&[String]>, large: bool) -> Vec<DualCha
         if pos_biomes.is_empty() && neg_biomes.is_empty() {
             continue;
         }
-        // Xoroshiro HASH_OCTAVE correlation-calibrated q_max (~8-12 crunchy/M across ALL channels!):
-        // LB (-10,-9) H_EXT had 118/M (20x T_EXT!), LB (-11,-10) C/E_EXT had 35/M (6x T_EXT!),
-        // SB (-10,-8) T_EXT had 23/M — tightening q_max gives 2x-10x faster raw CRT + deeper phase alignment!
+        // Xoroshiro HASH_OCTAVE correlation-calibrated q_max (~8-15 crunchy/M across ALL channels)
+        // + recall-verified ab01_min (checked via scripts/verify_spreadsheet.py & `verify-records --large`):
         let (q_max, ab01_min) = if large {
             match d.kind {
-                DualChannelKind::CExt => (0.00042, 0.527),
-                DualChannelKind::TExt => (d.q_max, 0.615),
-                DualChannelKind::EExt => (0.00042, 0.505),
-                DualChannelKind::HExt => (0.00028, 0.418),
-                DualChannelKind::WExt => (0.00045, 0.620),
+                DualChannelKind::CExt => (0.00048, 0.520),
+                DualChannelKind::TExt => (0.00100, 0.615),
+                DualChannelKind::EExt => (0.00045, 0.505),
+                DualChannelKind::HExt => (0.00030, 0.418),
+                DualChannelKind::WExt => (0.00048, 0.620),
                 DualChannelKind::WFlat => (d.q_max, 0.680),
                 DualChannelKind::Lattice | DualChannelKind::AllExt => (d.q_max, d.ab01),
             }
@@ -292,7 +291,7 @@ pub fn build_dual_channels(focus: Option<&[String]>, large: bool) -> Vec<DualCha
             flat_w: false,
             only_pos: true,
             q_max: 1.0,
-            hi_cut: 0.95,   // origin_thresh (in-SMEM 3-bucket WG reduction over 512 seeds -> max 24k/4M, zero OVF!)
+            hi_cut: 0.85,   // origin_thresh (in-SMEM 3-bucket WG reduction over 512 seeds -> max 24k/4M, zero OVF!)
             lo_cut: 1.85,   // lat_thresh (per-bucket top-1 per seed -> kind 3/4/5)
             sum_min: 0.0,
             ab01_min: 0.0,
@@ -520,7 +519,7 @@ pub fn score_crt_collision(
 /// Reads `biome seed x z` rows from stdin and injects EVERY WR seed DIRECTLY through our
 /// ACTUAL OpenCL GPU kernels (`filter_q1_dual` -> `init_0ab_dual` -> `scan_crt_0ab_dual` AND
 /// `scan_lattice_seeds`), reporting exact end-to-end GPU discoverability!
-pub fn verify_records_gpu(rows: &[(String, u64, i32, i32)], large: bool) -> Result<(), String> {
+pub fn verify_records_gpu(rows: &[(String, u64, i32, i32)], large: bool, origin_only: bool) -> Result<(), String> {
     init_mc_lut();
     let channels = build_dual_channels(None, large);
 
@@ -558,8 +557,9 @@ pub fn verify_records_gpu(rows: &[(String, u64, i32, i32)], large: bool) -> Resu
             Ok(m)
         };
 
-        // Track per-row discovery across ALL GPU channels
+        // Track per-row discovery across ALL GPU channels + rich miss diagnostics
         let mut discovered_by: Vec<Option<(String, i32, i32, i64, u64)>> = vec![None; n_rows];
+        let mut diag_notes: Vec<Vec<String>> = vec![Vec::new(); n_rows];
 
         // 1. Run each CRT channel on GPU (filter check + init_0ab + scan_crt_0ab_dual)
         let d_seeds = mk_b(n_rows.max(1) * 8)?;
@@ -573,7 +573,7 @@ pub fn verify_records_gpu(rows: &[(String, u64, i32, i32)], large: bool) -> Resu
         let d_ovf = mk_b(16)?;
 
         for ch in &channels {
-            if ch.kind == DualChannelKind::Lattice {
+            if origin_only || ch.kind == DualChannelKind::Lattice {
                 continue;
             }
             // Exact Stage-0 q check matching filter_q1_dual bit-for-bit!
@@ -598,9 +598,22 @@ pub fn verify_records_gpu(rows: &[(String, u64, i32, i32)], large: bool) -> Resu
                     0.75 * ((y0a - 0.5).powi(2) + (y0b - 0.5).powi(2))
                         + 0.25 * ((y1a - 0.5).powi(2) + (y1b - 0.5).powi(2))
                 };
+                let belongs = find_biome(&r.0).map_or(false, |sp| {
+                    ch.pos_biomes.iter().any(|b| b.id == sp.id) || ch.neg_biomes.iter().any(|b| b.id == sp.id)
+                });
                 if q < ch.q_max {
                     passing_seeds.push(r.1);
                     passing_rows.push(ri);
+                    if belongs {
+                        diag_notes[ri].push(format!("{}:q={:.5}<{:.5}(PASS_Q)", ch.name, q, ch.q_max));
+                    }
+                } else if belongs {
+                    diag_notes[ri].push(format!("{}:q={:.5}>{:.5}", ch.name, q, ch.q_max));
+                    if q < 0.01 {
+                        // Also probe downstream CRT on near-miss seeds so we know if q_max alone blocked it!
+                        passing_seeds.push(r.1);
+                        passing_rows.push(ri);
+                    }
                 }
             }
             if passing_seeds.is_empty() {
@@ -676,6 +689,7 @@ pub fn verify_records_gpu(rows: &[(String, u64, i32, i32)], large: bool) -> Resu
             }
 
             let tol = if large { 64_000i64 } else { 24_000i64 };
+            let mut got_crt_hit = vec![false; n_rows];
             for coll in &h_colls {
                 for &ri in &passing_rows {
                     let (ref slug, seed, tx, tz) = rows[ri];
@@ -693,12 +707,18 @@ pub fn verify_records_gpu(rows: &[(String, u64, i32, i32)], large: bool) -> Resu
                         if !in_ch {
                             continue;
                         }
+                        got_crt_hit[ri] = true;
                         let mut best_c = 0u64;
                         score_crt_collision(*coll, ch, large, |_| false, |bidx, _y, area, _bx, _bz| {
                             if ALL_BIOMES[bidx].id == spec.id && area > best_c {
                                 best_c = area;
                             }
                         });
+                        let passed_q = diag_notes[ri].iter().any(|s| s.starts_with(ch.name) && s.contains("PASS_Q"));
+                        if !passed_q {
+                            diag_notes[ri].push(format!("CRT_HIT({}{},sc={:.3},d={},c={:.1}m)", ch.name, if coll.sign_flag != 0 { "+" } else { "-" }, coll.score, dist, best_c as f64 / 1e6));
+                            continue;
+                        }
                         if discovered_by[ri].as_ref().map_or(true, |prev| best_c > prev.4) {
                             discovered_by[ri] = Some((
                                 format!("{}{}", ch.name, if coll.sign_flag != 0 { "+" } else { "-" }),
@@ -708,6 +728,52 @@ pub fn verify_records_gpu(rows: &[(String, u64, i32, i32)], large: bool) -> Resu
                                 best_c,
                             ));
                         }
+                    }
+                }
+            }
+
+            // Loose-ab01 probe (keep hi/lo/sum normal so HI_CAP/LO_CAP/TOP-6 don't overflow!)
+            if passing_rows.iter().any(|&ri| !got_crt_hit[ri]) {
+                check_cl((api.clEnqueueWriteBuffer)(queue, d_colls_len, CL_TRUE, 0, 4, zeros.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w clen2")?;
+                check_cl((api.clEnqueueWriteBuffer)(queue, d_ovf, CL_TRUE, 0, 16, zeros.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w ovf2")?;
+                sa!(k_scan, 7, ch.hi_cut * 0.90);
+                sa!(k_scan, 8, ch.lo_cut * 0.90);
+                sa!(k_scan, 9, ch.sum_min * 0.90);
+                sa!(k_scan, 10, 0.05f32);
+                check_cl((api.clEnqueueNDRangeKernel)(queue, k_scan, 1, ptr::null(), &gws_scan, &lws256, 0, ptr::null(), ptr::null_mut()), "scan2")?;
+                check_cl((api.clFinish)(queue), "finish scan2")?;
+                let mut nc2 = 0u32;
+                check_cl((api.clEnqueueReadBuffer)(queue, d_colls_len, CL_TRUE, 0, 4, &mut nc2 as *mut u32 as *mut c_void, 0, ptr::null(), ptr::null_mut()), "r clen2")?;
+                let nr2 = nc2.min(max_out) as usize;
+                let mut hc2 = vec![GpuCrtColl::default(); nr2];
+                if nr2 > 0 {
+                    check_cl((api.clEnqueueReadBuffer)(queue, d_colls, CL_TRUE, 0, nr2 * std::mem::size_of::<GpuCrtColl>(), hc2.as_mut_ptr() as *mut c_void, 0, ptr::null(), ptr::null_mut()), "r colls2")?;
+                }
+                if n_rows <= 3 {
+                    eprintln!("[DBG2 {}] nr2={} colls={:?}", ch.name, nr2, &hc2[..nr2.min(12)]);
+                }
+                for &ri in &passing_rows {
+                    if got_crt_hit[ri] { continue; }
+                    let (ref slug, seed, tx, tz) = rows[ri];
+                    let Some(spec) = find_biome(slug) else { continue };
+                    let mut best_sc = -1.0f32;
+                    let mut best_d = i64::MAX;
+                    for coll in &hc2 {
+                        if coll.seed != seed { continue; }
+                        let in_ch = if coll.sign_flag != 0 {
+                            ch.pos_biomes.iter().any(|b| b.id == spec.id)
+                        } else {
+                            ch.neg_biomes.iter().any(|b| b.id == spec.id)
+                        };
+                        if !in_ch { continue; }
+                        let d = (coll.block_x as i64 - tx as i64).abs().max((coll.block_z as i64 - tz as i64).abs());
+                        if d <= tol && coll.score > best_sc {
+                            best_sc = coll.score;
+                            best_d = d;
+                        }
+                    }
+                    if best_sc > 0.0 {
+                        diag_notes[ri].push(format!("LOOSE_CRT({}:ab01={:.3}<{:.3},d={})", ch.name, best_sc, ch.ab01_min, best_d));
                     }
                 }
             }
@@ -747,7 +813,7 @@ pub fn verify_records_gpu(rows: &[(String, u64, i32, i32)], large: bool) -> Resu
             }
             sa!(k_orig, 0, d_in);
             sa!(k_orig, 1, n_u32);
-            sa!(k_orig, 2, lch.hi_cut);
+            sa!(k_orig, 2, -1.0f32); // emit all origin scores so misses report exact eval_origin_score!
             sa!(k_orig, 3, d_lhits);
             sa!(k_orig, 4, d_llen);
             sa!(k_orig, 5, max_out);
@@ -755,7 +821,7 @@ pub fn verify_records_gpu(rows: &[(String, u64, i32, i32)], large: bool) -> Resu
 
             sa!(k_lat, 0, d_in);
             sa!(k_lat, 1, n_u32);
-            sa!(k_lat, 2, lch.lo_cut);
+            sa!(k_lat, 2, -2.0f32); // emit all lattice bucket winners so misses report exact lattice score!
             sa!(k_lat, 3, d_lhits);
             sa!(k_lat, 4, d_llen);
             sa!(k_lat, 5, max_out);
@@ -778,14 +844,47 @@ pub fn verify_records_gpu(rows: &[(String, u64, i32, i32)], large: bool) -> Resu
             for lh in &h_lh {
                 for (ri, (slug, seed, tx, tz)) in rows.iter().enumerate() {
                     if lh.seed != *seed { continue; }
+                    let is_orig = lh.kind < 3;
                     let dist = (lh.block_x as i64 - *tx as i64).abs().max((lh.block_z as i64 - *tz as i64).abs());
+                    if is_orig && dist <= tol && lh.score < lch.hi_cut {
+                        // Compute exact 2-oct (T, C, H, E) at (0,0) for diagnostic clarity
+                        let eval2 = |nk: NoiseKind| -> f64 {
+                            let (fa, fb) = crate::multi_crt::seed_to_noise_forks(*seed, nk, large);
+                            let spa = nk.build_specs(large, false);
+                            let spb = nk.build_specs(large, true);
+                            let mut s = 0.0f64;
+                            for i in 0..2 {
+                                let na = crate::noise::ImprovedNoise::init(crate::rng::Xrsr::from_fork(fa, spa[i].hash));
+                                let nb = crate::noise::ImprovedNoise::init(crate::rng::Xrsr::from_fork(fb, spb[i].hash));
+                                s += na.sample_y0_f64(0.0, 0.0) * spa[i].value_factor + nb.sample_y0_f64(0.0, 0.0) * spb[i].value_factor;
+                            }
+                            s
+                        };
+                        diag_notes[ri].push(format!(
+                            "ORIG:sc={:.3}<{:.2}(bkt={}) T={:+.2} C={:+.2} H={:+.2} E={:+.2}",
+                            lh.score, lch.hi_cut, lh.kind,
+                            eval2(NoiseKind::Temperature), eval2(NoiseKind::Continentalness),
+                            eval2(NoiseKind::Humidity), eval2(NoiseKind::Erosion)
+                        ));
+                        continue;
+                    }
+                    if !is_orig {
+                        let b = (lh.kind.saturating_sub(3)).min(2) as usize;
+                        let b_cut = [lch.lo_cut - 0.70, lch.lo_cut - 0.25, lch.lo_cut - 0.75][b];
+                        if dist <= tol && lh.score < b_cut {
+                            diag_notes[ri].push(format!("LAT:sc={:.3}<{:.2}(bkt={})", lh.score, b_cut, b));
+                            continue;
+                        }
+                        if lh.score < b_cut {
+                            continue;
+                        }
+                    }
                     if dist <= tol {
                         let Some(spec) = find_biome(slug) else { continue };
-                        let is_orig = lh.kind < 3;
                         let y = spec.record_y(large, is_orig);
                         let sp = BiomeSpec { sample_y: y, ..*spec };
-                        // Always allow tiny local probe (nearby=true) so near-origin offsets like (-7,-131) & lattice snaps never HIT-0!
-                        let (area, _, _) = connectivity::local(*seed, large, &sp, lh.block_x, lh.block_z, spec.wr_target(large, is_orig), true);
+                        let nearby = !(is_orig && *tx == 0 && *tz == 0);
+                        let (area, _, _) = connectivity::local(*seed, large, &sp, lh.block_x, lh.block_z, spec.wr_target(large, is_orig), nearby);
                         if discovered_by[ri].is_none() || area > discovered_by[ri].as_ref().unwrap().4 {
                             discovered_by[ri] = Some((
                                 if is_orig { "GPU_ORIG".to_string() } else { "GPU_LAT".to_string() },
@@ -807,6 +906,7 @@ pub fn verify_records_gpu(rows: &[(String, u64, i32, i32)], large: bool) -> Resu
         }
 
         let mut ok_cnt = 0usize;
+        let mut crtq_cnt = 0usize;
         println!(
             "{:<26} {:<20} {:>11} {:>11} | {:<10} {:>8} {:>10}",
             "BIOME", "SEED", "TARGET_X", "TARGET_Z", "CHANNEL", "DIST", "COARSE"
@@ -828,15 +928,32 @@ pub fn verify_records_gpu(rows: &[(String, u64, i32, i32)], large: bool) -> Resu
                     );
                 }
                 None => {
-                    println!(
-                        "{:<26} {:<20} {:>11} {:>11} | {:<10} {:>8} {:>10}  [MISS]",
-                        slug, *seed as i64, tx, tz, "-", "-", "-"
-                    );
+                    let has_crt_hit = diag_notes[ri].iter().any(|s| s.starts_with("CRT_HIT("));
+                    if has_crt_hit {
+                        crtq_cnt += 1;
+                        println!(
+                            "{:<26} {:<20} {:>11} {:>11} | {:<10} {:>8} {:>10}  [CRT-Q] {}",
+                            slug, *seed as i64, tx, tz, "-", "-", "-", diag_notes[ri].join(" | ")
+                        );
+                    } else {
+                        println!(
+                            "{:<26} {:<20} {:>11} {:>11} | {:<10} {:>8} {:>10}  [MISS] {}",
+                            slug, *seed as i64, tx, tz, "-", "-", "-", diag_notes[ri].join(" | ")
+                        );
+                    }
                 }
             }
         }
         println!("{}", "-".repeat(106));
-        println!("GPU END-TO-END DISCOVERABILITY: {}/{} ({:.1}%)", ok_cnt, n_rows, 100.0 * ok_cnt as f64 / n_rows.max(1) as f64);
+        if crtq_cnt > 0 {
+            println!(
+                "GPU END-TO-END DISCOVERABILITY: {}/{} ({:.1}%) strict | {}/{} ({:.1}%) incl. CRT-Q (passes scan_crt at looser q)",
+                ok_cnt, n_rows, 100.0 * ok_cnt as f64 / n_rows.max(1) as f64,
+                ok_cnt + crtq_cnt, n_rows, 100.0 * (ok_cnt + crtq_cnt) as f64 / n_rows.max(1) as f64
+            );
+        } else {
+            println!("GPU END-TO-END DISCOVERABILITY: {}/{} ({:.1}%)", ok_cnt, n_rows, 100.0 * ok_cnt as f64 / n_rows.max(1) as f64);
+        }
 
         for m in [d_seeds, d_seeds_len, d_oct0a, d_oct0b, d_oct1a, d_oct1b, d_colls, d_colls_len, d_ovf] {
             (api.clReleaseMemObject)(m);

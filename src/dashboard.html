@@ -1,0 +1,1166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MYCELIUM — Biome Records Dashboard</title>
+<style>
+  :root {
+    --bg: #090d14;
+    --bg2: #0e1420;
+    --card: #121926;
+    --card2: #182234;
+    --card3: #1e2a40;
+    --border: #25324a;
+    --border2: #314262;
+    --text: #e8effa;
+    --muted: #8b9db8;
+    --dim: #5e7190;
+    --accent: #38bdf8;
+    --green: #22c55e;
+    --gold: #f59e0b;
+    --gold-hi: #fde047;
+    --purple: #a855f7;
+    --red: #ef4444;
+    --cyan: #06b6d4;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    line-height: 1.45;
+  }
+  .wrap { max-width: 1520px; margin: 0 auto; padding: 18px 20px 64px; }
+
+  /* Header */
+  .topbar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px; margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .dot {
+    width: 11px; height: 11px; border-radius: 50%; background: var(--green);
+    box-shadow: 0 0 12px var(--green); animation: pulse 2s infinite; flex-shrink: 0;
+  }
+  .dot.warn { background: var(--gold); box-shadow: 0 0 12px var(--gold); }
+  .dot.err { background: var(--red); box-shadow: 0 0 12px var(--red); animation: none; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+  h1 { margin: 0; font-size: 19px; letter-spacing: 0.3px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .mode-badge {
+    font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+    background: rgba(56,189,248,0.14); color: var(--accent); border: 1px solid rgba(56,189,248,0.32);
+    letter-spacing: 0.4px;
+  }
+  .sub { font-size: 12px; color: var(--muted); }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  button, select, input {
+    background: var(--card2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 11px; font-size: 13px; outline: none;
+    font-family: inherit;
+  }
+  button { cursor: pointer; font-weight: 600; transition: border-color 0.15s, background 0.15s; }
+  button:hover { border-color: var(--accent); background: var(--card3); }
+  button.btn-sm { padding: 4px 9px; font-size: 12px; border-radius: 6px; }
+  button.btn-accent { background: rgba(56,189,248,0.14); border-color: rgba(56,189,248,0.4); color: var(--accent); }
+  button.btn-accent:hover { background: rgba(56,189,248,0.24); }
+  input:focus, select:focus { border-color: var(--accent); }
+
+  /* Source status chips */
+  .sources-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px;
+  }
+  .src-chip {
+    display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 999px;
+    font-size: 12px; color: var(--text);
+  }
+  .src-chip .sdot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+  .src-chip.err .sdot { background: var(--red); }
+  .src-chip.err { border-color: rgba(239,68,68,0.45); color: #fca5a5; }
+  .src-chip .smeta { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .src-editor {
+    background: var(--card); border: 1px solid var(--border2); border-radius: 12px;
+    padding: 14px 16px; margin-bottom: 14px; display: none;
+  }
+  .src-editor.open { display: block; }
+  .src-editor textarea {
+    width: 100%; min-height: 76px; background: var(--bg2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px;
+    resize: vertical; outline: none; margin: 8px 0;
+  }
+
+  /* KPI Strip */
+  .stats {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 10px; margin-bottom: 14px;
+  }
+  .stat {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 13px 15px;
+  }
+  .stat.wr-box {
+    border-color: rgba(245,158,11,0.55);
+    background: linear-gradient(135deg, rgba(245,158,11,0.12), var(--card));
+  }
+  .stat .k { font-size: 11px; text-transform: uppercase; letter-spacing: 0.7px; color: var(--muted); }
+  .stat .v { font-size: 23px; font-weight: 750; margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .stat .s { font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Collapsible GPU Fleet strip */
+  .gpu-section { margin-bottom: 14px; }
+  .gpu-toggle {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted);
+    cursor: pointer; user-select: none; margin-bottom: 8px;
+  }
+  .gpu-toggle:hover { color: var(--text); }
+  .gpus {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(255px, 1fr)); gap: 8px;
+  }
+  .gpus.collapsed { display: none; }
+  .gpu {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 9px 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .gpu .name { font-weight: 600; font-size: 12.5px; }
+  .gpu .meta { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .gpu .rate { text-align: right; font-weight: 700; color: var(--accent); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  /* Tabs */
+  .tabs-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px; margin-bottom: 12px;
+  }
+  .tabs {
+    display: inline-flex; background: var(--card); border: 1px solid var(--border);
+    border-radius: 11px; padding: 4px; gap: 4px;
+  }
+  .tab {
+    background: transparent; border: 1px solid transparent; border-radius: 8px;
+    padding: 8px 16px; font-size: 13.5px; font-weight: 700; color: var(--muted);
+    display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+    transition: all 0.15s;
+  }
+  .tab:hover { color: var(--text); background: rgba(255,255,255,0.03); border-color: transparent; }
+  .tab.active {
+    background: var(--card3); color: var(--text);
+    border-color: rgba(56,189,248,0.45);
+    box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+  }
+  .tab-count {
+    font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px;
+    background: rgba(139,157,184,0.14); color: var(--muted); font-variant-numeric: tabular-nums;
+  }
+  .tab.active .tab-count { background: rgba(56,189,248,0.18); color: var(--accent); }
+  .tab-wr {
+    font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px;
+    background: rgba(245,158,11,0.22); color: #fbbf24; border: 1px solid rgba(245,158,11,0.45);
+  }
+
+  /* Main layout */
+  .grid2 { display: grid; grid-template-columns: 1fr 345px; gap: 16px; align-items: start; }
+  @media (max-width: 1160px) { .grid2 { grid-template-columns: 1fr; } }
+
+  .panel {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
+  }
+  .panel-hd {
+    padding: 11px 15px; border-bottom: 1px solid var(--border);
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .panel-hd h2 {
+    margin: 0; font-size: 13px; letter-spacing: 0.45px; text-transform: uppercase; color: var(--muted);
+  }
+
+  /* Pills & bars */
+  .pill {
+    display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    background: rgba(56,189,248,0.13); color: var(--accent); border: 1px solid rgba(56,189,248,0.28);
+    white-space: nowrap;
+  }
+  .pill.wr { background: rgba(245,158,11,0.2); color: #fbbf24; border-color: rgba(245,158,11,0.55); }
+  .pill.close { background: rgba(168,85,247,0.18); color: #c084fc; border-color: rgba(168,85,247,0.45); }
+  .pill.strong { background: rgba(34,197,94,0.15); color: #4ade80; border-color: rgba(34,197,94,0.35); }
+  .pill.idle { background: rgba(139,157,184,0.1); color: var(--muted); border-color: var(--border); }
+  .pill.pod { background: rgba(6,182,212,0.12); color: #67e8f9; border-color: rgba(6,182,212,0.3); font-size: 10.5px; padding: 1px 6px; }
+  .pill.orig { background: rgba(168,85,247,0.14); color: #d8b4fe; border-color: rgba(168,85,247,0.35); font-size: 10.5px; padding: 1px 6px; }
+
+  /* Biome leaderboard table */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th {
+    text-align: left; padding: 9px 11px; font-size: 11px; text-transform: uppercase;
+    letter-spacing: 0.5px; color: var(--muted); background: #101723;
+    border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 2;
+    white-space: nowrap;
+  }
+  td {
+    padding: 8px 11px; border-bottom: 1px solid rgba(37,50,74,0.55);
+    font-variant-numeric: tabular-nums; vertical-align: middle;
+  }
+  tr.biome-row { cursor: pointer; transition: background 0.12s; }
+  tr.biome-row:hover td { background: rgba(56,189,248,0.06); }
+  tr.biome-row.is-wr td { background: rgba(245,158,11,0.075); }
+  tr.biome-row.is-wr:hover td { background: rgba(245,158,11,0.13); }
+  tr.biome-row.expanded td { background: rgba(56,189,248,0.09); border-bottom-color: transparent; }
+
+  .chev {
+    display: inline-block; width: 16px; color: var(--muted); transition: transform 0.15s, color 0.15s;
+    font-size: 11px; user-select: none;
+  }
+  tr.biome-row.expanded .chev { transform: rotate(90deg); color: var(--accent); }
+  .bname { display: inline-flex; align-items: center; gap: 6px; }
+  .rec-cnt {
+    font-size: 11px; color: var(--muted); background: var(--card2);
+    border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; font-weight: 600;
+  }
+  .rec-cnt.has { color: var(--text); border-color: var(--border2); }
+
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+  .bar-wrap {
+    width: 82px; height: 7px; background: #1c2638; border-radius: 99px;
+    overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 6px;
+  }
+  .bar { height: 100%; background: var(--accent); border-radius: 99px; }
+  .bar.wr { background: linear-gradient(90deg, #f59e0b, #fde047); }
+  .bar.close { background: var(--purple); }
+  .bar.strong { background: var(--green); }
+  .copy {
+    cursor: pointer; padding: 2px 6px; border-radius: 5px; border: 1px solid transparent;
+    transition: background 0.12s, border-color 0.12s; display: inline-block;
+  }
+  .copy:hover { background: var(--card3); border-color: var(--border2); }
+
+  /* Expanded Biome Records Drawer */
+  tr.detail-row td {
+    padding: 0; background: #0c121c; border-bottom: 1px solid var(--border2);
+  }
+  .detail-box {
+    padding: 14px 16px 16px 28px;
+    border-left: 3px solid var(--accent);
+  }
+  .detail-box.wr { border-left-color: var(--gold); }
+  .detail-head {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 10px; margin-bottom: 10px;
+  }
+  .detail-title { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .detail-metrics {
+    display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted);
+  }
+  .detail-metrics strong { color: var(--text); }
+  .cross-btn {
+    font-size: 11.5px; padding: 4px 10px; border-radius: 999px;
+    background: rgba(168,85,247,0.12); border: 1px solid rgba(168,85,247,0.35); color: #d8b4fe;
+  }
+  .cross-btn:hover { background: rgba(168,85,247,0.22); border-color: #c084fc; }
+
+  .rec-table-wrap {
+    max-height: 360px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--bg2);
+  }
+  .rec-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .rec-table th {
+    position: sticky; top: 0; background: #131c2b; padding: 7px 10px; font-size: 10.5px;
+  }
+  .rec-table td {
+    padding: 6px 10px; border-bottom: 1px solid rgba(37,50,74,0.45);
+  }
+  .rec-table tr:last-child td { border-bottom: none; }
+  .rec-table tr.top1 td { background: rgba(56,189,248,0.06); }
+  .rec-table tr.rec-wr td { background: rgba(245,158,11,0.09); }
+  .rank-badge {
+    display: inline-block; min-width: 26px; text-align: center; padding: 1px 6px;
+    border-radius: 6px; font-weight: 700; font-size: 11px; background: var(--card2); color: var(--muted);
+  }
+  .rank-badge.r1 { background: rgba(245,158,11,0.22); color: #fbbf24; border: 1px solid rgba(245,158,11,0.45); }
+  .rank-badge.r2 { background: rgba(148,163,184,0.2); color: #e2e8f0; }
+  .rank-badge.r3 { background: rgba(180,83,9,0.22); color: #fdba74; }
+  .empty-recs {
+    padding: 16px; color: var(--muted); font-size: 12.5px; text-align: center;
+    border: 1px dashed var(--border); border-radius: 8px; background: rgba(255,255,255,0.01);
+  }
+
+  /* Events feed */
+  .events { max-height: 780px; overflow-y: auto; padding: 8px 10px; }
+  .ev {
+    padding: 8px 10px; border-bottom: 1px solid rgba(37,50,74,0.55); font-size: 12px;
+    cursor: pointer; border-radius: 8px; transition: background 0.12s;
+  }
+  .ev:hover { background: rgba(56,189,248,0.07); }
+  .ev:last-child { border-bottom: none; }
+  .ev.wr {
+    background: rgba(245,158,11,0.09); border: 1px solid rgba(245,158,11,0.35);
+    margin-bottom: 5px;
+  }
+
+  .toast {
+    position: fixed; bottom: 18px; right: 18px; background: #172338; color: #fff;
+    border: 1px solid var(--accent); padding: 8px 14px; border-radius: 8px;
+    font-size: 13px; opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 99;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand">
+      <div class="dot" id="dot"></div>
+      <div>
+        <h1>
+          MYCELIUM — Biome Records
+          <span class="mode-badge" id="modeBadge">LOADING...</span>
+        </h1>
+        <div class="sub" id="subline">Connecting to fleet sources...</div>
+      </div>
+    </div>
+    <div class="controls">
+      <select id="intervalSel" title="Auto-refresh interval">
+        <option value="10000">Auto: 10s</option>
+        <option value="20000" selected>Auto: 20s</option>
+        <option value="60000">Auto: 60s</option>
+        <option value="0">Auto: Off</option>
+      </select>
+      <button onclick="refresh()">Refresh</button>
+      <button onclick="toggleSourceEditor()">Sources</button>
+      <button class="btn-accent" onclick="downloadMergedLog()">Export Log</button>
+    </div>
+  </div>
+
+  <div class="sources-bar" id="sourcesBar"></div>
+  <div class="src-editor" id="srcEditor">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <strong style="font-size:13px">Connected Pod / Log Sources</strong>
+      <span class="sub">One per line: <code>label=https://pod-url</code> (or leave empty for same-origin fleet node)</span>
+    </div>
+    <textarea id="srcInput" spellcheck="false"></textarea>
+    <div class="controls">
+      <button class="btn-accent btn-sm" onclick="applySources()">Save &amp; Refresh</button>
+      <button class="btn-sm" onclick="resetSources()">Reset to Server Default</button>
+      <button class="btn-sm" onclick="toggleSourceEditor()">Close</button>
+    </div>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="gpu-section" id="gpuSection" style="display:none">
+    <div class="gpu-toggle" onclick="toggleGpus()">
+      <span id="gpuArrow">▸</span>
+      <span id="gpuSummary">Active GPUs</span>
+    </div>
+    <div class="gpus collapsed" id="gpus"></div>
+  </div>
+
+  <div class="tabs-bar">
+    <div class="tabs" role="tablist">
+      <button class="tab active" id="tab-overall" role="tab" onclick="setTab('overall')">
+        <span>Overall (±30M)</span>
+        <span class="tab-count" id="tabOverallCnt">0/56</span>
+        <span class="tab-wr" id="tabOverallWr" style="display:none">0 WR</span>
+      </button>
+      <button class="tab" id="tab-origin" role="tab" onclick="setTab('origin')">
+        <span>(0, 0) Origin</span>
+        <span class="tab-count" id="tabOriginCnt">0/56</span>
+        <span class="tab-wr" id="tabOriginWr" style="display:none">0 WR</span>
+      </button>
+    </div>
+    <div class="controls">
+      <input id="search" type="text" placeholder="Filter biome..." oninput="render()" />
+      <select id="filterMode" onchange="render()">
+        <option value="all">All 56 Biomes</option>
+        <option value="wr">WRs Broken Only</option>
+        <option value="50">50%+ of WR</option>
+        <option value="found">Has Records</option>
+        <option value="missing">No Records Yet</option>
+      </select>
+      <select id="sortMode" onchange="render()">
+        <option value="pct">Sort: % of WR</option>
+        <option value="area">Sort: Best Area</option>
+        <option value="wr">Sort: WR Target</option>
+        <option value="count">Sort: Record Count</option>
+        <option value="name">Sort: Biome Name</option>
+      </select>
+      <button class="btn-sm" onclick="collapseAll()">Collapse All</button>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="panel">
+      <div class="panel-hd">
+        <h2 id="tableTitle">Overall (±30M) — All 56 Overworld Biomes</h2>
+        <span class="sub" id="tableHint">Click any biome row to inspect all best records so far</span>
+      </div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Biome</th>
+              <th>Current Record</th>
+              <th>WR Target</th>
+              <th>Progress</th>
+              <th>Best Seed</th>
+              <th>Coords (/tp)</th>
+              <th>Records</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-hd">
+        <h2>Recent Breakthroughs</h2>
+        <select id="evFilter" onchange="render()" style="padding:3px 7px;font-size:11.5px">
+          <option value="tab">Active Tab</option>
+          <option value="all">Both Tabs</option>
+          <option value="wr">WRs Only</option>
+        </select>
+      </div>
+      <div class="events" id="events"></div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast">Copied!</div>
+
+<script>
+let CATALOG = [];
+let CATALOG_MAP = new Map();
+let SERVER_SOURCES = [];
+let SOURCES = [];
+let ACTIVE_TAB = 'overall'; // 'overall' | 'origin'
+let EXPANDED = new Set();
+let GPUS_OPEN = false;
+let STATE = null;
+let TIMER = null;
+let DEFAULT_LARGE = true;
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+function fmtArea(a) {
+  if (!a || a <= 0) return '-';
+  if (a >= 1e9) return (a / 1e9).toFixed(3) + 'B';
+  if (a >= 1e6) return (a / 1e6).toFixed(3) + 'm';
+  return (a / 1e3).toFixed(1) + 'k';
+}
+function fmtSeeds(n) {
+  if (!n) return '0';
+  if (n >= 1e15) return (n / 1e15).toFixed(3) + 'Q';
+  if (n >= 1e12) return (n / 1e12).toFixed(2) + 'T';
+  if (n >= 1e9) return (n / 1e9).toFixed(1) + 'B';
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
+  return String(n);
+}
+function fmtTime(s) {
+  s = Math.floor(s || 0);
+  const h = String(Math.floor(s / 3600)).padStart(2, '0');
+  const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+  const sec = String(s % 60).padStart(2, '0');
+  return `${h}:${m}:${sec}`;
+}
+function copyText(ev, txt, label) {
+  if (ev) ev.stopPropagation();
+  navigator.clipboard.writeText(txt).then(() => {
+    const t = document.getElementById('toast');
+    t.textContent = 'Copied ' + label;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 1400);
+  });
+}
+
+function parseLogLines(text, sourceLabel) {
+  const out = [];
+  if (!text) return out;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const isOrig = line.startsWith('NEW_ORIG_BEST ') || line.startsWith('NEW_ORIG_WR ');
+    const isWorld = line.startsWith('NEW_BEST ') || line.startsWith('NEW_WR ');
+    if (!isOrig && !isWorld) continue;
+
+    const rec = {
+      tag: line.split(/\s+/, 1)[0],
+      origin: isOrig,
+      slug: '',
+      lb: null,
+      y: 256,
+      seed: '0',
+      x: 0,
+      z: 0,
+      area: 0,
+      cells: 0,
+      dims: '',
+      wr: 0,
+      pct: 0,
+      t: 0,
+      source: sourceLabel,
+      raw: line,
+    };
+    for (const tok of line.split(/\s+/).slice(1)) {
+      const eq = tok.indexOf('=');
+      if (eq < 0) continue;
+      const k = tok.slice(0, eq);
+      const v = tok.slice(eq + 1);
+      switch (k) {
+        case 'biome': rec.slug = v; break;
+        case 'lb': rec.lb = (v === 'true'); break;
+        case 'origin': rec.origin = (v === 'true'); break;
+        case 'y': rec.y = parseInt(v, 10) || 256; break;
+        case 'seed': rec.seed = v; break;
+        case 'x': rec.x = parseInt(v, 10) || 0; break;
+        case 'z': rec.z = parseInt(v, 10) || 0; break;
+        case 'area': rec.area = parseInt(v, 10) || 0; break;
+        case 'cells': rec.cells = parseInt(v, 10) || 0; break;
+        case 'dims': rec.dims = v; break;
+        case 'wr': rec.wr = parseInt(v, 10) || 0; break;
+        case 'pct': rec.pct = parseFloat(v.replace('%', '')) || 0; break;
+        case 't': rec.t = parseFloat(v.replace('s', '')) || 0; break;
+      }
+    }
+    if (rec.slug && rec.area > 0) out.push(rec);
+  }
+  return out;
+}
+
+function getWrTarget(slug, large, origin) {
+  const c = CATALOG_MAP.get(slug);
+  if (!c) return 0;
+  if (large) return origin ? c.wr_lb_00 : c.wr_lb;
+  return origin ? c.wr_sb_00 : c.wr_sb;
+}
+
+async function fetchSource(src) {
+  const res = {
+    label: src.label,
+    url: src.url || '',
+    kind: src.kind || 'pod',
+    ok: false,
+    error: '',
+    status: null,
+    records: [],
+  };
+  try {
+    if (res.kind === 'log') {
+      const r = await fetch(src.url, { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const txt = await r.text();
+      res.records = parseLogLines(txt, src.label);
+      res.ok = true;
+      return res;
+    }
+    const base = (src.url || '').replace(/\/+$/, '');
+    const [sr, lr] = await Promise.all([
+      fetch(base + '/api/status', { cache: 'no-store' }),
+      fetch(base + '/api/log', { cache: 'no-store' }).catch(() => null),
+    ]);
+    if (!sr.ok) throw new Error('status HTTP ' + sr.status);
+    res.status = await sr.json();
+    if (lr && lr.ok) {
+      res.records = parseLogLines(await lr.text(), src.label);
+    }
+    res.ok = true;
+  } catch (e) {
+    res.error = e.message || String(e);
+  }
+  return res;
+}
+
+function aggregate(results) {
+  let large = DEFAULT_LARGE;
+  let unbounded = false;
+  let foundMode = false;
+  let aggBps = 0;
+  let totRaw = 0;
+  let maxElapsed = 0;
+  let totalRate = 0;
+  let totalSpend = 0;
+  let crtTotal = 0;
+  let verifiedTotal = 0;
+  const gpus = [];
+
+  for (const r of results) {
+    if (!r.ok || !r.status) continue;
+    const s = r.status;
+    if (!foundMode) {
+      large = !!s.large_biomes;
+      unbounded = !!s.unbounded;
+      foundMode = true;
+    }
+    aggBps += Number(s.agg_bps || 0);
+    totRaw += Number(s.tot_raw || 0);
+    maxElapsed = Math.max(maxElapsed, Number(s.elapsed_secs || 0));
+    totalRate += Number(s.hourly_rate || 0);
+    totalSpend += Number(s.est_spend || 0);
+    crtTotal += Number(s.crt_total || 0);
+    verifiedTotal += Number(s.verified_total || 0);
+    for (const g of (s.gpus || [])) {
+      gpus.push({ ...g, source: r.label });
+    }
+  }
+  if (!foundMode) {
+    for (const r of results) {
+      const hit = r.records.find(x => x.lb !== null);
+      if (hit) { large = hit.lb; break; }
+    }
+  }
+
+  // Ensure every biome from catalog or /api/status exists
+  const biomeMeta = new Map();
+  for (const c of CATALOG) {
+    biomeMeta.set(c.slug, { slug: c.slug, name: c.name, y: c.y });
+  }
+  for (const r of results) {
+    if (!r.ok || !r.status) continue;
+    for (const b of (r.status.biomes || [])) {
+      if (!biomeMeta.has(b.slug)) {
+        biomeMeta.set(b.slug, { slug: b.slug, name: b.name, y: b.y });
+      }
+    }
+  }
+
+  const byTab = { overall: new Map(), origin: new Map() };
+  const dedupe = new Map(); // key -> record
+
+  function addRecord(rec) {
+    if (!rec.slug || !rec.area || rec.area <= 0) return;
+    if (rec.lb !== null && rec.lb !== large) return;
+    const tabKey = rec.origin ? 'origin' : 'overall';
+    const wr = getWrTarget(rec.slug, large, rec.origin) || rec.wr || 1;
+    const pct = (100 * rec.area) / wr;
+    const is_wr = rec.area > wr;
+    const key = `${tabKey}|${rec.slug}|${rec.seed}|${rec.x}|${rec.z}|${rec.area}`;
+    const existing = dedupe.get(key);
+    if (existing) {
+      if (!existing.dims && rec.dims) existing.dims = rec.dims;
+      if (!existing.cells && rec.cells) existing.cells = rec.cells;
+      if (!existing.sources.includes(rec.source)) existing.sources.push(rec.source);
+      return;
+    }
+    const item = {
+      slug: rec.slug,
+      origin: rec.origin,
+      y: rec.y,
+      seed: String(rec.seed),
+      x: rec.x,
+      z: rec.z,
+      area: rec.area,
+      cells: rec.cells || Math.round(rec.area / 16),
+      dims: rec.dims || '',
+      wr,
+      pct,
+      is_wr,
+      t: rec.t || 0,
+      sources: [rec.source],
+      raw: rec.raw || '',
+    };
+    dedupe.set(key, item);
+    if (!byTab[tabKey].has(rec.slug)) byTab[tabKey].set(rec.slug, []);
+    byTab[tabKey].get(rec.slug).push(item);
+  }
+
+  for (const r of results) {
+    if (!r.ok) continue;
+    for (const rec of r.records) addRecord(rec);
+    // Also merge leaders from /api/status in case log hasn't flushed or was trimmed
+    if (r.status && Array.isArray(r.status.biomes)) {
+      for (const b of r.status.biomes) {
+        if (b.area > 0) {
+          addRecord({
+            slug: b.slug, origin: false, lb: large, y: b.y,
+            seed: b.seed, x: b.x, z: b.z, area: b.area,
+            wr: b.wr, t: b.t || 0, source: r.label,
+          });
+        }
+        if (b.orig_area > 0) {
+          addRecord({
+            slug: b.slug, origin: true, lb: large, y: b.orig_y ?? b.y,
+            seed: b.orig_seed, x: 0, z: 0, area: b.orig_area,
+            wr: b.wr_orig || 0, t: b.orig_t || 0, source: r.label,
+          });
+        }
+      }
+    }
+  }
+
+  function buildTabData(tabKey) {
+    const isOrig = tabKey === 'origin';
+    const rows = [];
+    let populated = 0;
+    let wrBroken = 0;
+    let totalRecords = 0;
+    let pctSum = 0;
+    let hottest = null;
+
+    for (const meta of biomeMeta.values()) {
+      const recs = (byTab[tabKey].get(meta.slug) || []).slice();
+      recs.sort((a, b) => (b.area - a.area) || (a.t - b.t));
+      const wr = getWrTarget(meta.slug, large, isOrig) || (recs[0] ? recs[0].wr : 0);
+      const best = recs[0] || null;
+      const area = best ? best.area : 0;
+      const pct = best && wr > 0 ? (100 * area) / wr : 0;
+      const isWr = best && wr > 0 ? area > wr : false;
+
+      if (best) {
+        populated++;
+        if (isWr) wrBroken++;
+        totalRecords += recs.length;
+        pctSum += pct;
+        if (!hottest || pct > hottest.pct) {
+          hottest = { name: meta.name, slug: meta.slug, pct, area, isWr };
+        }
+      }
+      rows.push({
+        slug: meta.slug,
+        name: meta.name,
+        y: best ? best.y : meta.y,
+        wr,
+        best,
+        area,
+        pct,
+        isWr,
+        records: recs,
+      });
+    }
+    return { rows, populated, totalBiomes: rows.length, wrBroken, totalRecords, avgPct: populated ? pctSum / populated : 0, hottest };
+  }
+
+  const overall = buildTabData('overall');
+  const origin = buildTabData('origin');
+
+  // Recent breakthroughs across all parsed records (sorted newest elapsed time descending)
+  const allRecs = Array.from(dedupe.values());
+  allRecs.sort((a, b) => (b.t - a.t) || (b.pct - a.pct));
+
+  return {
+    large,
+    unbounded,
+    aggBps,
+    totRaw,
+    maxElapsed,
+    totalRate,
+    totalSpend,
+    crtTotal,
+    verifiedTotal,
+    gpus,
+    results,
+    tabs: { overall, origin },
+    recent: allRecs.slice(0, 80),
+    allRecs,
+  };
+}
+
+function setTab(tab) {
+  ACTIVE_TAB = tab;
+  document.getElementById('tab-overall').classList.toggle('active', tab === 'overall');
+  document.getElementById('tab-origin').classList.toggle('active', tab === 'origin');
+  render();
+}
+
+function toggleBiome(slug) {
+  if (EXPANDED.has(slug)) EXPANDED.delete(slug);
+  else EXPANDED.add(slug);
+  render();
+}
+
+function collapseAll() {
+  EXPANDED.clear();
+  render();
+}
+
+function jumpToBiome(slug, isOrigin) {
+  ACTIVE_TAB = isOrigin ? 'origin' : 'overall';
+  document.getElementById('tab-overall').classList.toggle('active', ACTIVE_TAB === 'overall');
+  document.getElementById('tab-origin').classList.toggle('active', ACTIVE_TAB === 'origin');
+  document.getElementById('search').value = '';
+  document.getElementById('filterMode').value = 'all';
+  EXPANDED.add(slug);
+  render();
+  const el = document.getElementById('row-' + slug);
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function toggleGpus() {
+  GPUS_OPEN = !GPUS_OPEN;
+  document.getElementById('gpus').classList.toggle('collapsed', !GPUS_OPEN);
+  document.getElementById('gpuArrow').textContent = GPUS_OPEN ? '▾' : '▸';
+}
+
+function toggleSourceEditor() {
+  const ed = document.getElementById('srcEditor');
+  ed.classList.toggle('open');
+  if (ed.classList.contains('open')) {
+    document.getElementById('srcInput').value = SOURCES
+      .filter(s => s.kind !== 'log')
+      .map(s => s.url ? `${s.label}=${s.url}` : '')
+      .filter(Boolean)
+      .join('\n');
+  }
+}
+
+function applySources() {
+  const lines = document.getElementById('srcInput').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  if (lines.length === 0) {
+    SOURCES = [{ label: 'local', url: '', kind: 'pod' }];
+  } else {
+    SOURCES = lines.map((line, i) => {
+      const eq = line.indexOf('=');
+      if (eq > 0 && !line.slice(0, eq).includes('://')) {
+        return { label: line.slice(0, eq).trim(), url: line.slice(eq + 1).trim(), kind: 'pod' };
+      }
+      return { label: `pod${i}`, url: line, kind: 'pod' };
+    });
+  }
+  try { localStorage.setItem('mycelium_dashboard_sources', JSON.stringify(SOURCES)); } catch (_) {}
+  document.getElementById('srcEditor').classList.remove('open');
+  refresh();
+}
+
+function resetSources() {
+  try { localStorage.removeItem('mycelium_dashboard_sources'); } catch (_) {}
+  SOURCES = SERVER_SOURCES.slice();
+  document.getElementById('srcEditor').classList.remove('open');
+  refresh();
+}
+
+function downloadMergedLog() {
+  if (!STATE) return;
+  const lines = STATE.allRecs
+    .slice()
+    .sort((a, b) => (a.slug.localeCompare(b.slug)) || (Number(a.origin) - Number(b.origin)) || (b.area - a.area))
+    .map(r => {
+      if (r.raw) return `${r.raw} source=${r.sources.join(',')}`;
+      const tag = r.origin ? (r.is_wr ? 'NEW_ORIG_WR' : 'NEW_ORIG_BEST') : (r.is_wr ? 'NEW_WR' : 'NEW_BEST');
+      return `${tag} biome=${r.slug} lb=${STATE.large} origin=${r.origin} y=${r.y} seed=${r.seed} x=${r.x} z=${r.z} area=${r.area} cells=${r.cells} dims=${r.dims || '0x0'} wr=${r.wr} pct=${r.pct.toFixed(2)}% t=${r.t.toFixed(1)}s source=${r.sources.join(',')}`;
+    });
+  const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `mycelium_records_${STATE.large ? 'lb' : 'sb'}_${new Date().toISOString().slice(0,16).replace(/[:T]/g,'-')}.log`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+}
+
+function renderDetailBox(row, otherRow, multiSource) {
+  const isOrig = ACTIVE_TAB === 'origin';
+  const catLabel = isOrig ? '(0, 0) Origin' : (STATE.unbounded ? 'Overall (Unbounded)' : 'Overall (±30M)');
+  const otherLabel = isOrig ? 'Overall' : '(0, 0) Origin';
+  const gap = row.best ? (row.area - row.wr) : -row.wr;
+  const gapStr = row.best
+    ? (gap > 0 ? `<strong style="color:#fbbf24">+${fmtArea(gap)} above WR!</strong>` : `<strong>${fmtArea(-gap)}</strong> to WR`)
+    : `<strong>${fmtArea(row.wr)}</strong> target`;
+
+  const otherBtn = otherRow && otherRow.best
+    ? `<button class="cross-btn" onclick="event.stopPropagation(); jumpToBiome('${row.slug}', ${!isOrig})">${otherLabel}: ${fmtArea(otherRow.area)} (${otherRow.pct.toFixed(1)}%) · ${otherRow.records.length} rec${otherRow.records.length === 1 ? '' : 's'} →</button>`
+    : `<button class="cross-btn" onclick="event.stopPropagation(); jumpToBiome('${row.slug}', ${!isOrig})">View ${otherLabel} (0 recs) →</button>`;
+
+  let bodyHtml = '';
+  if (row.records.length === 0) {
+    bodyHtml = `<div class="empty-recs">No verified ${catLabel} records logged for <strong>${esc(row.name)}</strong> yet — fleet is actively scanning.</div>`;
+  } else {
+    bodyHtml = `
+      <div class="rec-table-wrap">
+        <table class="rec-table">
+          <thead>
+            <tr>
+              <th>Rank</th>
+              <th>Area (blocks²)</th>
+              <th>Dimensions</th>
+              <th>% of WR</th>
+              <th>Seed (click to copy)</th>
+              <th>Coords / /tp</th>
+              ${multiSource ? '<th>Pod</th>' : ''}
+              <th>Found At</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${row.records.map((rec, idx) => {
+              const rankCls = idx === 0 ? 'r1' : (idx === 1 ? 'r2' : (idx === 2 ? 'r3' : ''));
+              const rowCls = rec.is_wr ? 'rec-wr' : (idx === 0 ? 'top1' : '');
+              const barCls = rec.is_wr ? 'wr' : (rec.pct >= 85 ? 'close' : (rec.pct >= 50 ? 'strong' : ''));
+              const bw = Math.min(100, Math.max(0, rec.pct));
+              const tpY = rec.y === 256 ? 120 : rec.y;
+              const tpCmd = `/tp @s ${rec.x} ${tpY} ${rec.z}`;
+              const srcBadges = rec.sources.map(s => `<span class="pill pod">${esc(s)}</span>`).join(' ');
+              return `<tr class="${rowCls}">
+                <td><span class="rank-badge ${rankCls}">#${idx + 1}</span>${rec.is_wr ? ' <span class="pill wr" style="margin-left:3px">WR</span>' : ''}</td>
+                <td><strong>${fmtArea(rec.area)}</strong> <span class="sub mono">(${rec.area.toLocaleString()})</span></td>
+                <td class="mono">${rec.dims ? esc(rec.dims) : '-'}<span class="sub"> ${rec.cells ? '· ' + rec.cells.toLocaleString() + 'c' : ''}</span></td>
+                <td><div class="bar-wrap" style="width:62px"><div class="bar ${barCls}" style="width:${bw}%"></div></div><span class="mono">${rec.pct.toFixed(2)}%</span></td>
+                <td><span class="mono copy" onclick="copyText(event, '${esc(rec.seed)}', 'seed')">${esc(rec.seed)}</span></td>
+                <td><span class="mono copy" title="Click to copy ${esc(tpCmd)}" onclick="copyText(event, '${esc(tpCmd)}', '/tp command')">(${rec.x.toLocaleString()}, ${rec.z.toLocaleString()})</span></td>
+                ${multiSource ? `<td>${srcBadges}</td>` : ''}
+                <td class="mono sub">${rec.t > 0 ? fmtTime(rec.t) : '-'}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="detail-box ${row.isWr ? 'wr' : ''}">
+      <div class="detail-head">
+        <div>
+          <div class="detail-title">
+            <span>${esc(row.name)}</span>
+            <span class="pill ${isOrig ? 'orig' : ''}">${catLabel}</span>
+            <span class="sub mono">${esc(row.slug)} · y=${row.y}</span>
+          </div>
+          <div class="detail-metrics" style="margin-top:4px">
+            <span>WR Target: <strong>${fmtArea(row.wr)}</strong> (${row.wr.toLocaleString()})</span>
+            <span>Best: <strong>${fmtArea(row.area)}</strong>${row.best ? ' (' + row.pct.toFixed(2) + '%)' : ''}</span>
+            <span>${gapStr}</span>
+            <span>History: <strong>${row.records.length}</strong> record${row.records.length === 1 ? '' : 's'}</span>
+          </div>
+        </div>
+        <div>${otherBtn}</div>
+      </div>
+      ${bodyHtml}
+    </div>
+  `;
+}
+
+function render() {
+  if (!STATE) return;
+  const s = STATE;
+  const multiSource = s.results.length > 1;
+  const okCount = s.results.filter(r => r.ok).length;
+
+  const dot = document.getElementById('dot');
+  dot.className = 'dot' + (okCount === 0 ? ' err' : (okCount < s.results.length ? ' warn' : ''));
+
+  const modeStr = (s.large ? 'LARGE BIOMES' : 'SMALL BIOMES') + ' · ' + (s.unbounded ? 'UNBOUNDED' : '±30M BORDER');
+  document.getElementById('modeBadge').textContent = modeStr;
+  document.getElementById('subline').textContent =
+    `${okCount}/${s.results.length} source(s) live · Updated ${new Date().toLocaleTimeString()} · CRT: ${s.crtTotal.toLocaleString()} · Verified: ${s.verifiedTotal.toLocaleString()}`;
+
+  // Source chips
+  document.getElementById('sourcesBar').innerHTML = s.results.map(r => {
+    if (!r.ok) {
+      return `<div class="src-chip err"><span class="sdot"></span><strong>${esc(r.label)}</strong><span class="smeta">${esc(r.error)}</span></div>`;
+    }
+    const bps = r.status ? `${Number(r.status.agg_bps || 0).toFixed(1)} B/s` : 'log';
+    const gcnt = r.status && r.status.gpus ? `${r.status.gpus.length} GPU` : '';
+    return `<div class="src-chip"><span class="sdot"></span><strong>${esc(r.label)}</strong><span class="smeta">${bps}${gcnt ? ' · ' + gcnt : ''} · ${r.records.length} recs</span></div>`;
+  }).join('');
+
+  // Tab labels & badges
+  const tOverall = s.tabs.overall;
+  const tOrigin = s.tabs.origin;
+  document.querySelector('#tab-overall span:first-child').textContent = s.unbounded ? 'Overall (Unbounded)' : 'Overall (±30M)';
+  document.getElementById('tabOverallCnt').textContent = `${tOverall.populated}/${tOverall.totalBiomes}`;
+  const oWrEl = document.getElementById('tabOverallWr');
+  oWrEl.style.display = tOverall.wrBroken > 0 ? 'inline-block' : 'none';
+  oWrEl.textContent = `${tOverall.wrBroken} WR`;
+
+  document.getElementById('tabOriginCnt').textContent = `${tOrigin.populated}/${tOrigin.totalBiomes}`;
+  const zWrEl = document.getElementById('tabOriginWr');
+  zWrEl.style.display = tOrigin.wrBroken > 0 ? 'inline-block' : 'none';
+  zWrEl.textContent = `${tOrigin.wrBroken} WR`;
+
+  const cur = s.tabs[ACTIVE_TAB];
+  const other = s.tabs[ACTIVE_TAB === 'overall' ? 'origin' : 'overall'];
+  const otherMap = new Map(other.rows.map(r => [r.slug, r]));
+  const activeLabel = ACTIVE_TAB === 'origin' ? '(0, 0) Origin' : (s.unbounded ? 'Overall (Unbounded)' : 'Overall (±30M)');
+  const otherLabel = ACTIVE_TAB === 'origin' ? 'Overall' : '(0, 0) Origin';
+
+  // KPI strip
+  const hottestHtml = cur.hottest
+    ? `<div class="stat"><div class="k">Closest / Top Biome</div><div class="v" style="color:${cur.hottest.isWr ? '#fbbf24' : 'var(--purple)'}">${cur.hottest.pct.toFixed(1)}%</div><div class="s">${esc(cur.hottest.name)} (${fmtArea(cur.hottest.area)})</div></div>`
+    : `<div class="stat"><div class="k">Closest / Top Biome</div><div class="v">-</div><div class="s">Waiting for hits</div></div>`;
+  const spendHtml = s.totalRate > 0
+    ? `<div class="stat"><div class="k">Est. Cloud Spend</div><div class="v">$${s.totalSpend.toFixed(2)}</div><div class="s">$${s.totalRate.toFixed(2)}/hr combined</div></div>`
+    : '';
+
+  document.getElementById('stats').innerHTML = `
+    <div class="stat"><div class="k">Combined Speed</div><div class="v" style="color:var(--accent)">${s.aggBps.toFixed(1)} B/s</div><div class="s">${s.gpus.length} GPU(s) · ${fmtSeeds(s.totRaw)} raw seeds</div></div>
+    <div class="stat"><div class="k">Biomes Found (${activeLabel})</div><div class="v">${cur.populated} / ${cur.totalBiomes}</div><div class="s">${cur.totalRecords.toLocaleString()} total records · Avg ${cur.avgPct.toFixed(1)}% WR</div></div>
+    <div class="stat wr-box"><div class="k">WRs Broken (${activeLabel})</div><div class="v" style="color:#fbbf24">${cur.wrBroken}</div><div class="s">${otherLabel}: ${other.wrBroken} WR · ${other.populated}/${other.totalBiomes} found</div></div>
+    ${hottestHtml}
+    <div class="stat"><div class="k">Elapsed</div><div class="v">${fmtTime(s.maxElapsed)}</div><div class="s">Exact MC-Measure 26.3</div></div>
+    ${spendHtml}
+  `;
+
+  // GPU bar
+  const gpuSec = document.getElementById('gpuSection');
+  if (s.gpus.length > 0) {
+    gpuSec.style.display = 'block';
+    const replays = s.gpus.reduce((a, g) => a + (g.replays || 0), 0);
+    document.getElementById('gpuSummary').textContent =
+      `Fleet GPUs (${s.gpus.length} active · ${s.aggBps.toFixed(1)} B/s combined · ${replays} replays) — click to ${GPUS_OPEN ? 'hide' : 'show'}`;
+    document.getElementById('gpus').innerHTML = s.gpus.map(g => `
+      <div class="gpu">
+        <div>
+          <div class="name">${multiSource ? `<span class="pill pod">${esc(g.source)}</span> ` : ''}GPU${g.id}: ${esc(g.name)}</div>
+          <div class="meta">${g.cus} SMs · <span class="pill">${esc(g.active_channel)}</span>${g.replays ? ` · <span style="color:var(--red)">${g.replays} replays</span>` : ''}</div>
+        </div>
+        <div class="rate">${Number(g.bps || 0).toFixed(1)} B/s<div class="meta">${fmtSeeds(g.raw_seeds)}</div></div>
+      </div>
+    `).join('');
+  } else {
+    gpuSec.style.display = 'none';
+  }
+
+  // Filter & sort table rows
+  const q = document.getElementById('search').value.trim().toLowerCase();
+  const fm = document.getElementById('filterMode').value;
+  const sm = document.getElementById('sortMode').value;
+
+  let rows = cur.rows.filter(r => {
+    if (q && !r.name.toLowerCase().includes(q) && !r.slug.toLowerCase().includes(q)) return false;
+    if (fm === 'wr' && !r.isWr) return false;
+    if (fm === '50' && r.pct < 50) return false;
+    if (fm === 'found' && !r.best) return false;
+    if (fm === 'missing' && r.best) return false;
+    return true;
+  });
+
+  rows.sort((a, b) => {
+    if (sm === 'area') return (b.area - a.area) || (b.pct - a.pct) || a.name.localeCompare(b.name);
+    if (sm === 'wr') return (b.wr - a.wr) || a.name.localeCompare(b.name);
+    if (sm === 'count') return (b.records.length - a.records.length) || (b.pct - a.pct);
+    if (sm === 'name') return a.name.localeCompare(b.name);
+    const pa = a.best ? a.pct : -1;
+    const pb = b.best ? b.pct : -1;
+    return (pb - pa) || (b.wr - a.wr) || a.name.localeCompare(b.name);
+  });
+
+  document.getElementById('tableTitle').textContent = `${activeLabel} — ${rows.length} of ${cur.totalBiomes} Biomes`;
+
+  document.getElementById('tbody').innerHTML = rows.map(r => {
+    const isExp = EXPANDED.has(r.slug);
+    const cls = r.isWr ? 'wr' : (r.pct >= 85 ? 'close' : (r.pct >= 50 ? 'strong' : (r.best ? '' : 'idle')));
+    const statusTxt = r.isWr ? 'NEW WR!' : (r.pct >= 85 ? 'CLOSE' : (r.pct >= 50 ? 'STRONG' : (r.best ? 'FOUND' : 'SEARCHING')));
+    const bw = Math.min(100, Math.max(0, r.pct));
+    const best = r.best;
+    const tpY = r.y === 256 ? 120 : r.y;
+    const tpCmd = best ? `/tp @s ${best.x} ${tpY} ${best.z}` : '';
+    const seedCell = best
+      ? `<span class="mono copy" onclick="copyText(event,'${esc(best.seed)}','seed')">${esc(best.seed)}</span>`
+      : `<span class="mono" style="color:var(--dim)">-</span>`;
+    const coordCell = best
+      ? `<span class="mono copy" title="Click to copy ${esc(tpCmd)}" onclick="copyText(event,'${esc(tpCmd)}','/tp command')">(${best.x.toLocaleString()}, ${best.z.toLocaleString()})</span>`
+      : `<span class="mono" style="color:var(--dim)">-</span>`;
+
+    const mainRow = `<tr id="row-${esc(r.slug)}" class="biome-row ${r.isWr ? 'is-wr' : ''} ${isExp ? 'expanded' : ''}" onclick="toggleBiome('${esc(r.slug)}')">
+      <td>
+        <div class="bname">
+          <span class="chev">▸</span>
+          <div>
+            <strong>${esc(r.name)}</strong>
+            <div class="sub mono">${esc(r.slug)} · y=${r.y}${best && multiSource ? ` · <span class="pill pod">${esc(best.sources.join(','))}</span>` : ''}</div>
+          </div>
+        </div>
+      </td>
+      <td><strong>${fmtArea(r.area)}</strong>${best && best.dims ? `<div class="sub mono">${esc(best.dims)}</div>` : ''}</td>
+      <td style="color:var(--muted)">${fmtArea(r.wr)}</td>
+      <td><div class="bar-wrap"><div class="bar ${cls}" style="width:${bw}%"></div></div><span class="mono">${best ? r.pct.toFixed(1) + '%' : '-'}</span></td>
+      <td>${seedCell}</td>
+      <td>${coordCell}</td>
+      <td><span class="rec-cnt ${r.records.length > 0 ? 'has' : ''}">${r.records.length}</span></td>
+      <td><span class="pill ${cls}">${statusTxt}</span></td>
+    </tr>`;
+
+    if (!isExp) return mainRow;
+    return mainRow + `<tr class="detail-row"><td colspan="8">${renderDetailBox(r, otherMap.get(r.slug), multiSource)}</td></tr>`;
+  }).join('');
+
+  // Recent breakthroughs
+  const evMode = document.getElementById('evFilter').value;
+  const evList = s.recent.filter(rec => {
+    if (evMode === 'wr') return rec.is_wr;
+    if (evMode === 'tab') return rec.origin === (ACTIVE_TAB === 'origin');
+    return true;
+  });
+  const evBox = document.getElementById('events');
+  if (evList.length === 0) {
+    evBox.innerHTML = `<div class="ev" style="color:var(--muted);cursor:default">No verified breakthroughs matching this filter yet...</div>`;
+  } else {
+    evBox.innerHTML = evList.slice(0, 50).map(rec => {
+      const meta = CATALOG_MAP.get(rec.slug);
+      const bname = meta ? meta.name : rec.slug;
+      return `<div class="ev ${rec.is_wr ? 'wr' : ''}" onclick="jumpToBiome('${esc(rec.slug)}', ${rec.origin})">
+        <div>
+          <span class="pill ${rec.is_wr ? 'wr' : 'strong'}">${rec.is_wr ? 'NEW WR' : 'BEST'}</span>
+          ${rec.origin ? '<span class="pill orig">0,0</span>' : ''}
+          ${multiSource ? `<span class="pill pod">${esc(rec.sources[0])}</span>` : ''}
+          <strong>${esc(bname)}</strong> — <strong>${fmtArea(rec.area)}</strong> (${rec.pct.toFixed(1)}%)
+        </div>
+        <div class="sub mono" style="margin-top:3px">seed=${esc(rec.seed)} @ (${rec.x.toLocaleString()}, ${rec.z.toLocaleString()})${rec.t > 0 ? ' · t=' + fmtTime(rec.t) : ''}</div>
+      </div>`;
+    }).join('');
+  }
+}
+
+async function refresh() {
+  if (SOURCES.length === 0) return;
+  const results = await Promise.all(SOURCES.map(fetchSource));
+  STATE = aggregate(results);
+  render();
+}
+
+function resetTimer() {
+  if (TIMER) clearInterval(TIMER);
+  const ms = parseInt(document.getElementById('intervalSel').value, 10);
+  if (ms > 0) TIMER = setInterval(refresh, ms);
+}
+
+async function init() {
+  try {
+    const cr = await fetch('/api/catalog', { cache: 'no-store' });
+    if (cr.ok) {
+      CATALOG = await cr.json();
+      CATALOG_MAP = new Map(CATALOG.map(c => [c.slug, c]));
+    }
+  } catch (_) {}
+
+  try {
+    const cf = await fetch('/api/config', { cache: 'no-store' });
+    if (cf.ok) {
+      const cfg = await cf.json();
+      if (typeof cfg.default_large === 'boolean') DEFAULT_LARGE = cfg.default_large;
+      if (Array.isArray(cfg.sources) && cfg.sources.length > 0) {
+        SERVER_SOURCES = cfg.sources;
+      }
+    }
+  } catch (_) {}
+
+  if (SERVER_SOURCES.length === 0) {
+    SERVER_SOURCES = [{ label: 'local', url: '', kind: 'pod' }];
+  }
+
+  // Allow URL override: ?pods=pod0=https://...,pod1=https://...
+  const params = new URLSearchParams(location.search);
+  const qPods = params.get('pods');
+  if (qPods) {
+    SOURCES = qPods.split(',').map(s => s.trim()).filter(Boolean).map((entry, i) => {
+      const eq = entry.indexOf('=');
+      if (eq > 0 && !entry.slice(0, eq).includes('://')) {
+        return { label: entry.slice(0, eq), url: entry.slice(eq + 1), kind: 'pod' };
+      }
+      return { label: `pod${i}`, url: entry, kind: 'pod' };
+    });
+  } else {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem('mycelium_dashboard_sources') || 'null'); } catch (_) {}
+    SOURCES = (Array.isArray(saved) && saved.length > 0) ? saved : SERVER_SOURCES.slice();
+  }
+
+  document.getElementById('intervalSel').addEventListener('change', resetTimer);
+  await refresh();
+  resetTimer();
+}
+
+init();
+</script>
+</body>
+</html>

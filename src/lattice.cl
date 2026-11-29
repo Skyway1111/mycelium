@@ -292,19 +292,28 @@ inline float eval_origin_score(
         tb[k] = bin_t(v[0][k]);
         cb[k] = bin_c_macro(v[1][k]);
         hb[k] = bin_h(v[2][k]);
-        // True MC mid-band land envelope: C > -0.14 (land/coast) & E in (-0.375, 0.55) (not peaks/swamp)!
-        land_ok[k] = (v[1][k] > -0.14f) && (v[3][k] > -0.375f) && (v[3][k] < 0.55f);
+        // True MC land envelope: C > -0.14 (land/coast) & E in (-0.42, 0.58) so plateaus/slopes/windswept aren't zeroed!
+        land_ok[k] = (v[1][k] > -0.14f) && (v[3][k] > -0.42f) && (v[3][k] < 0.58f);
     }
     int same_mid1 = land_ok[0] ? 1 : 0, same_tc1 = 1;
     bool ok_mid1[4], ok_mid2[4], ok_tc1[4], ok_tc2[4];
     for (uint k = 0u; k < 4u; k++) {
-        bool st1 = (tb[k + 1] == tb[0]), sc1 = (cb[k + 1] == cb[0]), sh1 = (hb[k + 1] == hb[0]);
+        bool st1 = (tb[k + 1] == tb[0]), sc1 = (cb[k + 1] == cb[0]);
+        // Multi-H-bin land biomes (Plains spans H 0..2, Savanna spans H 0..1, Forest/Taiga span H 2..3)
+        bool sh1 = (hb[k + 1] == hb[0])
+            || (tb[0] == 2 && hb[0] <= 2 && hb[k + 1] <= 2)
+            || (tb[0] == 3 && hb[0] <= 1 && hb[k + 1] <= 1)
+            || ((tb[0] == 1 || tb[0] == 2) && hb[0] >= 2 && hb[0] <= 3 && hb[k + 1] >= 2 && hb[k + 1] <= 3);
         ok_tc1[k] = st1 && sc1;
         ok_mid1[k] = land_ok[0] && land_ok[k + 1] && st1 && sh1;
         same_tc1 += ok_tc1[k] ? 1 : 0;
         same_mid1 += ok_mid1[k] ? 1 : 0;
 
-        bool st2 = (tb[k + 5] == tb[0]), sc2 = (cb[k + 5] == cb[0]), sh2 = (hb[k + 5] == hb[0]);
+        bool st2 = (tb[k + 5] == tb[0]), sc2 = (cb[k + 5] == cb[0]);
+        bool sh2 = (hb[k + 5] == hb[0])
+            || (tb[0] == 2 && hb[0] <= 2 && hb[k + 5] <= 2)
+            || (tb[0] == 3 && hb[0] <= 1 && hb[k + 5] <= 1)
+            || ((tb[0] == 1 || tb[0] == 2) && hb[0] >= 2 && hb[0] <= 3 && hb[k + 5] >= 2 && hb[k + 5] <= 3);
         ok_tc2[k] = st2 && sc2;
         ok_mid2[k] = land_ok[0] && land_ok[k + 5] && st2 && sh2;
     }
@@ -318,12 +327,12 @@ inline float eval_origin_score(
         }
     }
 
-    // Bucket 2: Extreme tails (centered OR quadrant at R2=2.5*R1)
+    // Bucket 2: Extreme tails (ALL 8 tails: T+, T-, C+, C-, H+, H-, E+, E- — both giant R2 and compact R1!)
     float sc2 = 0.0f;
-    const int   e_ni[7]  = { 0,     0,     1,     1,     2,     3,     3     };
-    const float e_sgn[7] = { 1.0f, -1.0f,  1.0f, -1.0f,  1.0f,  1.0f, -1.0f };
-    const float e_thr[7] = { 0.50f, 0.42f, 0.65f, 0.45f, 0.45f, 0.48f, 0.35f };
-    for (int ei = 0; ei < 7; ei++) {
+    const int   e_ni[8]  = { 0,     0,     1,     1,     2,     2,     3,     3     };
+    const float e_sgn[8] = { 1.0f, -1.0f,  1.0f, -1.0f,  1.0f, -1.0f,  1.0f, -1.0f };
+    const float e_thr[8] = { 0.48f, 0.42f, 0.48f, 0.45f, 0.32f, 0.32f, 0.44f, 0.24f };
+    for (int ei = 0; ei < 8; ei++) {
         int ni = e_ni[ei];
         float sgn = e_sgn[ei], thr = e_thr[ei];
         float c0 = sgn * v[ni][0];
@@ -344,6 +353,13 @@ inline float eval_origin_score(
         }
         if (eq > 0 || (n1 >= 4 && n2 >= 2)) {
             sc2 = fmax(sc2, 0.90f + 0.09f * (float)eq + 0.04f * (float)(n1 + n2 - 6) + 0.25f * (c0 - thr) - 0.15f * sp2[ni]);
+        } else if (n1 == 5 && sp1[ni] < 0.38f) {
+            // Compact extreme biome rescue (2M-15M biomes whose radius < R2=2560b, e.g. Bamboo/Flower/Pale/Windswept/Cherry/Meadow)
+            sc2 = fmax(sc2, 0.92f + 0.30f * (c0 - thr) - 0.35f * sp1[ni]);
+        } else if (n1 >= 4 && n2 >= 1 && sp1[ni] < 0.35f) {
+            sc2 = fmax(sc2, 0.87f + 0.28f * (c0 - thr) - 0.30f * sp1[ni]);
+        } else if (n1 >= 4 && c0 >= thr + 0.06f && sp1[ni] < 0.45f) {
+            sc2 = fmax(sc2, 0.86f + 0.25f * (c0 - thr) - 0.25f * sp1[ni]);
         }
     }
 
@@ -354,7 +370,7 @@ inline float eval_origin_score(
     }
 
     // Bucket 0: Giant Mid-Band Land (Forest, Plains, Savanna, Birch, OGBF, Jungle, Sparse Jungle, Taiga, Beach)
-    // Matches true Minecraft (T_bin, H_bin) + land envelope (C > -0.14, E in (-0.375, 0.55)), penalizing T+H spread only!
+    // Matches true Minecraft (T_bin, merged H_bin) + land envelope, penalizing T+H spread only!
     float sc0 = 0.0f;
     if (land_ok[0]) {
         float sp_th = sp2[0] + sp2[2];
@@ -362,7 +378,7 @@ inline float eval_origin_score(
             sc0 = 1.02f + 0.12f * (float)quad_mid + 0.05f * (float)(same_mid1 + same_mid2 - 6) - 0.30f * sp_th;
         } else if (same_mid1 >= 4 && same_mid2 >= 2) {
             sc0 = 0.96f + 0.05f * (float)(same_mid1 + same_mid2 - 6) - 0.30f * sp_th;
-        } else if (same_mid1 == 5 && (sp1[0] + sp1[2]) < 0.24f) {
+        } else if (same_mid1 == 5 && (sp1[0] + sp1[2]) < 0.32f) {
             sc0 = 1.16f - 0.65f * (sp1[0] + sp1[2]);
         }
     }

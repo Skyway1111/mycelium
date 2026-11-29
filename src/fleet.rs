@@ -853,15 +853,19 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
     let n_all = ALL_BIOMES.len();
     let best_exact_area: Arc<Vec<AtomicU64>> = Arc::new((0..n_all).map(|_| AtomicU64::new(0)).collect());
     let claimed_coarse: Arc<Vec<AtomicU64>> = Arc::new((0..n_all).map(|_| AtomicU64::new(0)).collect());
+    let in_flight_exact: Arc<Vec<AtomicU64>> = Arc::new((0..n_all).map(|_| AtomicU64::new(0)).collect());
     let best_orig_area: Arc<Vec<AtomicU64>> = Arc::new((0..n_all).map(|_| AtomicU64::new(0)).collect());
     let claimed_orig_coarse: Arc<Vec<AtomicU64>> = Arc::new((0..n_all).map(|_| AtomicU64::new(0)).collect());
+    let in_flight_orig_exact: Arc<Vec<AtomicU64>> = Arc::new((0..n_all).map(|_| AtomicU64::new(0)).collect());
     let leaders: Arc<Mutex<Vec<Option<LeaderEntry>>>> = Arc::new(Mutex::new(vec![None; n_all]));
+    let orig_leaders: Arc<Mutex<Vec<Option<LeaderEntry>>>> = Arc::new(Mutex::new(vec![None; n_all]));
 
     // Resume existing best finds & ratchet thresholds from durable log so code pushes never lose progress!
     if let Ok(content) = std::fs::read_to_string(&fcfg.out_path) {
         let mut restored = 0usize;
         let mut restored_orig = 0usize;
         let mut lguard = leaders.lock().unwrap();
+        let mut oguard = orig_leaders.lock().unwrap();
         for line in content.lines() {
             let is_orig_line = line.starts_with("NEW_ORIG_BEST ") || line.starts_with("NEW_ORIG_WR ");
             let is_world_line = line.starts_with("NEW_BEST ") || line.starts_with("NEW_WR ");
@@ -895,8 +899,26 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
             if let Some(bidx) = ALL_BIOMES.iter().position(|b| b.slug == slug) {
                 if is_orig_line {
                     let prev = best_orig_area[bidx].fetch_max(area, Ordering::Relaxed);
-                    if prev == 0 {
-                        restored_orig += 1;
+                    if area > prev {
+                        let spec = &ALL_BIOMES[bidx];
+                        let wr = spec.wr_target(fcfg.large_biomes, true);
+                        if prev == 0 {
+                            restored_orig += 1;
+                        }
+                        oguard[bidx] = Some(LeaderEntry {
+                            hit: ExactBiomeHit {
+                                seed: seed as u64,
+                                biome_id: spec.id,
+                                sample_y: y,
+                                block_x: 0,
+                                block_z: 0,
+                                area_blocks: area,
+                                width_blocks: 0,
+                                height_blocks: 0,
+                            },
+                            found_at_secs: 0.0,
+                            is_wr: area > wr,
+                        });
                     }
                 } else {
                     let prev = best_exact_area[bidx].fetch_max(area, Ordering::Relaxed);
@@ -937,9 +959,10 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
     let stop_flag = Arc::new(AtomicBool::new(false));
     let crt_total = Arc::new(AtomicU64::new(0));
     let verified_total = Arc::new(AtomicU64::new(0));
+    let cpu_dropped = Arc::new(AtomicU64::new(0));
     let t0 = Instant::now();
 
-    let (tx, rx) = std::sync::mpsc::sync_channel::<CpuWorkBatch>((discovered.len() * 32).max(64));
+    let (tx, rx) = std::sync::mpsc::sync_channel::<CpuWorkBatch>((discovered.len() * 64).max(256));
     let rx = Arc::new(Mutex::new(rx));
 
     // Shared CPU verification pool (consumes direct GPU CRT collisions & GPU Origin/Lattice hits)
@@ -952,9 +975,12 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
         let channels = Arc::clone(&channels);
         let best_exact_area = Arc::clone(&best_exact_area);
         let claimed_coarse = Arc::clone(&claimed_coarse);
+        let in_flight_exact = Arc::clone(&in_flight_exact);
         let best_orig_area = Arc::clone(&best_orig_area);
         let claimed_orig_coarse = Arc::clone(&claimed_orig_coarse);
+        let in_flight_orig_exact = Arc::clone(&in_flight_orig_exact);
         let leaders = Arc::clone(&leaders);
+        let orig_leaders = Arc::clone(&orig_leaders);
         let recent_events = Arc::clone(&recent_events);
         let out_file_lock = Arc::clone(&out_file_lock);
         let crt_total = Arc::clone(&crt_total);
@@ -970,6 +996,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                 }
                 let best_tbl = if is_orig { &best_orig_area } else { &best_exact_area };
                 let claimed_tbl = if is_orig { &claimed_orig_coarse } else { &claimed_coarse };
+                let in_flight_tbl = if is_orig { &in_flight_orig_exact } else { &in_flight_exact };
                 let cur_best = best_tbl[bidx].load(Ordering::Relaxed);
                 let wr = ALL_BIOMES[bidx].wr_target(large, is_orig);
                 // Never waste exact flood-fill compute on a biome that already broke its WR!
@@ -977,9 +1004,11 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                     return;
                 }
                 let thresh = if is_river {
-                    (cur_best as f64 * 0.35) as u64
+                    (cur_best as f64 * 0.45) as u64
+                } else if large {
+                    (cur_best as f64 * 0.75) as u64
                 } else {
-                    (cur_best as f64 * 0.55) as u64
+                    (cur_best as f64 * 0.62) as u64
                 };
                 if coarse_area < thresh {
                     return;
@@ -988,12 +1017,18 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                 if cur_best == 0 && prev_claimed > 0 && coarse_area <= (prev_claimed as f64 * 0.90) as u64 {
                     return;
                 }
+                // Prevent redundant concurrent multi-second exact flood-fills on smaller candidates for the same biome!
+                let infl = in_flight_tbl[bidx].load(Ordering::Relaxed);
+                if infl > 0 && coarse_area <= (infl as f64 * 0.92) as u64 {
+                    return;
+                }
                 claimed_tbl[bidx].fetch_max(coarse_area, Ordering::Relaxed);
+                in_flight_tbl[bidx].fetch_max(coarse_area, Ordering::Relaxed);
 
                 let spec = &ALL_BIOMES[bidx];
                 let max_cells = if large { 200_000_000 } else { 20_000_000 };
                 let (vx, vz) = if is_orig { (0, 0) } else { (block_x, block_z) };
-                if let Some(exact) = measure_exact_bounded(
+                let exact_opt = measure_exact_bounded(
                     seed,
                     large,
                     DIM_OVERWORLD,
@@ -1003,14 +1038,22 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                     vz,
                     max_cells,
                     if is_orig { true } else { bounded },
-                ) {
+                );
+                let _ = in_flight_tbl[bidx].compare_exchange(
+                    coarse_area,
+                    0,
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                );
+                if let Some(exact) = exact_opt {
                     verified_total.fetch_add(1, Ordering::Relaxed);
                     let prev = best_tbl[bidx].fetch_max(exact.area_blocks, Ordering::SeqCst);
                     if exact.area_blocks > prev {
                         let is_wr = exact.area_blocks > wr;
                         let now_s = t0.elapsed().as_secs_f64();
-                        if !is_orig {
-                            let mut guard = leaders.lock().unwrap();
+                        let target_leaders = if is_orig { &orig_leaders } else { &leaders };
+                        {
+                            let mut guard = target_leaders.lock().unwrap();
                             let replace = guard[bidx]
                                 .as_ref()
                                 .map_or(true, |old| exact.area_blocks > old.hit.area_blocks);
@@ -1149,12 +1192,12 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
         let best_orig_area = Arc::clone(&best_orig_area);
         let gpu_tel = Arc::clone(&gpu_telemetry);
         let stop_g = Arc::clone(&stop_flag);
+        let cpu_dropped_g = Arc::clone(&cpu_dropped);
         let tx_g = tx.clone();
         let barrier = Arc::clone(&ready_barrier);
         let gpu_errors = Arc::clone(&gpu_errors);
         let slice_secs = fcfg.slice_secs;
         let max_seconds = fcfg.max_seconds;
-        let cpu_threads = fcfg.cpu_threads;
         let large = fcfg.large_biomes;
         let unbounded = fcfg.unbounded;
 
@@ -1414,33 +1457,24 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                                     kept += 1;
                                 }
                             }
-                            let send_n = if kept > 96 {
+                            let send_n = if kept > 48 {
                                 colls_buf[..kept].sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
-                                96
+                                48
                             } else {
+                                colls_buf[..kept].sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
                                 kept
                             };
-                            let target_chunk = (send_n / cpu_threads.max(1)).max(4);
+                            let target_chunk = ((send_n + 3) / 4).max(6);
                             for chunk in colls_buf[..send_n].chunks(target_chunk) {
-                                let mut payload = CpuWorkBatch::Crt {
+                                let payload = CpuWorkBatch::Crt {
                                     ch_idx,
                                     sub_idx,
                                     colls: chunk.to_vec(),
                                 };
-                                for _ in 0..10 {
-                                    if stop_g.load(Ordering::Relaxed)
-                                        || max_seconds.map_or(false, |m| t0.elapsed().as_secs_f64() >= m)
-                                    {
-                                        break;
-                                    }
-                                    match tx_g.try_send(payload) {
-                                        Ok(()) => break,
-                                        Err(std::sync::mpsc::TrySendError::Full(p)) => {
-                                            payload = p;
-                                            thread::sleep(Duration::from_millis(2));
-                                        }
-                                        Err(std::sync::mpsc::TrySendError::Disconnected(_)) => break,
-                                    }
+                                // Non-blocking dispatch: NEVER stall a GPU thread sleeping on a saturated CPU queue!
+                                if tx_g.try_send(payload).is_err() {
+                                    cpu_dropped_g.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+                                    break;
                                 }
                             }
                         };
@@ -1529,30 +1563,20 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                                     b_ext.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
                                     let mut selected: Vec<GpuLatticeHit> = Vec::with_capacity(32);
                                     let (n_mid, n_ocn, n_ext) = if sl.in_flight_lat_sub == 1 {
-                                        if mid_ocean_unb { (12, 6, 4) } else { (28, 0, 2) }
+                                        if mid_ocean_unb { (12, 6, 4) } else { (24, 0, 4) }
                                     } else {
-                                        if mid_ocean_unb { (10, 6, 4) } else { (20, 0, 2) }
+                                        // GPU_LAT runs 5x more batches/sec than GPU_ORIG -> keep only top elites so CPUs stay ahead!
+                                        if mid_ocean_unb { (5, 3, 2) } else { (8, 0, 2) }
                                     };
                                     selected.extend_from_slice(&b_mid[..b_mid.len().min(n_mid)]);
                                     selected.extend_from_slice(&b_ocn[..b_ocn.len().min(n_ocn)]);
                                     selected.extend_from_slice(&b_ext[..b_ext.len().min(n_ext)]);
-                                    let target_chunk = (selected.len() / cpu_threads.max(1)).max(4);
+                                    let target_chunk = ((selected.len() + 1) / 2).max(4);
                                     for chunk in selected.chunks(target_chunk) {
-                                        let mut payload = CpuWorkBatch::Lattice { hits: chunk.to_vec() };
-                                        for _ in 0..10 {
-                                            if stop_g.load(Ordering::Relaxed)
-                                                || max_seconds.map_or(false, |m| t0.elapsed().as_secs_f64() >= m)
-                                            {
-                                                break;
-                                            }
-                                            match tx_g.try_send(payload) {
-                                                Ok(()) => break,
-                                                Err(std::sync::mpsc::TrySendError::Full(p)) => {
-                                                    payload = p;
-                                                    thread::sleep(Duration::from_millis(2));
-                                                }
-                                                Err(std::sync::mpsc::TrySendError::Disconnected(_)) => break,
-                                            }
+                                        let payload = CpuWorkBatch::Lattice { hits: chunk.to_vec() };
+                                        if tx_g.try_send(payload).is_err() {
+                                            cpu_dropped_g.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+                                            break;
                                         }
                                     }
                                 }
@@ -1657,9 +1681,11 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
         let gpus_h = Arc::clone(&gpu_telemetry);
         let chs_h = Arc::clone(&channels);
         let leaders_h = Arc::clone(&leaders);
+        let orig_leaders_h = Arc::clone(&orig_leaders);
         let events_h = Arc::clone(&recent_events);
         let crt_h = Arc::clone(&crt_total);
         let ver_h = Arc::clone(&verified_total);
+        let drop_h = Arc::clone(&cpu_dropped);
         let active_idx_h = active_biome_indices.clone();
         let large_h = fcfg.large_biomes;
         let unbounded_h = fcfg.unbounded;
@@ -1672,30 +1698,38 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
             let est_spend = rate_h * (elapsed / 3600.0);
 
             let snap = leaders_h.lock().unwrap().clone();
+            let osnap = orig_leaders_h.lock().unwrap().clone();
             let evs = events_h.lock().unwrap().clone();
 
             let mut populated = 0usize;
             let mut wr_broken = 0usize;
-            let mut rows: Vec<(f64, usize, Option<&LeaderEntry>)> = Vec::with_capacity(active_idx_h.len());
+            let mut orig_populated = 0usize;
+            let mut orig_wr_broken = 0usize;
+            let mut rows: Vec<(f64, usize, Option<&LeaderEntry>, Option<&LeaderEntry>)> =
+                Vec::with_capacity(active_idx_h.len());
             for &bidx in &active_idx_h {
                 let spec = &ALL_BIOMES[bidx];
                 let wr = spec.wr_target(large_h, false).max(1) as f64;
+                if let Some(ref ole) = osnap[bidx] {
+                    orig_populated += 1;
+                    if ole.is_wr { orig_wr_broken += 1; }
+                }
                 if let Some(ref le) = snap[bidx] {
                     populated += 1;
                     if le.is_wr { wr_broken += 1; }
-                    rows.push((100.0 * (le.hit.area_blocks as f64) / wr, bidx, Some(le)));
+                    rows.push((100.0 * (le.hit.area_blocks as f64) / wr, bidx, Some(le), osnap[bidx].as_ref()));
                 } else {
-                    rows.push((-1.0, bidx, None));
+                    rows.push((-1.0, bidx, None, osnap[bidx].as_ref()));
                 }
             }
             rows.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
 
-            let mut j = String::with_capacity(16384);
+            let mut j = String::with_capacity(24576);
             j.push_str(&format!(
-                "{{\"elapsed_secs\":{:.2},\"large_biomes\":{},\"unbounded\":{},\"hourly_rate\":{:.4},\"est_spend\":{:.4},\"tot_raw\":{},\"agg_bps\":{:.3},\"populated\":{},\"total_biomes\":{},\"wr_broken\":{},\"crt_total\":{},\"verified_total\":{},\"gpus\":[",
+                "{{\"elapsed_secs\":{:.2},\"large_biomes\":{},\"unbounded\":{},\"hourly_rate\":{:.4},\"est_spend\":{:.4},\"tot_raw\":{},\"agg_bps\":{:.3},\"populated\":{},\"total_biomes\":{},\"wr_broken\":{},\"orig_populated\":{},\"orig_wr_broken\":{},\"crt_total\":{},\"verified_total\":{},\"cpu_dropped\":{},\"gpus\":[",
                 elapsed, large_h, unbounded_h, rate_h, est_spend, tot_raw, agg_bps,
-                populated, active_idx_h.len(), wr_broken,
-                crt_h.load(Ordering::Relaxed), ver_h.load(Ordering::Relaxed)
+                populated, active_idx_h.len(), wr_broken, orig_populated, orig_wr_broken,
+                crt_h.load(Ordering::Relaxed), ver_h.load(Ordering::Relaxed), drop_h.load(Ordering::Relaxed)
             ));
             for (gi, g) in gpus_h.iter().enumerate() {
                 if gi > 0 { j.push(','); }
@@ -1720,21 +1754,36 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                 ));
             }
             j.push_str("],\"biomes\":[");
-            for (ri, (pct, bidx, opt)) in rows.iter().enumerate() {
+            for (ri, (pct, bidx, opt, orig_opt)) in rows.iter().enumerate() {
                 if ri > 0 { j.push(','); }
                 let spec = &ALL_BIOMES[*bidx];
                 let wr = spec.wr_target(large_h, false);
+                let wr_orig = spec.wr_target(large_h, true);
+                let (orig_y, orig_area, orig_pct, orig_seed, orig_t, orig_is_wr) = if let Some(ole) = orig_opt {
+                    (
+                        ole.hit.sample_y,
+                        ole.hit.area_blocks,
+                        100.0 * (ole.hit.area_blocks as f64) / (wr_orig.max(1) as f64),
+                        ole.hit.seed as i64,
+                        ole.found_at_secs,
+                        ole.is_wr,
+                    )
+                } else {
+                    (spec.record_y(large_h, true), 0, 0.0, 0, 0.0, false)
+                };
                 if let Some(le) = opt {
                     j.push_str(&format!(
-                        "{{\"slug\":\"{}\",\"name\":\"{}\",\"y\":{},\"area\":{},\"wr\":{},\"pct\":{:.2},\"seed\":\"{}\",\"x\":{},\"z\":{},\"t\":{:.1},\"is_wr\":{}}}",
+                        "{{\"slug\":\"{}\",\"name\":\"{}\",\"y\":{},\"area\":{},\"wr\":{},\"pct\":{:.2},\"seed\":\"{}\",\"x\":{},\"z\":{},\"t\":{:.1},\"is_wr\":{},\"wr_orig\":{},\"orig_y\":{},\"orig_area\":{},\"orig_pct\":{:.2},\"orig_seed\":\"{}\",\"orig_t\":{:.1},\"orig_is_wr\":{}}}",
                         spec.slug, json_escape(spec.name), le.hit.sample_y,
                         le.hit.area_blocks, wr, pct, le.hit.seed as i64,
-                        le.hit.block_x, le.hit.block_z, le.found_at_secs, le.is_wr
+                        le.hit.block_x, le.hit.block_z, le.found_at_secs, le.is_wr,
+                        wr_orig, orig_y, orig_area, orig_pct, orig_seed, orig_t, orig_is_wr
                     ));
                 } else {
                     j.push_str(&format!(
-                        "{{\"slug\":\"{}\",\"name\":\"{}\",\"y\":{},\"area\":0,\"wr\":{},\"pct\":0.0,\"seed\":\"0\",\"x\":0,\"z\":0,\"t\":0.0,\"is_wr\":false}}",
-                        spec.slug, json_escape(spec.name), spec.sample_y, wr
+                        "{{\"slug\":\"{}\",\"name\":\"{}\",\"y\":{},\"area\":0,\"wr\":{},\"pct\":0.0,\"seed\":\"0\",\"x\":0,\"z\":0,\"t\":0.0,\"is_wr\":false,\"wr_orig\":{},\"orig_y\":{},\"orig_area\":{},\"orig_pct\":{:.2},\"orig_seed\":\"{}\",\"orig_t\":{:.1},\"orig_is_wr\":{}}}",
+                        spec.slug, json_escape(spec.name), spec.sample_y, wr,
+                        wr_orig, orig_y, orig_area, orig_pct, orig_seed, orig_t, orig_is_wr
                     ));
                 }
             }
