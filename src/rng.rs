@@ -574,3 +574,10 @@ pub unsafe fn filter_seeds_l2_avx512_golden(
         done += 1;
     }
 }
+
+
+/// ULB-fitted quadratic phase weights (xu-shawn 7,457-island fit: exp(-257.3 d0^2 - 47.4 d1^2 - 7.5 d2^2)).
+/// Recall on all 40 official ULB leaderboard records: 40/40 (100%) below Q = 1.50 (max = 1.35).
+pub const W_ULB_0: f32 = 257.3;
+pub const W_ULB_1: f32 = 47.4;
+pub const W_ULB_2: f32 = 7.5;
