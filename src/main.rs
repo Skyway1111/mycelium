@@ -18,7 +18,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use crate::biomes::{find_biome, print_biome_catalog};
 use crate::crt::{dedup_candidates, process_crunchy_seed, process_gpu_a_hits, SearchConfig, SeedScratch, StageCounters};
-use crate::mc_verify::{biome_at_quart, init_mc_lut, measure_exact, DIM_NETHER, DIM_OVERWORLD};
+use crate::mc_verify::{biome_at_quart, init_mc_lut, measure_exact, measure_exact_bounded, DIM_NETHER, DIM_OVERWORLD};
 use crate::multi_crt::{audit_multi_seed, MultiSearchConfig};
 use crate::rng::{check_seed_l2_scalar, seed_l2_score};
 use crate::verifier::{verify_exact_island, EXTENDED_WRS, KNOWN_WRS};
@@ -36,7 +36,7 @@ USAGE:
   mycelium audit [--large]               Inspect single-field CRT proposal at supplied locations
   mycelium audit-sites [--large] [--anchor | --at-origin | --proposal] [--exact]
                                          Replay local connectivity on stdin rows: slug seed x z [y]
-  mycelium measure <seed> <x> <z> [--large] [--y Y] [--nether]
+  mycelium measure <seed> <x> <z> [--large] [--y Y] [--nether] [--bounded]
                                          Exact MC-Measure 26.3 1:4 flood-fill (with official river bridging)
   mycelium bench [--large] [--secs N] [--q-max Q]
                                          Benchmark AVX-512 CPU vs RTX OpenCL GPU+CPU hybrid engines
@@ -57,14 +57,16 @@ FLEET OPTIONS:
   --large / --start / --threads / --secs / --out (default: mycelium_fleet_best.log)
 
 HUNT OPTIONS:
+  --preset <slug|all>     Target biome preset (alias for --biome; default: mushroom_fields; see `list-biomes`)
   --biome <slug|all>      Target biome slug (default: mushroom_fields; see `list-biomes`, or `all` with --at-origin)
   --at-origin             Hunt `(0, 0)` spreadsheet categories (Sheets 2, 4, 8; supports `--biome all`)
   --backend <gpu|cpu>     Compute backend (default: gpu if OpenCL GPU available, else cpu)
   --large                 Search Large Biomes instead of Small Biomes
-  --bounded               Restrict to within +/-30M world border (default: search all 331x331 tiles)
+  --bounded / --unbounded World border +/-30M filter (default: bounded for all biomes except mushroom_fields)
   --demo                  Relaxed thresholds (Mushroom Islands demo)
   --q-max <float>         Override Stage 0 L2 crunchiness/flatness bound (overflow-safe at wide q)
   --start <seed>          Starting 64-bit seed (default: random)
+  --part-offset <N>       Disjoint 2^56-seed partition offset for multi-pod clusters (default: 0)
   --threads <N>           CPU threads (default: all logical cores)
   --secs <N>              Stop after N seconds (default: run forever)
   --min-size <blocks>     Minimum exact area in blocks^2 to report
@@ -229,12 +231,14 @@ fn cmd_measure(args: &[String]) {
     let x = args[1].parse::<i32>().expect("invalid x");
     let z = args[2].parse::<i32>().expect("invalid z");
     let mut large = false;
+    let mut bounded = false;
     let mut y = 256i32;
     let mut dim = DIM_OVERWORLD;
     let mut i = 3;
     while i < args.len() {
         match args[i].as_str() {
             "--large" => large = true,
+            "--bounded" => bounded = true,
             "--nether" => { dim = DIM_NETHER; if y == 256 { y = 64; } }
             "--y" => { i += 1; y = args[i].parse().expect("invalid --y"); }
             other => panic!("unknown arg: {}", other),
@@ -246,7 +250,7 @@ fn cmd_measure(args: &[String]) {
     let bid = biome_at_quart(seed, large, dim, x >> 2, y >> 2, z >> 2);
     let bname = crate::biomes::find_biome_by_id(bid).map_or("unknown", |b| b.name);
     let max_cells = if large { 250_000_000 } else { 30_000_000 };
-    match measure_exact(seed, large, dim, bid, y, x, z, max_cells) {
+    match measure_exact_bounded(seed, large, dim, bid, y, x, z, max_cells, bounded) {
         Some(hit) => println!(
             "Biome: {} (id={}) {} | Y={} | Seed={} | Pos=({},{}) | 1:4 Size: {} | Blocks^2: {} ({:.3}m) | Dims={}x{} | {:.2}s",
             bname, bid, if large { "LB" } else { "SB" }, y, seed as i64,
@@ -464,7 +468,7 @@ fn main() {
             let mut gpu_filter: Option<Vec<usize>> = None;
             let mut focus_biomes: Option<Vec<String>> = None;
             let mut large = false;
-            let mut unbounded = false; // Default BOUNDED_30M for official spreadsheet-legal +/-30M records!
+            let mut unbounded_override: Option<bool> = None; // Default BOUNDED_30M except mushroom_fields-only!
             let mut start_seed = random_seed();
             let mut part_offset = 0usize;
             let mut threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(8);
@@ -502,8 +506,8 @@ fn main() {
                     }
                     "--part-offset" => { i += 1; part_offset = args[i].parse().expect("invalid --part-offset"); }
                     "--large" => large = true,
-                    "--bounded" => unbounded = false,
-                    "--unbounded" => unbounded = true,
+                    "--bounded" => unbounded_override = Some(false),
+                    "--unbounded" => unbounded_override = Some(true),
                     "--start" => { i += 1; start_seed = args[i].parse::<i64>().expect("invalid --start") as u64; }
                     "--threads" => { i += 1; threads = args[i].parse().expect("invalid --threads"); }
                     "--slice" => { i += 1; slice_secs = args[i].parse().expect("invalid --slice"); }
@@ -517,6 +521,11 @@ fn main() {
                 }
                 i += 1;
             }
+
+            let only_mushroom = focus_biomes.as_ref().map_or(false, |fb| {
+                !fb.is_empty() && fb.iter().all(|q| find_biome(q).map_or(false, |b| b.slug == "mushroom_fields"))
+            });
+            let unbounded = unbounded_override.unwrap_or(only_mushroom);
 
             let fcfg = fleet::FleetConfig {
                 gpu_filter,
@@ -544,7 +553,7 @@ fn main() {
             let mut at_origin = false;
             let mut backend = String::from("auto");
             let mut large = false;
-            let mut unbounded = true;
+            let mut unbounded_override: Option<bool> = None;
             let mut demo = false;
             let mut q_max_override: Option<f32> = None;
             let mut start_seed = random_seed();
@@ -561,7 +570,8 @@ fn main() {
                     "--at-origin" => at_origin = true,
                     "--backend" => { i += 1; backend = args[i].clone(); }
                     "--large" => large = true,
-                    "--bounded" => unbounded = false,
+                    "--bounded" => unbounded_override = Some(false),
+                    "--unbounded" => unbounded_override = Some(true),
                     "--demo" => demo = true,
                     "--q-max" => { i += 1; q_max_override = Some(args[i].parse().expect("invalid --q-max")); }
                     "--start" => { i += 1; start_seed = args[i].parse::<i64>().expect("invalid --start") as u64; }
@@ -599,6 +609,8 @@ fn main() {
                 eprintln!("Unknown biome '{}'. Run `mycelium list-biomes`.", biome_arg);
                 std::process::exit(1);
             });
+            // World border (+/-30M) is default for every biome EXCEPT mushroom_fields!
+            let unbounded = unbounded_override.unwrap_or(spec.slug == "mushroom_fields");
 
             // Dedicated 88.6 B/s fast path for Mushroom Fields
             if spec.slug == "mushroom_fields" {

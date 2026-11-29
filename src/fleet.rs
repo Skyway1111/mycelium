@@ -28,7 +28,7 @@ use crate::gpu_opencl::{
     CL_DEVICE_MAX_COMPUTE_UNITS, CL_DEVICE_NAME, CL_DEVICE_TYPE_GPU, CL_MEM_COPY_HOST_PTR,
     CL_MEM_READ_ONLY, CL_MEM_READ_WRITE, CL_SUCCESS, CL_TRUE,
 };
-use crate::mc_verify::{init_mc_lut, measure_exact, ExactBiomeHit, DIM_OVERWORLD};
+use crate::mc_verify::{init_mc_lut, measure_exact_bounded, ExactBiomeHit, DIM_OVERWORLD};
 use crate::rng::{mix64, step_fork_state, HASH_OCTAVE, XRSR_GOLDEN_RATIO, XRSR_MIX1, XRSR_MIX2, XRSR_SILVER_RATIO};
 use crate::web_ui::{json_escape, spawn_http_server};
 
@@ -735,6 +735,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
         let verified_total = Arc::clone(&verified_total);
         let out_path = fcfg.out_path.clone();
         let large = fcfg.large_biomes;
+        let bounded = !fcfg.unbounded;
 
         cpu_workers.push(thread::spawn(move || {
             let verify = |bidx: usize, seed: u64, block_x: i32, block_z: i32, coarse_area: u64, sample_y: i32, is_river: bool| {
@@ -763,7 +764,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
 
                 let spec = &ALL_BIOMES[bidx];
                 let max_cells = if large { 200_000_000 } else { 20_000_000 };
-                if let Some(exact) = measure_exact(
+                if let Some(exact) = measure_exact_bounded(
                     seed,
                     large,
                     DIM_OVERWORLD,
@@ -772,6 +773,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                     block_x,
                     block_z,
                     max_cells,
+                    bounded,
                 ) {
                     verified_total.fetch_add(1, Ordering::Relaxed);
                     let prev = best_exact_area[bidx].fetch_max(exact.area_blocks, Ordering::SeqCst);

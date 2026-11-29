@@ -21,7 +21,7 @@ use crate::gpu_opencl::{
 };
 use crate::kernels::KERNEL_0A;
 use crate::mc_verify::{
-    init_mc_lut, measure_exact, ExactBiomeHit, DIM_OVERWORLD,
+    init_mc_lut, measure_exact_bounded, ExactBiomeHit, DIM_OVERWORLD,
 };
 use crate::multi_crt::{
     process_multi_gpu_hits, verify_multi_candidate, MultiCrtHit, MultiScratch, MultiSearchConfig,
@@ -1512,7 +1512,7 @@ pub fn run_multi_gpu_hunt_ext(
         if proof_mode && best_exact.is_none() {
             if let Some(bc) = best_coarse {
                 let max_cells = if cfg.large_biomes { 150_000_000 } else { 20_000_000 };
-                best_exact = measure_exact(
+                best_exact = measure_exact_bounded(
                     bc.seed,
                     cfg.large_biomes,
                     cfg.biome.dim,
@@ -1521,6 +1521,7 @@ pub fn run_multi_gpu_hunt_ext(
                     bc.block_x,
                     bc.block_z,
                     max_cells,
+                    !cfg.unbounded,
                 );
             }
         }
@@ -1616,7 +1617,7 @@ pub fn run_site_hunt(
                         let dim=spec.dim;
                         l_coarse+=1;
                     let max_cells = if large { 150_000_000 } else { 15_000_000 };
-                    if let Some(exact) = measure_exact(seed, large, dim, spec.id, sample_y, sx, sz, max_cells) {
+                    if let Some(exact) = measure_exact_bounded(seed, large, dim, spec.id, sample_y, sx, sz, max_cells, true) {
                         if exact.area_blocks >= min_report {
                             let tag = if exact.area_blocks > wr { "NEW WR" } else { "HIT" };
                             println!(

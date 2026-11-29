@@ -49,6 +49,7 @@ extern "C" {
         start_bx: i32,
         start_bz: i32,
         max_cells: u64,
+        bounded: c_int,
         out_min_bx: *mut i32,
         out_max_bx: *mut i32,
         out_min_bz: *mut i32,
@@ -161,6 +162,71 @@ pub fn measure_exact(
     start_bz: i32,
     max_cells: u64,
 ) -> Option<ExactBiomeHit> {
+    measure_exact_bounded(seed, large, dim, target, sample_y, start_bx, start_bz, max_cells, false)
+}
+
+pub fn measure_exact_capped(
+    seed: u64,
+    large: bool,
+    dim: i32,
+    target: i32,
+    sample_y: i32,
+    start_bx: i32,
+    start_bz: i32,
+    max_cells: u64,
+    bounded: bool,
+) -> Option<(ExactBiomeHit, bool)> {
+    let mut min_x = 0i32;
+    let mut max_x = 0i32;
+    let mut min_z = 0i32;
+    let mut max_z = 0i32;
+    let limit = max_cells.max(1);
+    let area = unsafe {
+        mc_measure_exact(
+            seed,
+            large as c_int,
+            dim,
+            target,
+            sample_y,
+            start_bx,
+            start_bz,
+            limit,
+            bounded as c_int,
+            &mut min_x,
+            &mut max_x,
+            &mut min_z,
+            &mut max_z,
+        )
+    };
+    if area == 0 {
+        return None;
+    }
+    Some((
+        ExactBiomeHit {
+            seed,
+            biome_id: target,
+            sample_y,
+            block_x: start_bx as i64,
+            block_z: start_bz as i64,
+            area_blocks: area,
+            width_blocks: (max_x as i64 - min_x as i64 + 4),
+            height_blocks: (max_z as i64 - min_z as i64 + 4),
+        },
+        area / 16 >= limit,
+    ))
+}
+
+pub fn measure_exact_bounded(
+    seed: u64,
+    large: bool,
+    dim: i32,
+    target: i32,
+    sample_y: i32,
+    start_bx: i32,
+    start_bz: i32,
+    max_cells: u64,
+    bounded: bool,
+) -> Option<ExactBiomeHit> {
     let mut min_x = 0i32;
     let mut max_x = 0i32;
     let mut min_z = 0i32;
@@ -177,6 +243,7 @@ pub fn measure_exact(
                 start_bx,
                 start_bz,
                 limit,
+                bounded as c_int,
                 &mut min_x,
                 &mut max_x,
                 &mut min_z,

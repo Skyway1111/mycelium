@@ -22,7 +22,7 @@ use crate::gpu_opencl::{
     CL_DEVICE_TYPE_GPU, CL_MEM_COPY_HOST_PTR, CL_MEM_READ_ONLY, CL_MEM_READ_WRITE,
     CL_PROGRAM_BUILD_LOG, CL_SUCCESS, CL_TRUE,
 };
-use crate::mc_verify::{coarse_multi, init_mc_lut, measure_exact, DIM_OVERWORLD};
+use crate::mc_verify::{coarse_multi, init_mc_lut, measure_exact_capped, DIM_OVERWORLD};
 use crate::rng::{build_stage0_lut, step_fork_state, HASH_OCTAVE, XRSR_GOLDEN_RATIO, XRSR_MIX1, XRSR_MIX2, XRSR_SILVER_RATIO};
 
 pub const CRT_DUAL_CL: &str = include_str!("crt_dual.cl");
@@ -969,8 +969,8 @@ pub fn bench_dual_channels(large: bool, secs_per_ch: f64) -> Result<(), String> 
                 }
                 if let Some((bidx, y, _, seed, bx, bz)) = best_o_cand {
                     let sp = &ALL_BIOMES[bidx];
-                    if let Some(ex) = measure_exact(seed, large, DIM_OVERWORLD, sp.id, y, bx, bz, 30_000_000) {
-                        best_o_str = format!("{:.2}m ({})", ex.area_blocks as f64 / 1e6, sp.slug);
+                    if let Some((ex, capped)) = measure_exact_capped(seed, large, DIM_OVERWORLD, sp.id, y, bx, bz, 10_000_000, true) {
+                        best_o_str = format!("{:.2}m{} ({})", ex.area_blocks as f64 / 1e6, if capped { "+" } else { "" }, sp.slug);
                     }
                 }
                 println!(
@@ -1033,8 +1033,8 @@ pub fn bench_dual_channels(large: bool, secs_per_ch: f64) -> Result<(), String> 
                 }
                 if let Some((bidx, y, _, seed, bx, bz)) = best_l_cand {
                     let sp = &ALL_BIOMES[bidx];
-                    if let Some(ex) = measure_exact(seed, large, DIM_OVERWORLD, sp.id, y, bx, bz, 30_000_000) {
-                        best_l_str = format!("{:.2}m ({})", ex.area_blocks as f64 / 1e6, sp.slug);
+                    if let Some((ex, capped)) = measure_exact_capped(seed, large, DIM_OVERWORLD, sp.id, y, bx, bz, 10_000_000, true) {
+                        best_l_str = format!("{:.2}m{} ({})", ex.area_blocks as f64 / 1e6, if capped { "+" } else { "" }, sp.slug);
                     }
                 }
                 let sites_per_seed = if large { 3249.0 } else { 12769.0 };
@@ -1173,8 +1173,8 @@ pub fn bench_dual_channels(large: bool, secs_per_ch: f64) -> Result<(), String> 
                 });
                 if let Some((bidx, y, _ca, bx, bz)) = top_cand {
                     let sp = &ALL_BIOMES[bidx];
-                    if let Some(ex) = measure_exact(bc.seed, large, DIM_OVERWORLD, sp.id, y, bx, bz, 30_000_000) {
-                        best_exact_str = format!("{:.2}m ({})", ex.area_blocks as f64 / 1e6, sp.slug);
+                    if let Some((ex, capped)) = measure_exact_capped(bc.seed, large, DIM_OVERWORLD, sp.id, y, bx, bz, 10_000_000, true) {
+                        best_exact_str = format!("{:.2}m{} ({})", ex.area_blocks as f64 / 1e6, if capped { "+" } else { "" }, sp.slug);
                     }
                 }
             }

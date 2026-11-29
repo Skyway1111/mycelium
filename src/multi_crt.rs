@@ -5,7 +5,7 @@
 use crate::biomes::{BiomeSpec, GateMode, NoiseKind};
 use crate::crt::center_mod_331;
 use crate::kernels::{TilePeak, KERNEL_0A, KERNEL_0B};
-use crate::mc_verify::{coarse_area, measure_exact, ExactBiomeHit};
+use crate::mc_verify::{coarse_area, measure_exact_bounded, ExactBiomeHit};
 use crate::noise::{ImprovedNoise, OctaveSpec, INPUT_FACTOR_B};
 use crate::rng::{octave_yo_mod1_direct, step_fork_state, ForkHash, Xrsr, HASH_OCTAVE};
 
@@ -601,7 +601,7 @@ pub fn verify_multi_candidate(
     cfg: &MultiSearchConfig,
 ) -> Option<ExactBiomeHit> {
     let max_cells = if cfg.large_biomes { 200_000_000 } else { 20_000_000 };
-    let res = measure_exact(
+    let res = measure_exact_bounded(
         hit.seed,
         cfg.large_biomes,
         cfg.biome.dim,
@@ -610,6 +610,7 @@ pub fn verify_multi_candidate(
         hit.block_x,
         hit.block_z,
         max_cells,
+        !cfg.unbounded,
     )?;
     if res.area_blocks >= cfg.min_report_area {
         Some(res)

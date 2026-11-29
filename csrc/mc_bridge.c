@@ -570,6 +570,7 @@ uint64_t mc_measure_exact(
     int32_t start_bx,
     int32_t start_bz,
     uint64_t max_cells,
+    int bounded,
     int32_t *out_min_bx,
     int32_t *out_max_bx,
     int32_t *out_min_bz,
@@ -581,17 +582,22 @@ uint64_t mc_measure_exact(
     int qy = sample_y >> 2;
     int32_t scx = start_bx >> 2;
     int32_t scz = start_bz >> 2;
+    const int32_t WB_MIN = -7500000;
+    const int32_t WB_MAX =  7499999;
 
     // Snap to nearest matching 1:4 cell within radius 24 if needed (matches MC-Measure!)
-    if (sample_q(g, dim, scx, qy, scz) != target) {
+    if ((bounded && (scx < WB_MIN || scx > WB_MAX || scz < WB_MIN || scz > WB_MAX)) ||
+        sample_q(g, dim, scx, qy, scz) != target) {
         int found = 0;
         for (int r = 1; r <= 24 && !found; r++) {
             for (int dx = -r; dx <= r && !found; dx++) {
                 for (int dz = -r; dz <= r && !found; dz++) {
                     if (abs(dx) != r && abs(dz) != r) continue;
-                    if (sample_q(g, dim, scx + dx, qy, scz + dz) == target) {
-                        scx += dx;
-                        scz += dz;
+                    int32_t nx = scx + dx, nz = scz + dz;
+                    if (bounded && (nx < WB_MIN || nx > WB_MAX || nz < WB_MIN || nz > WB_MAX)) continue;
+                    if (sample_q(g, dim, nx, qy, nz) == target) {
+                        scx = nx;
+                        scz = nz;
                         found = 1;
                     }
                 }
@@ -638,6 +644,7 @@ uint64_t mc_measure_exact(
 
         for (int k = 0; k < 4; k++) {
             int32_t nx = x + DX[k], nz = z + DZ[k];
+            if (bounded && (nx < WB_MIN || nx > WB_MAX || nz < WB_MIN || nz > WB_MAX)) continue;
             if (!ps_mark(&ps, nx, nz)) continue;
             if (sp == scap) {
                 scap *= 2;
