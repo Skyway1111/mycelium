@@ -22,6 +22,14 @@
 #define OCT4_LO 0xf11268128982754fUL
 #define OCT4_HI 0x257a1d670430b0aaUL
 
+// Pre-stepped octave hashes (`step_fork_state(OCT0..2)`) for Stage-0 direct yo extraction
+#define H0S_LO 0x9296f062de440efbUL
+#define H0S_HI 0x31e5b767b7b7324aUL
+#define H1S_LO 0x8e80430300ef35c5UL
+#define H1S_HI 0x6f6329dd86d3ae8fUL
+#define H2S_LO 0xf3a0af8348cb4bccUL
+#define H2S_HI 0xbda60bab046b9f3cUL
+
 // Large Biomes value factors (root = 1.5 * 256/511 = 0.7514677103718199, amps = {1,1,2,2,2})
 #define VF0 0.7514677103718199f
 #define VF1 0.3757338551859099f
@@ -37,6 +45,7 @@
 #define IFA4 (1.0f / 128.0f)
 
 #define INPUT_FACTOR_B 1.0181268882175227f
+#define CELL_B 2011.5370919881306f
 #define IFB0 (IFA0 * INPUT_FACTOR_B)
 #define IFB1 (IFA1 * INPUT_FACTOR_B)
 #define IFB2 (IFA2 * INPUT_FACTOR_B)
@@ -46,20 +55,23 @@
 #define STEP_LB 512.0f
 #define NSEED 64u
 #define SURV_CAP 2048u
-#define SCAN_Q_CAP 1024u
+#define SCAN_Q_CAP 512u
 
-__constant float GRAD_X[16] = {
-    1.0f, -1.0f, 1.0f, -1.0f, 1.0f, -1.0f, 1.0f, -1.0f,
-    0.0f,  0.0f, 0.0f,  0.0f, 1.0f,  0.0f, -1.0f, 0.0f
-};
-__constant float GRAD_Y[16] = {
-    1.0f,  1.0f, -1.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-    1.0f, -1.0f,  1.0f, -1.0f, 1.0f, -1.0f, 1.0f, -1.0f
-};
-__constant float GRAD_Z[16] = {
-    0.0f,  0.0f,  0.0f,  0.0f, 1.0f, 1.0f, -1.0f, -1.0f,
-    1.0f,  1.0f, -1.0f, -1.0f, 0.0f, 1.0f,  0.0f, -1.0f
-};
+// Register-only 2-bit packed gradient tables (-1->0, 0->1, +1->2): ZERO gmem, ZERO constant-cache replay!
+#define GX_PACK 0x46552222u
+#define GY_PACK 0x2222550Au
+#define GZ_PACK 0x190A0A55u
+
+inline float grad_x(uint h) { return (float)((int)((GX_PACK >> (h << 1)) & 3u) - 1); }
+inline float grad_y(uint h) { return (float)((int)((GY_PACK >> (h << 1)) & 3u) - 1); }
+inline float grad_z(uint h) { return (float)((int)((GZ_PACK >> (h << 1)) & 3u) - 1); }
+
+// Branchless multiply-free exact Perlin gradient dot product (all 16 MC gradients)
+inline float grad_dot_f(uint h, float x, float y, float z) {
+    float u = (h < 8u) ? x : y;
+    float v = (h < 4u) ? y : ((h == 12u || h == 14u) ? x : z);
+    return ((h & 1u) ? -u : u) + ((h & 2u) ? -v : v);
+}
 
 inline ulong mix64(ulong a) {
     a = (a ^ (a >> 30)) * XRSR_MIX1;
@@ -89,18 +101,18 @@ inline void xrsr_advance(ulong *lo, ulong *hi) {
 }
 
 inline uint xrsr_next_int(ulong *lo, ulong *hi, uint bound) {
-    ulong l = (uint)xrsr_next(lo, hi);
-    ulong m = l * (ulong)bound;
-    ulong n = m & 0xFFFFFFFFUL;
-    if (n < (ulong)bound) {
-        uint j = (~bound + 1u) % bound;
-        while (n < (ulong)j) {
-            l = (uint)xrsr_next(lo, hi);
-            m = l * (ulong)bound;
-            n = m & 0xFFFFFFFFUL;
+    uint r = (uint)xrsr_next(lo, hi);
+    uint q = mul_hi(r, bound);
+    uint n = r * bound;
+    if (n < bound) {
+        uint j = (0u - bound) % bound;
+        while (n < j) {
+            r = (uint)xrsr_next(lo, hi);
+            q = mul_hi(r, bound);
+            n = r * bound;
         }
     }
-    return (uint)(m >> 32);
+    return q;
 }
 
 inline float xrsr_next_float(ulong *lo, ulong *hi) {
@@ -169,6 +181,12 @@ __kernel void zero_batch_state(
 // pre-gate on 0A & 1A + per-lane 32-bit livemask (ZERO smem/atomic in hot loop!)
 // + 2 KB __local survivor queue + full-warp exact quadratic float drain.
 // -----------------------------------------------------------------------------
+inline ulong mix64_k(ulong a, ulong m1, ulong m2) {
+    a = (a ^ (a >> 30)) * m1;
+    a = (a ^ (a >> 27)) * m2;
+    return a ^ (a >> 31);
+}
+
 inline void eval_exact_ulb_and_emit(
     ulong ss,
     float q_max,
@@ -176,13 +194,11 @@ inline void eval_exact_ulb_and_emit(
     __global ulong *out_seeds,
     __global uint *out_len,
     uint max_out,
-    ulong h0s_lo, ulong h0s_hi,
-    ulong h1s_lo, ulong h1s_hi,
-    ulong h2s_lo, ulong h2s_hi,
+    ulong k_mix1, ulong k_mix2,
     __global uint *overflow_flags
 ) {
-    ulong lc = mix64(ss);
-    ulong h = mix64(ss + XRSR_GOLDEN_RATIO);
+    ulong lc = mix64_k(ss, k_mix1, k_mix2);
+    ulong h = mix64_k(ss + XRSR_GOLDEN_RATIO, k_mix1, k_mix2);
     ulong r1 = rol64(lc + h, 17) + lc;
     ulong hx = h ^ lc;
     ulong l2 = rol64(lc, 49) ^ hx ^ (hx << 21);
@@ -195,13 +211,13 @@ inline void eval_exact_ulb_and_emit(
     ulong fas_hi = xrsr_next(&nr_lo, &nr_hi);
     xrsr_advance(&fas_lo, &fas_hi);
 
-    float d0a = yo_mod1_direct(fas_lo, fas_hi, h0s_lo, h0s_hi) - 0.5f;
+    float d0a = yo_mod1_direct(fas_lo, fas_hi, H0S_LO, H0S_HI) - 0.5f;
     float qa = w0 * d0a * d0a;
     if (qa >= q_max) return;
-    float d1a = yo_mod1_direct(fas_lo, fas_hi, h1s_lo, h1s_hi) - 0.5f;
+    float d1a = yo_mod1_direct(fas_lo, fas_hi, H1S_LO, H1S_HI) - 0.5f;
     qa = fma(w1, d1a * d1a, qa);
     if (qa >= q_max) return;
-    float d2a = yo_mod1_direct(fas_lo, fas_hi, h2s_lo, h2s_hi) - 0.5f;
+    float d2a = yo_mod1_direct(fas_lo, fas_hi, H2S_LO, H2S_HI) - 0.5f;
     qa = fma(w2, d2a * d2a, qa);
     if (qa >= q_max) return;
 
@@ -209,13 +225,13 @@ inline void eval_exact_ulb_and_emit(
     ulong fbs_hi = rol64(nr_lo + nr_hi, 17) + nr_lo;
     xrsr_advance(&fbs_lo, &fbs_hi);
 
-    float d0b = yo_mod1_direct(fbs_lo, fbs_hi, h0s_lo, h0s_hi) - 0.5f;
+    float d0b = yo_mod1_direct(fbs_lo, fbs_hi, H0S_LO, H0S_HI) - 0.5f;
     float q = fma(w0, d0b * d0b, qa);
     if (q >= q_max) return;
-    float d1b = yo_mod1_direct(fbs_lo, fbs_hi, h1s_lo, h1s_hi) - 0.5f;
+    float d1b = yo_mod1_direct(fbs_lo, fbs_hi, H1S_LO, H1S_HI) - 0.5f;
     q = fma(w1, d1b * d1b, q);
     if (q >= q_max) return;
-    float d2b = yo_mod1_direct(fbs_lo, fbs_hi, h2s_lo, h2s_hi) - 0.5f;
+    float d2b = yo_mod1_direct(fbs_lo, fbs_hi, H2S_LO, H2S_HI) - 0.5f;
     q = fma(w2, d2b * d2b, q);
     if (q < q_max) {
         uint idx = atomic_inc(out_len);
@@ -227,10 +243,43 @@ inline void eval_exact_ulb_and_emit(
     }
 }
 
-inline ulong mix64_k(ulong a, ulong m1, ulong m2) {
-    a = (a ^ (a >> 30)) * m1;
-    a = (a ^ (a >> 27)) * m2;
-    return a ^ (a >> 31);
+inline uint stage0_swar_step(
+    ulong *ps, ulong *pl, ulong k_mix1, ulong k_mix2,
+    uint hl27_pack, uint hh27_pack, uint hl44_pack,
+    uint add_lo_pack, uint bias_pack
+) {
+    ulong s = *ps + XRSR_GOLDEN_RATIO;
+    *ps = s;
+    ulong h = mix64_k(s, k_mix1, k_mix2);
+    ulong lc = *pl;
+    *pl = h;
+
+    ulong r1 = rol64(lc + h, 17) + lc;
+    ulong hx = h ^ lc;
+    ulong l2 = rol64(lc, 49) ^ hx ^ (hx << 21);
+    ulong h2 = rol64(hx, 28);
+    ulong r2 = rol64(l2 + h2, 17) + l2;
+
+    ulong nr_lo = r1 ^ CONT_LB_LO;
+    ulong nr_hi = r2 ^ CONT_LB_HI;
+    ulong fa_lo = xrsr_next(&nr_lo, &nr_hi);
+    ulong fa_hi = rol64(nr_lo + nr_hi, 17) + nr_lo;
+    ulong hxa = fa_hi ^ fa_lo;
+
+    // 32-bit half-word extraction: direct 12-bit funnel shifts, skips low 32 bits of fas_lo and 64-bit rol64(hxa, 1)!
+    uint2 fa = as_uint2(fa_lo);
+    uint2 hxu = as_uint2(hxa);
+    uint fas_hi32 = ((fa.x << 17) | (fa.y >> 15)) ^ hxu.y ^ ((hxu.y << 21) | (hxu.x >> 11));
+    uint fl27_s = ((fa.y >> 10) ^ ((hxu.y << 5) | (hxu.x >> 27)) ^ (hxu.x >> 6)) & 0xFFFu;
+    uint fh27_s = ((hxu.x << 1) | (hxu.y >> 31)) & 0xFFFu;
+    uint fl44_s = (fas_hi32 >> 12) & 0xFFFu;
+
+    uint fl27 = fl27_s | (fl27_s << 16);
+    uint fh27 = fh27_s | (fh27_s << 16);
+    uint fl44 = fl44_s | (fl44_s << 16);
+    uint v = ((fl27 ^ hl27_pack) + (fh27 ^ hh27_pack) + (fl44 ^ hl44_pack)) & 0x0FFF0FFFu;
+    uint off = (v + add_lo_pack) & 0x0FFF0FFFu;
+    return (uint)(((off + bias_pack) & 0x80008000u) == 0u);
 }
 
 __kernel __attribute__((reqd_work_group_size(256, 1, 1)))
@@ -241,9 +290,6 @@ void filter_seeds_ulb(
     __global ulong *out_seeds,
     __global uint *stats,
     uint max_out,
-    ulong h0s_lo, ulong h0s_hi,
-    ulong h1s_lo, ulong h1s_hi,
-    ulong h2s_lo, ulong h2s_hi,
     uint hl27_pack, uint hh27_pack, uint hl44_pack,
     uint add_lo_pack, uint bias_pack,
     ulong k_mix1, ulong k_mix2
@@ -256,119 +302,50 @@ void filter_seeds_ulb(
     if (tid == 0u) nsurv = 0u;
     barrier(CLK_LOCAL_MEM_FENCE);
 
-    ulong gid = (ulong)get_global_id(0);
-    ulong s = s0 + gid * (ulong)NSEED * XRSR_GOLDEN_RATIO;
+    ulong s = s0 + (ulong)get_global_id(0) * (ulong)NSEED * XRSR_GOLDEN_RATIO;
     ulong l = mix64_k(s, k_mix1, k_mix2);
 
-    uint lm0 = 0u;
-    uint lm1 = 0u;
-    #pragma unroll 2
-    for (uint k = 0u; k < 32u; k++) {
-        s += XRSR_GOLDEN_RATIO;
-        ulong h = mix64_k(s, k_mix1, k_mix2);
-        ulong lc = l;
-        l = h;
-
-        ulong r1 = rol64(lc + h, 17) + lc;
-        ulong hx = h ^ lc;
-        ulong l2 = rol64(lc, 49) ^ hx ^ (hx << 21);
-        ulong h2 = rol64(hx, 28);
-        ulong r2 = rol64(l2 + h2, 17) + l2;
-
-        ulong nr_lo = r1 ^ CONT_LB_LO;
-        ulong nr_hi = r2 ^ CONT_LB_HI;
-        ulong fa_lo = xrsr_next(&nr_lo, &nr_hi);
-        ulong fa_hi = rol64(nr_lo + nr_hi, 17) + nr_lo;
-        ulong hxa = fa_hi ^ fa_lo;
-        ulong fas_lo = rol64(fa_lo, 49) ^ hxa ^ (hxa << 21);
-
-        uint fl27_s = (uint)(fas_lo >> 27) & 0xFFFu;
-        uint fh27_s = (uint)rol64(hxa, 1) & 0xFFFu;
-        uint fl44_s = (uint)(fas_lo >> 44) & 0xFFFu;
-        uint fl27 = fl27_s | (fl27_s << 16);
-        uint fh27 = fh27_s | (fh27_s << 16);
-        uint fl44 = fl44_s | (fl44_s << 16);
-        uint v = ((fl27 ^ hl27_pack) + (fh27 ^ hh27_pack) + (fl44 ^ hl44_pack)) & 0x0FFF0FFFu;
-        uint off = (v + add_lo_pack) & 0x0FFF0FFFu;
-        lm0 |= (uint)(((off + bias_pack) & 0x80008000u) == 0u) << k;
-    }
-    #pragma unroll 2
-    for (uint k = 0u; k < 32u; k++) {
-        s += XRSR_GOLDEN_RATIO;
-        ulong h = mix64_k(s, k_mix1, k_mix2);
-        ulong lc = l;
-        l = h;
-
-        ulong r1 = rol64(lc + h, 17) + lc;
-        ulong hx = h ^ lc;
-        ulong l2 = rol64(lc, 49) ^ hx ^ (hx << 21);
-        ulong h2 = rol64(hx, 28);
-        ulong r2 = rol64(l2 + h2, 17) + l2;
-
-        ulong nr_lo = r1 ^ CONT_LB_LO;
-        ulong nr_hi = r2 ^ CONT_LB_HI;
-        ulong fa_lo = xrsr_next(&nr_lo, &nr_hi);
-        ulong fa_hi = rol64(nr_lo + nr_hi, 17) + nr_lo;
-        ulong hxa = fa_hi ^ fa_lo;
-        ulong fas_lo = rol64(fa_lo, 49) ^ hxa ^ (hxa << 21);
-
-        uint fl27_s = (uint)(fas_lo >> 27) & 0xFFFu;
-        uint fh27_s = (uint)rol64(hxa, 1) & 0xFFFu;
-        uint fl44_s = (uint)(fas_lo >> 44) & 0xFFFu;
-        uint fl27 = fl27_s | (fl27_s << 16);
-        uint fh27 = fh27_s | (fh27_s << 16);
-        uint fl44 = fl44_s | (fl44_s << 16);
-        uint v = ((fl27 ^ hl27_pack) + (fh27 ^ hh27_pack) + (fl44 ^ hl44_pack)) & 0x0FFF0FFFu;
-        uint off = (v + add_lo_pack) & 0x0FFF0FFFu;
-        lm1 |= (uint)(((off + bias_pack) & 0x80008000u) == 0u) << k;
-    }
-
-    if ((lm0 | lm1) != 0u) {
-        uint cnt = popcount(lm0) + popcount(lm1);
-        uint pos = atomic_add(&nsurv, cnt);
-        uint m = lm0;
-        while (m != 0u) {
-            uint k = ctz(m);
-            m &= m - 1u;
-            if (pos < SURV_CAP) {
-                surv[pos] = (ushort)((tid << 6) | k);
-            } else {
-                ulong ss = s0 + (gid * (ulong)NSEED + (ulong)k) * XRSR_GOLDEN_RATIO;
-                eval_exact_ulb_and_emit(ss, q_max, w0, w1, w2, out_seeds, out_len, max_out,
-                                        h0s_lo, h0s_hi, h1s_lo, h1s_hi, h2s_lo, h2s_hi, overflow_flags);
-            }
-            pos++;
+    #pragma unroll 1
+    for (uint hi_blk = 0u; hi_blk < 2u; hi_blk++) {
+        uint lm = 0u;
+        #pragma unroll 1
+        for (uint k = 0u; k < 32u; k++) {
+            lm |= stage0_swar_step(&s, &l, k_mix1, k_mix2, hl27_pack, hh27_pack, hl44_pack, add_lo_pack, bias_pack) << k;
         }
-        m = lm1;
-        while (m != 0u) {
-            uint k = ctz(m) + 32u;
-            m &= m - 1u;
-            if (pos < SURV_CAP) {
-                surv[pos] = (ushort)((tid << 6) | k);
-            } else {
-                ulong ss = s0 + (gid * (ulong)NSEED + (ulong)k) * XRSR_GOLDEN_RATIO;
-                eval_exact_ulb_and_emit(ss, q_max, w0, w1, w2, out_seeds, out_len, max_out,
-                                        h0s_lo, h0s_hi, h1s_lo, h1s_hi, h2s_lo, h2s_hi, overflow_flags);
+        if (lm != 0u) {
+            uint pos = atomic_add(&nsurv, popcount(lm));
+            uint base_k = (tid << 6) | (hi_blk << 5);
+            while (lm != 0u) {
+                uint k = ctz(lm);
+                lm &= lm - 1u;
+                if (pos < SURV_CAP) {
+                    surv[pos] = (ushort)(base_k | k);
+                } else {
+                    atomic_or(&overflow_flags[0], 2u);
+                }
+                pos++;
             }
-            pos++;
         }
     }
     barrier(CLK_LOCAL_MEM_FENCE);
 
     uint n = min((uint)nsurv, (uint)SURV_CAP);
-    ulong gbase = gid - (ulong)tid;
+    ulong gbase = (ulong)get_group_id(0) * 256UL;
     for (uint i = tid; i < n; i += 256u) {
         uint e = (uint)surv[i];
         ulong ss = s0 + ((gbase + (ulong)(e >> 6)) * (ulong)NSEED + (ulong)(e & 63u)) * XRSR_GOLDEN_RATIO;
         eval_exact_ulb_and_emit(ss, q_max, w0, w1, w2, out_seeds, out_len, max_out,
-                                h0s_lo, h0s_hi, h1s_lo, h1s_hi, h2s_lo, h2s_hi, overflow_flags);
+                                k_mix1, k_mix2, overflow_flags);
     }
 }
 
 // -----------------------------------------------------------------------------
-// Bank-conflict-free transposed shared-memory Fisher-Yates (NO barriers inside!).
+// ZERO-bank-conflict private-bank shared-memory Fisher-Yates (NO barriers inside!).
+// Layout `uint sp[64][32]` gives every warp lane 0..31 its OWN dedicated shared memory bank
+// (0 bank conflicts even on random `i + j` accesses!), 4x fewer init writes, and direct
+// 32-bit readout with zero byte-repacking. 8 KB/block -> 12 blocks/SM on 4090/5080/5090!
 // -----------------------------------------------------------------------------
-inline void init_noise_smem(__local uchar sp[256][128], uint lane, ulong lo, ulong hi, __global ImprovedNoise *dst) {
+inline void init_noise_smem(__local uint sp[64][32], uint lane, ulong lo, ulong hi, __global ImprovedNoise *dst) {
     if ((lo | hi) == 0UL) {
         lo = (ulong)(-7046029254386353131L);
         hi = 7640891576956012809UL;
@@ -378,22 +355,33 @@ inline void init_noise_smem(__local uchar sp[256][128], uint lane, ulong lo, ulo
     float zo = xrsr_next_float(&lo, &hi) * 256.0f;
 
     #pragma unroll 8
-    for (uint i = 0u; i < 256u; i++) {
-        sp[i][lane] = (uchar)i;
+    for (uint w = 0u; w < 64u; w++) {
+        sp[w][lane] = 0x03020100u + (w << 2) * 0x01010101u;
     }
     for (uint i = 0u; i < 255u; i++) {
         uint j = xrsr_next_int(&lo, &hi, 256u - i);
-        uchar b = sp[i][lane];
-        sp[i][lane] = sp[i + j][lane];
-        sp[i + j][lane] = b;
+        if (j == 0u) continue;
+        uint k = i + j;
+        uint wi = i >> 2, si = (i & 3u) << 3;
+        uint wk = k >> 2, sk = (k & 3u) << 3;
+        uint vi = sp[wi][lane];
+        uint bi = (vi >> si) & 0xFFu;
+        if (wi == wk) {
+            uint bk = (vi >> sk) & 0xFFu;
+            uint diff = bi ^ bk;
+            sp[wi][lane] = vi ^ (diff << si) ^ (diff << sk);
+        } else {
+            uint vk = sp[wk][lane];
+            uint bk = (vk >> sk) & 0xFFu;
+            uint diff = bi ^ bk;
+            sp[wi][lane] = vi ^ (diff << si);
+            sp[wk][lane] = vk ^ (diff << sk);
+        }
     }
     __global uint *dp = (__global uint *)dst->p;
+    #pragma unroll 4
     for (uint w = 0u; w < 64u; w++) {
-        uint b0 = (uint)sp[w * 4u + 0u][lane];
-        uint b1 = (uint)sp[w * 4u + 1u][lane];
-        uint b2 = (uint)sp[w * 4u + 2u][lane];
-        uint b3 = (uint)sp[w * 4u + 3u][lane];
-        dp[w] = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
+        dp[w] = sp[w][lane];
     }
     dst->xo = xo;
     dst->yo = yo;
@@ -419,7 +407,7 @@ inline void seed_to_ab_forks(ulong seed, ulong *fa_lo, ulong *fa_hi, ulong *fb_l
 }
 
 // Stage 1: Initialize 0A + 1A for all Stage-0 survivors.
-__kernel __attribute__((reqd_work_group_size(128, 1, 1)))
+__kernel __attribute__((reqd_work_group_size(32, 1, 1)))
 void init_01a_ulb(
     __global const ulong *seeds,
     __global const uint *stats,
@@ -427,7 +415,7 @@ void init_01a_ulb(
     __global ImprovedNoise *out_0a,
     __global ImprovedNoise *out_1a
 ) {
-    __local uchar sp[256][128];
+    __local uint sp[64][32];
     uint lane = get_local_id(0);
     uint len = min(stats[0], max_seeds);
     uint gsz = get_global_size(0);
@@ -472,12 +460,11 @@ inline void emit_swar8_hit(
 }
 
 // -----------------------------------------------------------------------------
-// Stage 2 (0A) & Stage 5B (0B) — v7 (256-thread 83.3% Occupancy + T=63 Both-Layer 8-bit SWAR
-// + 2-col Pipelined LDS.128 + float2 sk2 Loads + Pre-Quantized q0/q1):
-// - 256 threads/block (8 warps x 32 x-cols) doubles SM occupancy (41.7% -> 83.3%!) for ZERO extra smem!
-// - 1-pass build (t=0..255) with float2 LDS.64 loads from persistent __local sk2[384]
-// - 2-col pipelined LDS.128 hides ~25-cycle shared latency while keeping regs low (~48/thread)
-// - Both-layer T=63 carry-free 8-bit SWAR -> 0% layer recall loss + 0.25 LDS.128/cell!
+// Stage 2 (0A) & Stage 5B (0B) — v8 (100% Occupancy 6-blocks/SM on 4090/5080/5090!):
+// - Total smem = 16,148 bytes (< 16 KB -> 6 blocks/SM = 1,536 threads/SM = 100% occupancy!)
+// - Unions q[4][256] with surv_q[512] (disjoint lifetimes!) + ushort2 fixed-point pk0/pk1
+// - Pre-offset hk0_z/hk1_z + direct ld.shared.u8 broadcast loads (cuts 12 addr ops / 4 x-cols!)
+// - Both-layer T=63 carry-free 8-bit SWAR (0.25 LDS.128/cell) + 2-col pipelining
 // -----------------------------------------------------------------------------
 __kernel __attribute__((reqd_work_group_size(256, 1, 1)))
 void scan_0_ulb(
@@ -498,14 +485,15 @@ void scan_0_ulb(
     __global uint *overflow_flags = &stats[8];
     __local float2 sk2[384];
     __local ImprovedNoise oct0;
-    __local float2 pk0[256];
-    __local float2 pk1[256];
-    __local uchar q0[2][256];
-    __local uchar q1[2][256];
+    __local ushort2 pk0[256];
+    __local ushort2 pk1[256];
     __local uint4 hk0[287];
     __local uint4 hk1[287];
     __local uchar idx_xy[2][272] __attribute__((aligned(16)));
-    __local ushort surv_q[SCAN_Q_CAP];
+    __local union {
+        uchar q[4][256];
+        ushort surv_q[SCAN_Q_CAP];
+    } scratch;
     __local volatile uint nq;
 
     uint t = get_local_id(0);
@@ -514,7 +502,9 @@ void scan_0_ulb(
     }
 
     uint zl = t & 31u;
-    uint nx0 = (t >> 5) * 32u;
+    uint nx0 = t & ~31u;
+    __local const uint4 *hk0_z = hk0 + zl;
+    __local const uint4 *hk1_z = hk1 + zl;
     uint seeds_len = min(stats[in_slot], max_seeds);
     uint ngroups = get_num_groups(0);
 
@@ -528,7 +518,6 @@ void scan_0_ulb(
 
         int ny = (int)oct0.yo; // yo >= 0 always
 
-        // Single-pass 256-thread build (no k loop!) using float2 LDS.64 loads!
         {
             uint nz = t;
             float2 a2 = (float2)(0.0f, 0.0f);
@@ -539,12 +528,12 @@ void scan_0_ulb(
                 a2 += sk2[(1u * 6u + dnz) * 16u + pz];
                 a3 += sk2[(2u * 6u + dnz) * 16u + pz];
             }
-            pk0[nz] = (float2)(a2.x, a3.x);
-            pk1[nz] = (float2)(a2.y, a3.y);
-            q0[0][nz] = (uchar)min((uint)(-swar_scale * a2.x), 63u);
-            q0[1][nz] = (uchar)min((uint)(-swar_scale * a3.x), 63u);
-            q1[0][nz] = (uchar)min((uint)(-swar_scale * a2.y), 63u);
-            q1[1][nz] = (uchar)min((uint)(-swar_scale * a3.y), 63u);
+            pk0[nz] = (ushort2)((ushort)(-512.0f * a2.x), (ushort)(-512.0f * a3.x));
+            pk1[nz] = (ushort2)((ushort)(-512.0f * a2.y), (ushort)(-512.0f * a3.y));
+            scratch.q[0][nz] = (uchar)min((uint)(-swar_scale * a2.x), 63u);
+            scratch.q[1][nz] = (uchar)min((uint)(-swar_scale * a3.x), 63u);
+            scratch.q[2][nz] = (uchar)min((uint)(-swar_scale * a2.y), 63u);
+            scratch.q[3][nz] = (uchar)min((uint)(-swar_scale * a3.y), 63u);
 
             uint px = (uint)oct0.p[nz];
             uchar v0 = oct0.p[(px + (uint)ny) & 255u];
@@ -558,40 +547,32 @@ void scan_0_ulb(
         }
         barrier(CLK_LOCAL_MEM_FENCE);
 
-        // 1.12-pass 256-thread integer pack of 8 z-rows x 2 cols into uint4 (287 entries)
         for (uint r = t; r < 287u; r += 256u) {
             uint r0 = r & 255u, r1 = (r + 32u) & 255u, r2 = (r + 64u) & 255u, r3 = (r + 96u) & 255u;
             uint r4 = (r + 128u) & 255u, r5 = (r + 160u) & 255u, r6 = (r + 192u) & 255u, r7 = (r + 224u) & 255u;
             hk0[r] = (uint4)(
-                (uint)q0[0][r0] | ((uint)q0[0][r1] << 8) | ((uint)q0[0][r2] << 16) | ((uint)q0[0][r3] << 24),
-                (uint)q0[0][r4] | ((uint)q0[0][r5] << 8) | ((uint)q0[0][r6] << 16) | ((uint)q0[0][r7] << 24),
-                (uint)q0[1][r0] | ((uint)q0[1][r1] << 8) | ((uint)q0[1][r2] << 16) | ((uint)q0[1][r3] << 24),
-                (uint)q0[1][r4] | ((uint)q0[1][r5] << 8) | ((uint)q0[1][r6] << 16) | ((uint)q0[1][r7] << 24)
+                (uint)scratch.q[0][r0] | ((uint)scratch.q[0][r1] << 8) | ((uint)scratch.q[0][r2] << 16) | ((uint)scratch.q[0][r3] << 24),
+                (uint)scratch.q[0][r4] | ((uint)scratch.q[0][r5] << 8) | ((uint)scratch.q[0][r6] << 16) | ((uint)scratch.q[0][r7] << 24),
+                (uint)scratch.q[1][r0] | ((uint)scratch.q[1][r1] << 8) | ((uint)scratch.q[1][r2] << 16) | ((uint)scratch.q[1][r3] << 24),
+                (uint)scratch.q[1][r4] | ((uint)scratch.q[1][r5] << 8) | ((uint)scratch.q[1][r6] << 16) | ((uint)scratch.q[1][r7] << 24)
             );
             hk1[r] = (uint4)(
-                (uint)q1[0][r0] | ((uint)q1[0][r1] << 8) | ((uint)q1[0][r2] << 16) | ((uint)q1[0][r3] << 24),
-                (uint)q1[0][r4] | ((uint)q1[0][r5] << 8) | ((uint)q1[0][r6] << 16) | ((uint)q1[0][r7] << 24),
-                (uint)q1[1][r0] | ((uint)q1[1][r1] << 8) | ((uint)q1[1][r2] << 16) | ((uint)q1[1][r3] << 24),
-                (uint)q1[1][r4] | ((uint)q1[1][r5] << 8) | ((uint)q1[1][r6] << 16) | ((uint)q1[1][r7] << 24)
+                (uint)scratch.q[2][r0] | ((uint)scratch.q[2][r1] << 8) | ((uint)scratch.q[2][r2] << 16) | ((uint)scratch.q[2][r3] << 24),
+                (uint)scratch.q[2][r4] | ((uint)scratch.q[2][r5] << 8) | ((uint)scratch.q[2][r6] << 16) | ((uint)scratch.q[2][r7] << 24),
+                (uint)scratch.q[3][r0] | ((uint)scratch.q[3][r1] << 8) | ((uint)scratch.q[3][r2] << 16) | ((uint)scratch.q[3][r3] << 24),
+                (uint)scratch.q[3][r4] | ((uint)scratch.q[3][r5] << 8) | ((uint)scratch.q[3][r6] << 16) | ((uint)scratch.q[3][r7] << 24)
             );
         }
         barrier(CLK_LOCAL_MEM_FENCE);
 
-        uint4 c0 = hk0[(uint)idx_xy[0][nx0 + 2u] + zl];
-        uint4 c1 = hk1[(uint)idx_xy[1][nx0 + 2u] + zl];
+        uint4 c0 = hk0_z[idx_xy[0][nx0 + 2u]];
+        uint4 c1 = hk1_z[idx_xy[1][nx0 + 2u]];
 
-        // 8 iterations/warp, 2-col pipelined LDS.128 (4 x-cols/iter, low regs, zero latency stalls!)
         for (uint nx = nx0; nx < nx0 + 32u; nx += 4u) {
-            uint w0_a = ((__local const uint *)idx_xy[0])[(nx >> 2)];
-            uint w0_b = ((__local const uint *)idx_xy[0])[(nx >> 2) + 1u];
-            uint w1_a = ((__local const uint *)idx_xy[1])[(nx >> 2)];
-            uint w1_b = ((__local const uint *)idx_xy[1])[(nx >> 2) + 1u];
-
-            // Pipeline pair (c=0, c=1): issue both LDS.128 pairs before ALU!
-            uint4 n0a = hk0[((w0_a >> 24) & 255u) + zl];
-            uint4 n1a = hk1[((w1_a >> 24) & 255u) + zl];
-            uint4 n0b = hk0[(w0_b & 255u) + zl];
-            uint4 n1b = hk1[(w1_b & 255u) + zl];
+            uint4 n0a = hk0_z[idx_xy[0][nx + 3u]];
+            uint4 n1a = hk1_z[idx_xy[1][nx + 3u]];
+            uint4 n0b = hk0_z[idx_xy[0][nx + 4u]];
+            uint4 n1b = hk1_z[idx_xy[1][nx + 4u]];
 
             uint s0_0 = c0.x + n0a.z + c1.x + n1a.z;
             uint s1_0 = c0.y + n0a.w + c1.y + n1a.w;
@@ -604,31 +585,30 @@ void scan_0_ulb(
             uint f1_1 = s1_1 | (s1_1 >> 1);
 
             if (((f0_0 & f1_0 & f0_1 & f1_1) & 0x40404040u) != 0x40404040u) {
-                if (((f0_0 & f1_0) & 0x40404040u) != 0x40404040u) emit_swar8_hit(f0_0, f1_0, (nx + 0u) << 8, zl, &nq, surv_q);
-                if (((f0_1 & f1_1) & 0x40404040u) != 0x40404040u) emit_swar8_hit(f0_1, f1_1, (nx + 1u) << 8, zl, &nq, surv_q);
+                if (((f0_0 & f1_0) & 0x40404040u) != 0x40404040u) emit_swar8_hit(f0_0, f1_0, (nx + 0u) << 8, zl, &nq, scratch.surv_q);
+                if (((f0_1 & f1_1) & 0x40404040u) != 0x40404040u) emit_swar8_hit(f0_1, f1_1, (nx + 1u) << 8, zl, &nq, scratch.surv_q);
             }
 
-            // Pipeline pair (c=2, c=3): issue both LDS.128 pairs before ALU!
-            uint4 n0c = hk0[((w0_b >> 8) & 255u) + zl];
-            uint4 n1c = hk1[((w1_b >> 8) & 255u) + zl];
-            uint4 n0d = hk0[((w0_b >> 16) & 255u) + zl];
-            uint4 n1d = hk1[((w1_b >> 16) & 255u) + zl];
+            c0 = hk0_z[idx_xy[0][nx + 5u]];
+            c1 = hk1_z[idx_xy[1][nx + 5u]];
+            n0a = hk0_z[idx_xy[0][nx + 6u]];
+            n1a = hk1_z[idx_xy[1][nx + 6u]];
 
-            uint s0_2 = n0b.x + n0c.z + n1b.x + n1c.z;
-            uint s1_2 = n0b.y + n0c.w + n1b.y + n1c.w;
-            uint f0_2 = s0_2 | (s0_2 >> 1);
-            uint f1_2 = s1_2 | (s1_2 >> 1);
+            s0_0 = n0b.x + c0.z + n1b.x + c1.z;
+            s1_0 = n0b.y + c0.w + n1b.y + c1.w;
+            f0_0 = s0_0 | (s0_0 >> 1);
+            f1_0 = s1_0 | (s1_0 >> 1);
 
-            uint s0_3 = n0c.x + n0d.z + n1c.x + n1d.z;
-            uint s1_3 = n0c.y + n0d.w + n1c.y + n1d.w;
-            uint f0_3 = s0_3 | (s0_3 >> 1);
-            uint f1_3 = s1_3 | (s1_3 >> 1);
+            s0_1 = c0.x + n0a.z + c1.x + n1a.z;
+            s1_1 = c0.y + n0a.w + c1.y + n1a.w;
+            f0_1 = s0_1 | (s0_1 >> 1);
+            f1_1 = s1_1 | (s1_1 >> 1);
 
-            if (((f0_2 & f1_2 & f0_3 & f1_3) & 0x40404040u) != 0x40404040u) {
-                if (((f0_2 & f1_2) & 0x40404040u) != 0x40404040u) emit_swar8_hit(f0_2, f1_2, (nx + 2u) << 8, zl, &nq, surv_q);
-                if (((f0_3 & f1_3) & 0x40404040u) != 0x40404040u) emit_swar8_hit(f0_3, f1_3, (nx + 3u) << 8, zl, &nq, surv_q);
+            if (((f0_0 & f1_0 & f0_1 & f1_1) & 0x40404040u) != 0x40404040u) {
+                if (((f0_0 & f1_0) & 0x40404040u) != 0x40404040u) emit_swar8_hit(f0_0, f1_0, (nx + 2u) << 8, zl, &nq, scratch.surv_q);
+                if (((f0_1 & f1_1) & 0x40404040u) != 0x40404040u) emit_swar8_hit(f0_1, f1_1, (nx + 3u) << 8, zl, &nq, scratch.surv_q);
             }
-            c0 = n0d; c1 = n1d;
+            c0 = n0a; c1 = n1a;
         }
         barrier(CLK_LOCAL_MEM_FENCE);
 
@@ -636,22 +616,23 @@ void scan_0_ulb(
         if (t == 0u && raw_nq > SCAN_Q_CAP) atomic_or(&overflow_flags[ovf_slot], 1u);
         uint n_check = min(raw_nq, (uint)SCAN_Q_CAP);
         for (uint i = t; i < n_check; i += 256u) {
-            uint e = (uint)surv_q[i];
+            uint e = (uint)scratch.surv_q[i];
             uint x = e >> 8;
             uint z = e & 255u;
             uint i0_2 = idx_xy[0][x + 2u];
             uint i0_3 = idx_xy[0][x + 3u];
             uint i1_2 = idx_xy[1][x + 2u];
             uint i1_3 = idx_xy[1][x + 3u];
-            float gate = pk0[(i0_2 + z) & 255u].x + pk0[(i0_3 + z) & 255u].y
-                       + pk1[(i1_2 + z) & 255u].x + pk1[(i1_3 + z) & 255u].y;
+            uint q_gate = (uint)pk0[(i0_2 + z) & 255u].x + (uint)pk0[(i0_3 + z) & 255u].y
+                        + (uint)pk1[(i1_2 + z) & 255u].x + (uint)pk1[(i1_3 + z) & 255u].y;
+            float gate = -(float)q_gate * (1.0f / 512.0f);
             if (gate >= gate_thresh) {
                 uint z0_1 = (uint)idx_xy[0][x + 1u] + z;
                 uint z0_4 = (uint)idx_xy[0][x + 4u] + z;
                 uint z1_1 = (uint)idx_xy[1][x + 1u] + z;
                 uint z1_4 = (uint)idx_xy[1][x + 4u] + z;
                 float s8 = gate;
-                #pragma unroll
+                #pragma unroll 1
                 for (uint dnz = 0u; dnz < 6u; dnz++) {
                     uint g01 = oct0.p[(z0_1 + dnz) & 255u] & 15u;
                     uint g04 = oct0.p[(z0_4 + dnz) & 255u] & 15u;
@@ -720,9 +701,12 @@ inline void build_nodes_global(
         if (is1 || q < 3u) {
             uint h0 = (uint)pp[(pj0 + (uint)(izb + (int)q)) & 255u] & 15u;
             uint h1 = (uint)pp[(pj1 + (uint)(izb + (int)q)) & 255u] & 15u;
-            float gx = fma(wy, GRAD_X[h1] - GRAD_X[h0], GRAD_X[h0]);
-            float by = fma(wy, dy1 * GRAD_Y[h1] - dy0 * GRAD_Y[h0], dy0 * GRAD_Y[h0]);
-            float gz = fma(wy, GRAD_Z[h1] - GRAD_Z[h0], GRAD_Z[h0]);
+            float gx0 = grad_x(h0), gx1 = grad_x(h1);
+            float gy0 = grad_y(h0), gy1 = grad_y(h1);
+            float gz0 = grad_z(h0), gz1 = grad_z(h1);
+            float gx = fma(wy, gx1 - gx0, gx0);
+            float by = fma(wy, dy1 * gy1 - dy0 * gy0, dy0 * gy0);
+            float gz = fma(wy, gz1 - gz0, gz0);
             uint zidx = z_first + q;
             if (is1) {
                 nodes->o1[0][plane][zidx] = gx;
@@ -755,6 +739,234 @@ inline void node_face_o1(__local const NodeTab *nodes, uint plane, uint zn, floa
     float b0 = fma(fzr, gz0, by0);
     float b1 = fma(fzr - 1.0f, gz1, by1);
     *b = fma(fz, b1 - b0, b0);
+}
+
+inline float eval_1d_face(float fxr, float ss, float ga, float ba, float gb, float bb) {
+    float l = fma(fxr, ga, ba);
+    float r = fma(fxr - 1.0f, gb, bb);
+    return fma(ss, r - l, l);
+}
+
+// -----------------------------------------------------------------------------
+// Stage 3 (A01) SPECIALIZED FAST PATH for exact Stack-A geometry (dx0=0.25, dx1=0.50):
+// - ZERO floor(), ZERO smoothstep_f(), ZERO warp divergence inside the entire 8-col loop!
+// - Only 4 Octave-0A face loads across all 8 columns; Octave-1A cell transitions driven by
+//   warp-uniform `carry = (f_even >= 0.5f)`!
+// -----------------------------------------------------------------------------
+__kernel __attribute__((reqd_work_group_size(256, 1, 1)))
+void filter_a01_ulb(
+    __global uint *stats,
+    __global const Hit0 *hits,
+    uint max_hits,
+    __global const ImprovedNoise *octs_0,
+    __global const ImprovedNoise *octs_1,
+    uint min_c128,
+    uint min_256,
+    __global Hit0 *out_hits,
+    uint max_out
+) {
+    __global uint *out_len = &stats[2];
+    __global uint *overflow_flags = &stats[8];
+    __local NodeTab s_nodes[8];
+    __local uint s_cnt[8][32];
+
+    uint tid = get_local_id(0);
+    uint w = tid >> 5;
+    uint lane = tid & 31u;
+    uint z_idx = lane >> 1;
+    uint dir_pos = lane & 1u;
+
+    // Compile-time exact Octave-0A Z geometry (dx0 = 0.25, z0_min = nz_i + 0.625)
+    uint qz0 = 5u + (z_idx << 1);
+    uint zn0 = qz0 >> 3;
+    float fzr0 = (float)(qz0 & 7u) * 0.125f;
+    float fz0 = smoothstep_f(fzr0);
+
+    float fx0_a = dir_pos ? 0.625f : 0.375f;
+    float ss0_a = dir_pos ? 0.7220458984f : 0.2779541016f;
+    float fx0_b = dir_pos ? 0.875f : 0.125f;
+    float ss0_b = dir_pos ? 0.9854125977f : 0.0145874023f;
+    float fx0_c = 1.0f - fx0_b;
+    float ss0_c = 1.0f - ss0_b;
+    float fx0_d = 1.0f - fx0_a;
+    float ss0_d = 1.0f - ss0_a;
+
+    uint hits_len = min(stats[1], max_hits);
+    uint num_blocks = get_num_groups(0);
+    uint total_chunks = (hits_len + 7u) >> 3;
+
+    for (uint chunk = get_group_id(0); chunk < total_chunks; chunk += num_blocks) {
+        uint hi = (chunk << 3) + w;
+        bool active = hi < hits_len;
+        Hit0 h;
+        h.seed_idx = 0u;
+        h.packed_nx_nz = 0u;
+        h.score = 0.0f;
+
+        float fzr1 = 0.0f, fz1 = 0.0f;
+        uint zn1 = 0u, carry = 0u;
+        float f_even = 0.0f, f_odd = 0.0f, ss_even = 0.0f, ss_odd = 0.0f;
+
+        if (active) {
+            h = hits[hi];
+            __global const ImprovedNoise *oct0 = &octs_0[h.seed_idx];
+            __global const ImprovedNoise *oct1 = &octs_1[h.seed_idx];
+            int nx_i = (int)(h.packed_nx_nz >> 8);
+            int nz_i = (int)(h.packed_nx_nz & 255u);
+
+            float x1_min = fma((float)nx_i + 0.625f - oct0->xo, 2.0f, oct1->xo);
+            float z1_min = fma((float)nz_i + 0.625f - oct0->zo, 2.0f, oct1->zo);
+            int ix1_base = (int)floor(x1_min);
+            int iz1_base = (int)floor(z1_min);
+
+            build_nodes_global(&s_nodes[w], oct0, oct1, lane, nx_i, nz_i, ix1_base, iz1_base);
+
+            float z1c = fma((float)z_idx, 0.5f, z1_min);
+            int iz1 = (int)floor(z1c);
+            fzr1 = z1c - (float)iz1;
+            fz1 = smoothstep_f(fzr1);
+            zn1 = (uint)(iz1 - iz1_base);
+
+            f_even = x1_min - (float)ix1_base;
+            carry = (f_even >= 0.5f) ? 1u : 0u;
+            f_odd = carry ? (f_even - 0.5f) : (f_even + 0.5f);
+            ss_even = smoothstep_f(f_even);
+            ss_odd = smoothstep_f(f_odd);
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+
+        uint local_cnt = 0u;
+        float a_ga = 0.0f, a_ba = 0.0f, a_gb = 0.0f, a_bb = 0.0f;
+        float b_ga = 0.0f, b_ba = 0.0f, b_gb = 0.0f, b_bb = 0.0f;
+        uint p1_cur = 0u;
+        float fx1_0 = dir_pos ? f_even : f_odd;
+        float ss1_0 = dir_pos ? ss_even : ss_odd;
+        float fx1_1 = dir_pos ? f_odd : f_even;
+        float ss1_1 = dir_pos ? ss_odd : ss_even;
+
+        if (active) {
+            __local const NodeTab *nodes = &s_nodes[w];
+            float gf, bf;
+
+            // Center 4 columns (k=0..3): ZERO floor(), ZERO smoothstep_f()!
+            node_face_o0(nodes, 2u, zn0, fzr0, fz0, &a_ga, &a_ba);
+            node_face_o0(nodes, 3u, zn0, fzr0, fz0, &a_gb, &a_bb);
+            p1_cur = dir_pos ? 4u : (3u + carry);
+            node_face_o1(nodes, p1_cur, zn1, fzr1, fz1, &b_ga, &b_ba);
+            node_face_o1(nodes, p1_cur + 1u, zn1, fzr1, fz1, &b_gb, &b_bb);
+
+            // k = 0
+            float n0 = eval_1d_face(fx0_a, ss0_a, a_ga, a_ba, a_gb, a_bb);
+            float n1 = eval_1d_face(fx1_0, ss1_0, b_ga, b_ba, b_gb, b_bb);
+            local_cnt += (fma(n0, VF0, n1 * VF1) < -0.55f) ? 1u : 0u;
+
+            // k = 1 (Oct 0A same cell; Oct 1A shifts iff carry == 1)
+            if (carry != 0u) {
+                if (dir_pos) { p1_cur++; node_face_o1(nodes, p1_cur + 1u, zn1, fzr1, fz1, &gf, &bf); b_ga = b_gb; b_ba = b_bb; b_gb = gf; b_bb = bf; }
+                else         { p1_cur--; node_face_o1(nodes, p1_cur, zn1, fzr1, fz1, &gf, &bf); b_gb = b_ga; b_bb = b_ba; b_ga = gf; b_ba = bf; }
+            }
+            n0 = eval_1d_face(fx0_b, ss0_b, a_ga, a_ba, a_gb, a_bb);
+            n1 = eval_1d_face(fx1_1, ss1_1, b_ga, b_ba, b_gb, b_bb);
+            local_cnt += (fma(n0, VF0, n1 * VF1) < -0.55f) ? 1u : 0u;
+
+            // k = 2 (Oct 0A shifts 1 face; Oct 1A shifts iff carry == 0)
+            node_face_o0(nodes, dir_pos ? 4u : 1u, zn0, fzr0, fz0, &gf, &bf);
+            if (dir_pos) { a_ga = a_gb; a_ba = a_bb; a_gb = gf; a_bb = bf; }
+            else         { a_gb = a_ga; a_bb = a_ba; a_ga = gf; a_ba = bf; }
+            if (carry == 0u) {
+                if (dir_pos) { p1_cur++; node_face_o1(nodes, p1_cur + 1u, zn1, fzr1, fz1, &gf, &bf); b_ga = b_gb; b_ba = b_bb; b_gb = gf; b_bb = bf; }
+                else         { p1_cur--; node_face_o1(nodes, p1_cur, zn1, fzr1, fz1, &gf, &bf); b_gb = b_ga; b_bb = b_ba; b_ga = gf; b_ba = bf; }
+            }
+            n0 = eval_1d_face(fx0_c, ss0_c, a_ga, a_ba, a_gb, a_bb);
+            n1 = eval_1d_face(fx1_0, ss1_0, b_ga, b_ba, b_gb, b_bb);
+            local_cnt += (fma(n0, VF0, n1 * VF1) < -0.55f) ? 1u : 0u;
+
+            // k = 3 (Oct 0A same cell; Oct 1A shifts iff carry == 1)
+            if (carry != 0u) {
+                if (dir_pos) { p1_cur++; node_face_o1(nodes, p1_cur + 1u, zn1, fzr1, fz1, &gf, &bf); b_ga = b_gb; b_ba = b_bb; b_gb = gf; b_bb = bf; }
+                else         { p1_cur--; node_face_o1(nodes, p1_cur, zn1, fzr1, fz1, &gf, &bf); b_gb = b_ga; b_bb = b_ba; b_ga = gf; b_ba = bf; }
+            }
+            n0 = eval_1d_face(fx0_d, ss0_d, a_ga, a_ba, a_gb, a_bb);
+            n1 = eval_1d_face(fx1_1, ss1_1, b_ga, b_ba, b_gb, b_bb);
+            local_cnt += (fma(n0, VF0, n1 * VF1) < -0.55f) ? 1u : 0u;
+        }
+        s_cnt[w][lane] = local_cnt;
+        barrier(CLK_LOCAL_MEM_FENCE);
+
+        if (lane < 8u) {
+            s_cnt[w][lane] += s_cnt[w][lane + 8u] + s_cnt[w][lane + 16u] + s_cnt[w][lane + 24u];
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+        uint c128 = s_cnt[w][0] + s_cnt[w][1] + s_cnt[w][2] + s_cnt[w][3]
+                  + s_cnt[w][4] + s_cnt[w][5] + s_cnt[w][6] + s_cnt[w][7];
+        bool do_outer = active && (c128 >= min_c128);
+
+        if (do_outer) {
+            __local const NodeTab *nodes = &s_nodes[w];
+            float gf, bf;
+
+            // k = 4 (Oct 0A STILL same cell; Oct 1A shifts iff carry == 0)
+            if (carry == 0u) {
+                if (dir_pos) { p1_cur++; node_face_o1(nodes, p1_cur + 1u, zn1, fzr1, fz1, &gf, &bf); b_ga = b_gb; b_ba = b_bb; b_gb = gf; b_bb = bf; }
+                else         { p1_cur--; node_face_o1(nodes, p1_cur, zn1, fzr1, fz1, &gf, &bf); b_gb = b_ga; b_bb = b_ba; b_ga = gf; b_ba = bf; }
+            }
+            float n0 = eval_1d_face(fx0_a, ss0_a, a_ga, a_ba, a_gb, a_bb);
+            float n1 = eval_1d_face(fx1_0, ss1_0, b_ga, b_ba, b_gb, b_bb);
+            local_cnt += (fma(n0, VF0, n1 * VF1) < -0.55f) ? 1u : 0u;
+
+            // k = 5 (Oct 0A same cell; Oct 1A shifts iff carry == 1)
+            if (carry != 0u) {
+                if (dir_pos) { p1_cur++; node_face_o1(nodes, p1_cur + 1u, zn1, fzr1, fz1, &gf, &bf); b_ga = b_gb; b_ba = b_bb; b_gb = gf; b_bb = bf; }
+                else         { p1_cur--; node_face_o1(nodes, p1_cur, zn1, fzr1, fz1, &gf, &bf); b_gb = b_ga; b_bb = b_ba; b_ga = gf; b_ba = bf; }
+            }
+            n0 = eval_1d_face(fx0_b, ss0_b, a_ga, a_ba, a_gb, a_bb);
+            n1 = eval_1d_face(fx1_1, ss1_1, b_ga, b_ba, b_gb, b_bb);
+            local_cnt += (fma(n0, VF0, n1 * VF1) < -0.55f) ? 1u : 0u;
+
+            // k = 6 (Oct 0A shifts final face; Oct 1A shifts iff carry == 0)
+            node_face_o0(nodes, dir_pos ? 5u : 0u, zn0, fzr0, fz0, &gf, &bf);
+            if (dir_pos) { a_ga = a_gb; a_ba = a_bb; a_gb = gf; a_bb = bf; }
+            else         { a_gb = a_ga; a_bb = a_ba; a_ga = gf; a_ba = bf; }
+            if (carry == 0u) {
+                if (dir_pos) { p1_cur++; node_face_o1(nodes, p1_cur + 1u, zn1, fzr1, fz1, &gf, &bf); b_ga = b_gb; b_ba = b_bb; b_gb = gf; b_bb = bf; }
+                else         { p1_cur--; node_face_o1(nodes, p1_cur, zn1, fzr1, fz1, &gf, &bf); b_gb = b_ga; b_bb = b_ba; b_ga = gf; b_ba = bf; }
+            }
+            n0 = eval_1d_face(fx0_c, ss0_c, a_ga, a_ba, a_gb, a_bb);
+            n1 = eval_1d_face(fx1_0, ss1_0, b_ga, b_ba, b_gb, b_bb);
+            local_cnt += (fma(n0, VF0, n1 * VF1) < -0.55f) ? 1u : 0u;
+
+            // k = 7 (Oct 0A same cell; Oct 1A shifts iff carry == 1)
+            if (carry != 0u) {
+                if (dir_pos) { p1_cur++; node_face_o1(nodes, p1_cur + 1u, zn1, fzr1, fz1, &gf, &bf); b_ga = b_gb; b_ba = b_bb; b_gb = gf; b_bb = bf; }
+                else         { p1_cur--; node_face_o1(nodes, p1_cur, zn1, fzr1, fz1, &gf, &bf); b_gb = b_ga; b_bb = b_ba; b_ga = gf; b_ba = bf; }
+            }
+            n0 = eval_1d_face(fx0_d, ss0_d, a_ga, a_ba, a_gb, a_bb);
+            n1 = eval_1d_face(fx1_1, ss1_1, b_ga, b_ba, b_gb, b_bb);
+            local_cnt += (fma(n0, VF0, n1 * VF1) < -0.55f) ? 1u : 0u;
+
+            s_cnt[w][lane] = local_cnt;
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+
+        if (do_outer && lane < 8u) {
+            s_cnt[w][lane] += s_cnt[w][lane + 8u] + s_cnt[w][lane + 16u] + s_cnt[w][lane + 24u];
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+
+        if (do_outer && lane == 0u) {
+            uint total = s_cnt[w][0] + s_cnt[w][1] + s_cnt[w][2] + s_cnt[w][3]
+                       + s_cnt[w][4] + s_cnt[w][5] + s_cnt[w][6] + s_cnt[w][7];
+            if (total >= min_256) {
+                uint oidx = atomic_inc(out_len);
+                if (oidx < max_out) {
+                    out_hits[oidx] = h;
+                } else {
+                    atomic_or(&overflow_flags[2], 1u);
+                }
+            }
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+    }
 }
 
 __kernel __attribute__((reqd_work_group_size(256, 1, 1)))
@@ -987,7 +1199,7 @@ void filter_01_ulb(
 // -----------------------------------------------------------------------------
 // Stage 4A: Lazily initialize octaves 2A, 3A, 4A ONLY for unique seeds passing A01.
 // -----------------------------------------------------------------------------
-__kernel __attribute__((reqd_work_group_size(128, 1, 1)))
+__kernel __attribute__((reqd_work_group_size(32, 1, 1)))
 void init_a24_ulb(
     __global const ulong *seeds,
     __global const Hit0 *hits_a01,
@@ -998,7 +1210,7 @@ void init_a24_ulb(
     __global ImprovedNoise *out_3a,
     __global ImprovedNoise *out_4a
 ) {
-    __local uchar sp[256][128];
+    __local uint sp[64][32];
     uint lane = get_local_id(0);
     uint len = min(stats[2], max_hits);
     uint gsz = get_global_size(0);
@@ -1056,14 +1268,14 @@ inline float sample_y0_local(__local const ImprovedNoise *n, float x, float z, i
     float fy1 = fyr - 1.0f;
     float fz1 = fzr - 1.0f;
 
-    float n000 = fxr * GRAD_X[h000] + fyr * GRAD_Y[h000] + fzr * GRAD_Z[h000];
-    float n100 = fx1 * GRAD_X[h100] + fyr * GRAD_Y[h100] + fzr * GRAD_Z[h100];
-    float n010 = fxr * GRAD_X[h010] + fy1 * GRAD_Y[h010] + fzr * GRAD_Z[h010];
-    float n110 = fx1 * GRAD_X[h110] + fy1 * GRAD_Y[h110] + fzr * GRAD_Z[h110];
-    float n001 = fxr * GRAD_X[h001] + fyr * GRAD_Y[h001] + fz1 * GRAD_Z[h001];
-    float n101 = fx1 * GRAD_X[h101] + fyr * GRAD_Y[h101] + fz1 * GRAD_Z[h101];
-    float n011 = fxr * GRAD_X[h011] + fy1 * GRAD_Y[h011] + fz1 * GRAD_Z[h011];
-    float n111 = fx1 * GRAD_X[h111] + fy1 * GRAD_Y[h111] + fz1 * GRAD_Z[h111];
+    float n000 = grad_dot_f(h000, fxr, fyr, fzr);
+    float n100 = grad_dot_f(h100, fx1, fyr, fzr);
+    float n010 = grad_dot_f(h010, fxr, fy1, fzr);
+    float n110 = grad_dot_f(h110, fx1, fy1, fzr);
+    float n001 = grad_dot_f(h001, fxr, fyr, fz1);
+    float n101 = grad_dot_f(h101, fx1, fyr, fz1);
+    float n011 = grad_dot_f(h011, fxr, fy1, fz1);
+    float n111 = grad_dot_f(h111, fx1, fy1, fz1);
 
     float x00 = fma(fx, n100 - n000, n000);
     float x10 = fma(fx, n110 - n010, n010);
@@ -1220,8 +1432,9 @@ void filter_a04_ulb(
                 if (tot >= min_a04) {
                     record_elite_a(h.seed_idx, tot, a_pass_flag, a_best_by_sidx, out_elite_sidx, out_elite_len, max_elite, overflow_flags);
                 } else if (tot + 10u >= min_a04 && ws > 0.0f) {
-                    float rcx = sx / ws;
-                    float rcz = sz / ws;
+                    float inv_ws = 1.0f / ws;
+                    float rcx = sx * inv_ws;
+                    float rcz = sz * inv_ws;
                     if (fabs(rcx - cx) > STEP_LB * 1.2f || fabs(rcz - cz) > STEP_LB * 1.2f) {
                         do_rc = 1u;
                         s_rcx[w] = rcx;
@@ -1265,7 +1478,7 @@ void filter_a04_ulb(
 // -----------------------------------------------------------------------------
 // Stage 5A: Initialize 0B + 1B ONLY for unique seeds passing A04.
 // -----------------------------------------------------------------------------
-__kernel __attribute__((reqd_work_group_size(128, 1, 1)))
+__kernel __attribute__((reqd_work_group_size(32, 1, 1)))
 void init_01b_ulb(
     __global const ulong *seeds,
     __global const uint *elite_a_sidx,
@@ -1274,7 +1487,7 @@ void init_01b_ulb(
     __global ImprovedNoise *out_0b,
     __global ImprovedNoise *out_1b
 ) {
-    __local uchar sp[256][128];
+    __local uint sp[64][32];
     uint lane = get_local_id(0);
     uint len = min(stats[3], max_elite);
     uint gsz = get_global_size(0);
@@ -1292,7 +1505,7 @@ void init_01b_ulb(
 // -----------------------------------------------------------------------------
 // Stage 5D: Lazily initialize 2B, 3B, 4B ONLY for unique eslots passing B01!
 // -----------------------------------------------------------------------------
-__kernel __attribute__((reqd_work_group_size(128, 1, 1)))
+__kernel __attribute__((reqd_work_group_size(32, 1, 1)))
 void init_b24_ulb(
     __global const ulong *seeds,
     __global const uint *elite_a_sidx,
@@ -1304,7 +1517,7 @@ void init_b24_ulb(
     __global ImprovedNoise *out_3b,
     __global ImprovedNoise *out_4b
 ) {
-    __local uchar sp[256][128];
+    __local uint sp[64][32];
     uint lane = get_local_id(0);
     uint len = min(stats[5], max_hits);
     uint gsz = get_global_size(0);
@@ -1367,7 +1580,7 @@ void filter_b04_ulb(
     uint hits_len = min(stats[5], max_hits);
     uint num_blocks = get_num_groups(0);
     uint total_chunks = (hits_len + 7u) >> 3;
-    float cell_b = 2048.0f / INPUT_FACTOR_B;
+    float cell_b = CELL_B;
 
     for (uint chunk = get_group_id(0); chunk < total_chunks; chunk += num_blocks) {
         uint hi = (chunk << 3) + w;
@@ -1466,8 +1679,9 @@ void filter_b04_ulb(
                         }
                     }
                 } else if (tot + 10u >= need_b && ws > 0.0f) {
-                    float rcx = sx / ws;
-                    float rcz = sz / ws;
+                    float inv_ws = 1.0f / ws;
+                    float rcx = sx * inv_ws;
+                    float rcz = sz * inv_ws;
                     if (fabs(rcx - cx) > STEP_LB * 1.2f || fabs(rcz - cz) > STEP_LB * 1.2f) {
                         do_rc = 1u;
                         s_rcx[w] = rcx;

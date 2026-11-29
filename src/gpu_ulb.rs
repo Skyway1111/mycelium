@@ -7,7 +7,6 @@
 //! command queues per GPU, shipping ONLY elite `(A04+B04)` seeds across PCIe to AVX-512 CPU
 //! Stage-6 Mod-331 CRT + async background 3-tier ULB verifier!
 
-use std::collections::HashSet;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -21,7 +20,7 @@ use crate::crt::{dedup_candidates, process_ulb_pair_seed, CrtCandidate, SeedScra
 use crate::kernels::{flatten_kernel_4col, KERNEL_0A, KERNEL_0B};
 use crate::noise::{ExactClimate, INPUT_FACTOR_B};
 use crate::rng::{step_fork_state, HASH_OCTAVE, XRSR_GOLDEN_RATIO, XRSR_MIX1, XRSR_MIX2, XRSR_SILVER_RATIO};
-use crate::verifier::{verify_ulb_3tier, UlbRecord, VerifiedIsland};
+use crate::verifier::{verify_ulb_3tier, UlbRecord, VerifiedIsland, VerifierScratch};
 
 pub const ULB_CL_SRC: &str = include_str!("ulb.cl");
 
@@ -48,7 +47,9 @@ const CL_PROFILING_COMMAND_START: ClUint = 0x1282;
 const CL_PROFILING_COMMAND_END: ClUint = 0x1283;
 const CL_MEM_READ_WRITE: ClBitfield = 1 << 0;
 const CL_MEM_READ_ONLY: ClBitfield = 1 << 2;
+const CL_MEM_ALLOC_HOST_PTR: ClBitfield = 1 << 4;
 const CL_MEM_COPY_HOST_PTR: ClBitfield = 1 << 5;
+const CL_MAP_READ: ClBitfield = 1 << 0;
 const CL_TRUE: ClBool = 1;
 
 extern "C" {
@@ -72,6 +73,8 @@ struct ClApi {
     clSetKernelArg: unsafe extern "C" fn(ClKernel, ClUint, usize, *const c_void) -> ClInt,
     clEnqueueNDRangeKernel: unsafe extern "C" fn(ClCommandQueue, ClKernel, ClUint, *const usize, *const usize, *const usize, ClUint, *const ClEvent, *mut ClEvent) -> ClInt,
     clEnqueueReadBuffer: unsafe extern "C" fn(ClCommandQueue, ClMem, ClBool, usize, usize, *mut c_void, ClUint, *const ClEvent, *mut ClEvent) -> ClInt,
+    clEnqueueMapBuffer: unsafe extern "C" fn(ClCommandQueue, ClMem, ClBool, ClBitfield, usize, usize, ClUint, *const ClEvent, *mut ClEvent, *mut ClInt) -> *mut c_void,
+    clEnqueueUnmapMemObject: unsafe extern "C" fn(ClCommandQueue, ClMem, *mut c_void, ClUint, *const ClEvent, *mut ClEvent) -> ClInt,
     clGetEventProfilingInfo: unsafe extern "C" fn(ClEvent, ClUint, usize, *mut c_void, *mut usize) -> ClInt,
     clReleaseEvent: unsafe extern "C" fn(ClEvent) -> ClInt,
     clFlush: unsafe extern "C" fn(ClCommandQueue) -> ClInt,
@@ -123,6 +126,8 @@ impl ClApi {
             clSetKernelArg: sym!(clSetKernelArg),
             clEnqueueNDRangeKernel: sym!(clEnqueueNDRangeKernel),
             clEnqueueReadBuffer: sym!(clEnqueueReadBuffer),
+            clEnqueueMapBuffer: sym!(clEnqueueMapBuffer),
+            clEnqueueUnmapMemObject: sym!(clEnqueueUnmapMemObject),
             clGetEventProfilingInfo: sym!(clGetEventProfilingInfo),
             clReleaseEvent: sym!(clReleaseEvent),
             clFlush: sym!(clFlush),
@@ -302,6 +307,7 @@ const STAGE_NAMES: [&str; NUM_STAGES] = [
 ];
 
 struct GpuSlot {
+    cus: usize,
     queue: ClCommandQueue,
     k_zero: ClKernel,
     k_filter_seeds: ClKernel,
@@ -340,7 +346,12 @@ struct GpuSlot {
     d_b_pass_flag: ClMem,
     d_pair_seeds: ClMem,
 
-    h_pair_seeds: Vec<u64>,
+    // Pinned host-visible PCIe DMA readback buffers (zero-copy, zero page-locking per batch!)
+    d_stats_pin: ClMem,
+    h_stats_ptr: *mut u32,
+    d_pairs_pin: ClMem,
+    h_pairs_ptr: *mut u64,
+    max_pairs: usize,
     in_flight_s0: u64,
     in_flight_count: u64,
     events: [ClEvent; NUM_STAGES],
@@ -357,14 +368,24 @@ unsafe fn build_gpu_ctx(api: &ClApi, dev: ClDeviceId) -> Result<GpuCtx, String> 
     let prog = (api.clCreateProgramWithSource)(ctx, 1, &src_ptr, &src_len, &mut err);
     check_cl(err, "clCreateProgramWithSource")?;
 
-    let opts = CString::new("-cl-mad-enable -cl-fast-relaxed-math").unwrap();
+    let verbose = std::env::var("MYCELIUM_NV_VERBOSE").is_ok();
+    let opts_str = if verbose {
+        "-cl-mad-enable -cl-fast-relaxed-math -cl-nv-verbose"
+    } else {
+        "-cl-mad-enable -cl-fast-relaxed-math"
+    };
+    let opts = CString::new(opts_str).unwrap();
     let build_err = (api.clBuildProgram)(prog, 1, &dev, opts.as_ptr(), ptr::null(), ptr::null_mut());
-    if build_err != CL_SUCCESS {
+    if build_err != CL_SUCCESS || verbose {
         let mut log_sz = 0usize;
         (api.clGetProgramBuildInfo)(prog, dev, CL_PROGRAM_BUILD_LOG, 0, ptr::null_mut(), &mut log_sz);
         let mut log = vec![0u8; log_sz.max(1)];
         (api.clGetProgramBuildInfo)(prog, dev, CL_PROGRAM_BUILD_LOG, log_sz, log.as_mut_ptr() as *mut c_void, ptr::null_mut());
-        return Err(format!("OpenCL build failed ({}):\n{}", build_err, String::from_utf8_lossy(&log)));
+        let log_txt = String::from_utf8_lossy(&log);
+        if build_err != CL_SUCCESS {
+            return Err(format!("OpenCL build failed ({}):\n{}", build_err, log_txt));
+        }
+        eprintln!("=== NVIDIA OPENCL BUILD LOG ===\n{}", log_txt);
     }
 
     let mut flat_0a = flatten_kernel_4col(&KERNEL_0A);
@@ -387,6 +408,7 @@ unsafe fn release_gpu_ctx(api: &ClApi, g: GpuCtx) {
 unsafe fn create_slot(
     api: &ClApi,
     g: &GpuCtx,
+    cus: u32,
     cfg: &UlbConfig,
     lim: &UlbLimits,
     profiling: bool,
@@ -407,7 +429,7 @@ unsafe fn create_slot(
     let k_filter_seeds = mk_kern("filter_seeds_ulb")?;
     let k_init_01a = mk_kern("init_01a_ulb")?;
     let k_scan_0a = mk_kern("scan_0_ulb")?;
-    let k_filter_a01 = mk_kern("filter_01_ulb")?;
+    let k_filter_a01 = mk_kern("filter_a01_ulb")?;
     let k_init_a24 = mk_kern("init_a24_ulb")?;
     let k_filter_a04 = mk_kern("filter_a04_ulb")?;
     let k_init_01b = mk_kern("init_01b_ulb")?;
@@ -447,6 +469,18 @@ unsafe fn create_slot(
     let d_b_pass_flag = mk_buf(lim.max_elite_a as usize * 4)?;
     let d_pair_seeds = mk_buf(lim.max_pairs as usize * 8)?;
 
+    let mut pe = 0;
+    let d_stats_pin = (api.clCreateBuffer)(g.ctx, CL_MEM_READ_WRITE | CL_MEM_ALLOC_HOST_PTR, 16 * 4, ptr::null_mut(), &mut pe);
+    check_cl(pe, "clCreateBuffer(d_stats_pin)")?;
+    let h_stats_ptr = (api.clEnqueueMapBuffer)(queue, d_stats_pin, CL_TRUE, CL_MAP_READ, 0, 16 * 4, 0, ptr::null(), ptr::null_mut(), &mut pe) as *mut u32;
+    check_cl(pe, "clEnqueueMapBuffer(d_stats_pin)")?;
+
+    let pairs_bytes = (lim.max_pairs as usize).max(1) * 8;
+    let d_pairs_pin = (api.clCreateBuffer)(g.ctx, CL_MEM_READ_WRITE | CL_MEM_ALLOC_HOST_PTR, pairs_bytes, ptr::null_mut(), &mut pe);
+    check_cl(pe, "clCreateBuffer(d_pairs_pin)")?;
+    let h_pairs_ptr = (api.clEnqueueMapBuffer)(queue, d_pairs_pin, CL_TRUE, CL_MAP_READ, 0, pairs_bytes, 0, ptr::null(), ptr::null_mut(), &mut pe) as *mut u64;
+    check_cl(pe, "clEnqueueMapBuffer(d_pairs_pin)")?;
+
     macro_rules! set_arg {
         ($k:expr, $i:expr, $v:expr) => {{
             let val = $v;
@@ -465,9 +499,6 @@ unsafe fn create_slot(
     set_arg!(k_zero, 7, lim.max_elite_a);
 
     // 1: filter_seeds_ulb
-    let h0s = step_fork_state(HASH_OCTAVE[1]);
-    let h1s = step_fork_state(HASH_OCTAVE[2]);
-    let h2s = step_fork_state(HASH_OCTAVE[3]);
     let (hl27_p, hh27_p, hl44_p, add_lo_p, bias_p) = compute_ulb_packed_gate(cfg.q_max, cfg.w0, cfg.w1);
     set_arg!(k_filter_seeds, 1, cfg.q_max);
     set_arg!(k_filter_seeds, 2, cfg.w0);
@@ -476,19 +507,13 @@ unsafe fn create_slot(
     set_arg!(k_filter_seeds, 5, d_seeds);
     set_arg!(k_filter_seeds, 6, d_stats);
     set_arg!(k_filter_seeds, 7, lim.max_crunchy);
-    set_arg!(k_filter_seeds, 8, h0s.lo);
-    set_arg!(k_filter_seeds, 9, h0s.hi);
-    set_arg!(k_filter_seeds, 10, h1s.lo);
-    set_arg!(k_filter_seeds, 11, h1s.hi);
-    set_arg!(k_filter_seeds, 12, h2s.lo);
-    set_arg!(k_filter_seeds, 13, h2s.hi);
-    set_arg!(k_filter_seeds, 14, hl27_p);
-    set_arg!(k_filter_seeds, 15, hh27_p);
-    set_arg!(k_filter_seeds, 16, hl44_p);
-    set_arg!(k_filter_seeds, 17, add_lo_p);
-    set_arg!(k_filter_seeds, 18, bias_p);
-    set_arg!(k_filter_seeds, 19, XRSR_MIX1);
-    set_arg!(k_filter_seeds, 20, XRSR_MIX2);
+    set_arg!(k_filter_seeds, 8, hl27_p);
+    set_arg!(k_filter_seeds, 9, hh27_p);
+    set_arg!(k_filter_seeds, 10, hl44_p);
+    set_arg!(k_filter_seeds, 11, add_lo_p);
+    set_arg!(k_filter_seeds, 12, bias_p);
+    set_arg!(k_filter_seeds, 13, XRSR_MIX1);
+    set_arg!(k_filter_seeds, 14, XRSR_MIX2);
 
     // 2: init_01a_ulb
     set_arg!(k_init_01a, 0, d_seeds);
@@ -512,25 +537,16 @@ unsafe fn create_slot(
     set_arg!(k_scan_0a, 10, d_hits_0a);
     set_arg!(k_scan_0a, 11, lim.max_hits_0a);
 
-    // 4: filter_01_ulb (A01: in=stats[1], out=stats[2], ovf=2)
-    let ifa0: f32 = 1.0 / 2048.0;
-    let ifa1: f32 = 1.0 / 1024.0;
-    let cell_a: f32 = 2048.0;
+    // 4: filter_a01_ulb (specialized exact Stack-A dx0=0.25, dx1=0.50 kernel!)
     set_arg!(k_filter_a01, 0, d_stats);
-    set_arg!(k_filter_a01, 1, 1u32);
-    set_arg!(k_filter_a01, 2, 2u32);
-    set_arg!(k_filter_a01, 3, 2u32);
-    set_arg!(k_filter_a01, 4, d_hits_0a);
-    set_arg!(k_filter_a01, 5, lim.max_hits_0a);
-    set_arg!(k_filter_a01, 6, d_oct0a);
-    set_arg!(k_filter_a01, 7, d_oct1a);
-    set_arg!(k_filter_a01, 8, ifa0);
-    set_arg!(k_filter_a01, 9, ifa1);
-    set_arg!(k_filter_a01, 10, cell_a);
-    set_arg!(k_filter_a01, 11, cfg.min_a01_c128);
-    set_arg!(k_filter_a01, 12, cfg.min_a01);
-    set_arg!(k_filter_a01, 13, d_hits_a01);
-    set_arg!(k_filter_a01, 14, lim.max_hits_a01);
+    set_arg!(k_filter_a01, 1, d_hits_0a);
+    set_arg!(k_filter_a01, 2, lim.max_hits_0a);
+    set_arg!(k_filter_a01, 3, d_oct0a);
+    set_arg!(k_filter_a01, 4, d_oct1a);
+    set_arg!(k_filter_a01, 5, cfg.min_a01_c128);
+    set_arg!(k_filter_a01, 6, cfg.min_a01);
+    set_arg!(k_filter_a01, 7, d_hits_a01);
+    set_arg!(k_filter_a01, 8, lim.max_hits_a01);
 
     // 5: init_a24_ulb
     set_arg!(k_init_a24, 0, d_seeds);
@@ -630,6 +646,7 @@ unsafe fn create_slot(
     set_arg!(k_filter_b04, 15, lim.max_pairs);
 
     Ok(GpuSlot {
+        cus: (cus as usize).max(16),
         queue,
         k_zero,
         k_filter_seeds,
@@ -666,7 +683,11 @@ unsafe fn create_slot(
         d_b_init_flag,
         d_b_pass_flag,
         d_pair_seeds,
-        h_pair_seeds: vec![0u64; lim.max_pairs as usize],
+        d_stats_pin,
+        h_stats_ptr,
+        d_pairs_pin,
+        h_pairs_ptr,
+        max_pairs: lim.max_pairs as usize,
         in_flight_s0: 0,
         in_flight_count: 0,
         events: [ptr::null_mut(); NUM_STAGES],
@@ -674,6 +695,9 @@ unsafe fn create_slot(
 }
 
 unsafe fn release_slot(api: &ClApi, s: GpuSlot) {
+    (api.clFinish)(s.queue);
+    (api.clEnqueueUnmapMemObject)(s.queue, s.d_stats_pin, s.h_stats_ptr as *mut c_void, 0, ptr::null(), ptr::null_mut());
+    (api.clEnqueueUnmapMemObject)(s.queue, s.d_pairs_pin, s.h_pairs_ptr as *mut c_void, 0, ptr::null(), ptr::null_mut());
     (api.clFinish)(s.queue);
     for e in s.events {
         if !e.is_null() {
@@ -685,6 +709,7 @@ unsafe fn release_slot(api: &ClApi, s: GpuSlot) {
         s.d_hits_0a, s.d_hits_a01, s.d_a_init_flag, s.d_a_pass_flag, s.d_a_best,
         s.d_elite_a_sidx, s.d_oct0b, s.d_oct1b, s.d_oct2b, s.d_oct3b, s.d_oct4b,
         s.d_hits_0b, s.d_hits_b01, s.d_b_init_flag, s.d_b_pass_flag, s.d_pair_seeds,
+        s.d_stats_pin, s.d_pairs_pin,
     ] {
         (api.clReleaseMemObject)(m);
     }
@@ -714,20 +739,20 @@ unsafe fn enqueue_batch(
     }
 
     let lws_256 = 256usize;
-    let lws_128 = 128usize;
+    let lws_32 = 32usize;
 
     let zero_gws = 65536usize;
     let filter_gws = ((raw_count / 64) as usize).max(256);
     let init01a_gws = (lim.max_crunchy as usize).min(262_144);
-    let scan0a_gws = 1024usize * 256;
-    let a01_gws = 1024usize * 256;
+    let scan0a_gws = (slot.cus * 6) * 256;
+    let a01_gws = (slot.cus * 5) * 256;
     let inita24_gws = (lim.max_hits_a01 as usize).min(32768);
-    let a04_gws = 512usize * 256;
+    let a04_gws = (slot.cus * 3) * 256;
     let init01b_gws = (lim.max_elite_a as usize).min(16384);
-    let scan0b_gws = 256usize * 256;
-    let b01_gws = 256usize * 256;
+    let scan0b_gws = (slot.cus * 4) * 256;
+    let b01_gws = (slot.cus * 3) * 256;
     let initb24_gws = (lim.max_hits_b01 as usize).min(16384);
-    let b04_gws = 256usize * 256;
+    let b04_gws = (slot.cus * 3) * 256;
 
     macro_rules! enq {
         ($idx:expr, $k:expr, $gws:expr, $lws:expr, $name:expr) => {{
@@ -743,15 +768,15 @@ unsafe fn enqueue_batch(
 
     enq!(0, slot.k_zero, zero_gws, lws_256, "zero_batch_state");
     enq!(1, slot.k_filter_seeds, filter_gws, lws_256, "filter_seeds_ulb");
-    enq!(2, slot.k_init_01a, init01a_gws, lws_128, "init_01a_ulb");
+    enq!(2, slot.k_init_01a, init01a_gws, lws_32, "init_01a_ulb");
     enq!(3, slot.k_scan_0a, scan0a_gws, lws_256, "scan_0a");
     enq!(4, slot.k_filter_a01, a01_gws, lws_256, "filter_a01");
-    enq!(5, slot.k_init_a24, inita24_gws, lws_128, "init_a24_ulb");
+    enq!(5, slot.k_init_a24, inita24_gws, lws_32, "init_a24_ulb");
     enq!(6, slot.k_filter_a04, a04_gws, lws_256, "filter_a04_ulb");
-    enq!(7, slot.k_init_01b, init01b_gws, lws_128, "init_01b_ulb");
+    enq!(7, slot.k_init_01b, init01b_gws, lws_32, "init_01b_ulb");
     enq!(8, slot.k_scan_0b, scan0b_gws, lws_256, "scan_0b");
     enq!(9, slot.k_filter_b01, b01_gws, lws_256, "filter_b01");
-    enq!(10, slot.k_init_b24, initb24_gws, lws_128, "init_b24_ulb");
+    enq!(10, slot.k_init_b24, initb24_gws, lws_32, "init_b24_ulb");
     enq!(11, slot.k_filter_b04, b04_gws, lws_256, "filter_b04_ulb");
 
     check_cl((api.clFlush)(slot.queue), "clFlush")?;
@@ -766,11 +791,12 @@ unsafe fn read_slot_results(
     lim: &UlbLimits,
     stage_ns: Option<&mut [u64; NUM_STAGES]>,
 ) -> Result<([u32; 16], usize), String> {
-    let mut stats = [0u32; 16];
     check_cl(
-        (api.clEnqueueReadBuffer)(slot.queue, slot.d_stats, CL_TRUE, 0, 64, stats.as_mut_ptr() as *mut c_void, 0, ptr::null(), ptr::null_mut()),
+        (api.clEnqueueReadBuffer)(slot.queue, slot.d_stats, CL_TRUE, 0, 64, slot.h_stats_ptr as *mut c_void, 0, ptr::null(), ptr::null_mut()),
         "read d_stats",
     )?;
+    let mut stats = [0u32; 16];
+    ptr::copy_nonoverlapping(slot.h_stats_ptr, stats.as_mut_ptr(), 16);
 
     if let Some(ns_acc) = stage_ns {
         for i in 0..NUM_STAGES {
@@ -795,7 +821,7 @@ unsafe fn read_slot_results(
                 CL_TRUE,
                 0,
                 n_pairs * 8,
-                slot.h_pair_seeds.as_mut_ptr() as *mut c_void,
+                slot.h_pairs_ptr as *mut c_void,
                 0,
                 ptr::null(),
                 ptr::null_mut(),
@@ -804,6 +830,13 @@ unsafe fn read_slot_results(
         )?;
     }
     Ok((stats, n_pairs))
+}
+
+impl GpuSlot {
+    #[inline(always)]
+    unsafe fn pairs_slice(&self, n_pairs: usize) -> &[u64] {
+        std::slice::from_raw_parts(self.h_pairs_ptr, n_pairs.min(self.max_pairs))
+    }
 }
 
 /// Runs ALL 40 official ULB leaderboard records through the ACTUAL LIVE GPU KERNELS + CPU CRT!
@@ -819,8 +852,9 @@ pub fn verify_ulb_records_gpu(records: &[UlbRecord], cfg: &UlbConfig, exact_top_
         let api = ClApi::load()?;
         let g = build_gpu_ctx(&api, dev.dev as ClDeviceId)?;
         let lim = UlbLimits::for_verify();
-        let mut slot = create_slot(&api, &g, cfg, &lim, false)?;
+        let mut slot = create_slot(&api, &g, dev.cus, cfg, &lim, false)?;
         let mut scratch = SeedScratch::new();
+        let mut ver_scratch = VerifierScratch::new();
         let mut cands = Vec::new();
         let mut counters = StageCounters::default();
 
@@ -836,7 +870,7 @@ pub fn verify_ulb_records_gpu(records: &[UlbRecord], cfg: &UlbConfig, exact_top_
             let s0 = target_seed ^ XRSR_SILVER_RATIO;
             enqueue_batch(&api, &mut slot, s0, lim.batch_raw_seeds, &lim, false)?;
             let (stats, n_pairs) = read_slot_results(&api, &mut slot, &lim, None)?;
-            let gpu_hit = slot.h_pair_seeds[..n_pairs].contains(&target_seed);
+            let gpu_hit = slot.pairs_slice(n_pairs).contains(&target_seed);
 
             cands.clear();
             let mut crt_hit: Option<CrtCandidate> = None;
@@ -864,7 +898,7 @@ pub fn verify_ulb_records_gpu(records: &[UlbRecord], cfg: &UlbConfig, exact_top_
                 if let Some(c) = crt_hit {
                     let t0 = Instant::now();
                     let cl = ExactClimate::from_seed(target_seed, true);
-                    let (_t2, isl) = verify_ulb_3tier(target_seed, &cl, c.block_x, c.block_z, 150_000_000);
+                    let (_t2, isl) = verify_ulb_3tier(target_seed, &cl, c.block_x, c.block_z, 150_000_000, &mut ver_scratch);
                     let dt = t0.elapsed().as_secs_f64();
                     match isl {
                         Some(v) => {
@@ -924,7 +958,7 @@ pub fn profile_ulb_gpu(cfg: &UlbConfig, secs: f64, start_seed: u64) -> Result<()
     unsafe {
         let api = ClApi::load()?;
         let g = build_gpu_ctx(&api, dev.dev as ClDeviceId)?;
-        let mut slot = create_slot(&api, &g, cfg, &lim, true)?;
+        let mut slot = create_slot(&api, &g, dev.cus, cfg, &lim, true)?;
 
         let s_stride = lim.batch_raw_seeds.wrapping_mul(XRSR_GOLDEN_RATIO);
         let mut cur_s = start_seed ^ XRSR_SILVER_RATIO;
@@ -1071,9 +1105,14 @@ pub fn run_ulb_hunt(
         ))
     });
 
-    // Unbounded channel for elite GPU pair seeds (~20-80 seeds/sec -> GPU NEVER stalls!)
+    // Pre-allocated O(1) recycled pair-buffer pool + unbounded dispatch channel (ZERO malloc/free per batch!)
     let (pair_tx, pair_rx) = mpsc::channel::<Vec<u64>>();
     let pair_rx = Arc::new(Mutex::new(pair_rx));
+    let (pool_tx, pool_rx) = mpsc::channel::<Vec<u64>>();
+    for _ in 0..(devs.len() * 8 + 8) {
+        let _ = pool_tx.send(Vec::with_capacity(lim.max_pairs as usize));
+    }
+    let pool_rx = Arc::new(Mutex::new(pool_rx));
 
     // Separate async channel for exact 3-tier verification of rare CRT collisions (~1-5/sec)
     let (ver_tx, ver_rx) = mpsc::channel::<CrtCandidate>();
@@ -1083,6 +1122,7 @@ pub fn run_ulb_hunt(
     let mut crt_workers = Vec::with_capacity(n_crt_workers);
     for _ in 0..n_crt_workers {
         let rx = Arc::clone(&pair_rx);
+        let pool_tx = pool_tx.clone();
         let ver_tx = ver_tx.clone();
         let tot_crt = Arc::clone(&tot_crt);
         crt_workers.push(thread::spawn(move || {
@@ -1094,11 +1134,13 @@ pub fn run_ulb_hunt(
                     let g = rx.lock().unwrap();
                     g.recv()
                 };
-                let Ok(seeds) = batch else { break; };
+                let Ok(mut seeds) = batch else { break; };
                 cands.clear();
-                for seed in seeds {
+                for &seed in &seeds {
                     process_ulb_pair_seed(seed, &cfg, &mut scratch, &mut cnt, &mut cands);
                 }
+                seeds.clear();
+                let _ = pool_tx.send(seeds);
                 dedup_candidates(&mut cands);
                 tot_crt.fetch_add(cands.len() as u64, Ordering::Relaxed);
                 for c in &cands {
@@ -1108,6 +1150,7 @@ pub fn run_ulb_hunt(
         }));
     }
     drop(ver_tx);
+    drop(pool_tx);
 
     // Spawn async 3-tier ULB verifier workers (NEVER blocks GPU!)
     let mut ver_workers = Vec::with_capacity(n_ver_workers);
@@ -1119,6 +1162,7 @@ pub fn run_ulb_hunt(
         let out_file = out_file.clone();
         ver_workers.push(thread::spawn(move || {
             let mut cached: Option<(u64, ExactClimate)> = None;
+            let mut ver_scratch = VerifierScratch::new();
             loop {
                 let item = {
                     let g = rx.lock().unwrap();
@@ -1138,6 +1182,7 @@ pub fn run_ulb_hunt(
                     cand.block_x,
                     cand.block_z,
                     cfg.min_report_area,
+                    &mut ver_scratch,
                 );
                 best_est.fetch_max(est_area, Ordering::Relaxed);
                 if let Some(isl) = exact_opt {
@@ -1198,13 +1243,13 @@ pub fn run_ulb_hunt(
         let tot_pairs = Arc::clone(&tot_pairs);
         let tot_replays = Arc::clone(&tot_replays);
         let pair_tx = pair_tx.clone();
+        let pool_rx = Arc::clone(&pool_rx);
 
         gpu_threads.push(thread::spawn(move || -> Result<(), String> {
             unsafe {
                 let g = build_gpu_ctx(&api, dev.dev as ClDeviceId)?;
-                let mut slot = create_slot(&api, &g, &cfg, &lim, false)?;
+                let mut slot = create_slot(&api, &g, dev.cus, &cfg, &lim, false)?;
                 let mut replay_queue: Vec<(u64, u64)> = Vec::new();
-                let mut seen_batch_seeds = HashSet::<u64>::with_capacity(256);
 
                 if ready_count.fetch_add(1, Ordering::AcqRel) + 1 == n_devs {
                     *start_epoch.lock().unwrap() = Instant::now();
@@ -1250,16 +1295,15 @@ pub fn run_ulb_hunt(
                         tot_replays.fetch_add(1, Ordering::Relaxed);
                     } else {
                         if n_pairs > 0 {
-                            seen_batch_seeds.clear();
-                            let mut out = Vec::with_capacity(n_pairs);
-                            for &sd in &slot.h_pair_seeds[..n_pairs] {
-                                if seen_batch_seeds.insert(sd) {
-                                    out.push(sd);
-                                }
-                            }
-                            if !out.is_empty() {
-                                let _ = pair_tx.send(out);
-                            }
+                            // O(1) zero-alloc pull from recycled pair-buffer pool!
+                            let mut buf = pool_rx
+                                .lock()
+                                .ok()
+                                .and_then(|g| g.try_recv().ok())
+                                .unwrap_or_else(|| Vec::with_capacity(lim.max_pairs as usize));
+                            buf.clear();
+                            buf.extend_from_slice(slot.pairs_slice(n_pairs));
+                            let _ = pair_tx.send(buf);
                         }
                         tot_raw.fetch_add(slot.in_flight_count, Ordering::Relaxed);
                         tot_cr.fetch_add(stats[0].min(lim.max_crunchy) as u64, Ordering::Relaxed);

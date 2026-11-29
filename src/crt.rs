@@ -503,24 +503,39 @@ pub fn process_ulb_pair_seed(
 
     const STEP: f64 = 128.0 * 4.0;
     const INV_STEP: f64 = 1.0 / STEP;
+    const INV_T_A: f64 = 1.0 / T_A;
+    const INV_T_B: f64 = 1.0 / T_B;
+    const SCALE_337_INV_TA: f64 = 337.0 * INV_T_A;
     const SHIFT_HALO_Q: f64 = 10.0;
 
-    // 3. Exact Phase-Lattice Mod-331 CRT across ALL 331x331 unbounded alignments!
+    #[inline(always)]
+    fn wrap_pos(v: f64, period: f64, inv_period: f64) -> f64 {
+        v - (v * inv_period).floor() * period
+    }
+
+    #[inline(always)]
+    fn wrap_signed(v: f64, period: f64, inv_period: f64) -> f64 {
+        v - (v * inv_period).round() * period
+    }
+
+    // 3. Exact Phase-Lattice Mod-331 CRT across ALL 331x331 unbounded alignments (zero fmod/div!)
     for ba in &scratch.basins_a {
-        let xa = ba.cx.rem_euclid(T_A);
-        let za = ba.cz.rem_euclid(T_A);
+        let xa = wrap_pos(ba.cx, T_A, INV_T_A);
+        let za = wrap_pos(ba.cz, T_A, INV_T_A);
+        let dx_a_signed = ba.cx - ba.grid_cx;
+        let dz_a_signed = ba.cz - ba.grid_cz;
 
         for bb in &scratch.basins_b {
             if ba.cnt_04 + bb.cnt_04 < cfg.min_ab_sum {
                 break;
             }
-            let xb = bb.cx.rem_euclid(T_B);
-            let zb = bb.cz.rem_euclid(T_B);
+            let xb = wrap_pos(bb.cx, T_B, INV_T_B);
+            let zb = wrap_pos(bb.cz, T_B, INV_T_B);
 
-            let phi_x = 337.0 * (xb - xa) / T_A;
-            let phi_z = 337.0 * (zb - za) / T_A;
-            let rad_kx = (337.0 * (ba.rx + bb.rx + SHIFT_HALO_Q) / T_A).ceil() as i64;
-            let rad_kz = (337.0 * (ba.rz + bb.rz + SHIFT_HALO_Q) / T_A).ceil() as i64;
+            let phi_x = (xb - xa) * SCALE_337_INV_TA;
+            let phi_z = (zb - za) * SCALE_337_INV_TA;
+            let rad_kx = ((ba.rx + bb.rx + SHIFT_HALO_Q) * SCALE_337_INV_TA).ceil() as i64;
+            let rad_kz = ((ba.rz + bb.rz + SHIFT_HALO_Q) * SCALE_337_INV_TA).ceil() as i64;
             let kx_lo = (phi_x.floor() as i64) - rad_kx;
             let kx_hi = (phi_x.ceil() as i64) + rad_kx;
             let kz_lo = (phi_z.floor() as i64) - rad_kz;
@@ -528,44 +543,42 @@ pub fn process_ulb_pair_seed(
 
             for kx in kx_lo..=kx_hi {
                 let tx = center_mod_331(276 * kx);
-                let world_x_biome = xa + (tx as f64) * T_A;
-                let dx_ab = (world_x_biome - bb.cx).rem_euclid(T_B);
-                let dx_ab_signed = if dx_ab > 0.5 * T_B { dx_ab - T_B } else { dx_ab };
-                let mid_x_biome = world_x_biome - 0.5 * dx_ab_signed;
+                let world_x_biome = (tx as f64).mul_add(T_A, xa);
+                let dx_ab_signed = wrap_signed(world_x_biome - bb.cx, T_B, INV_T_B);
+                let mid_x_biome = (-0.5f64).mul_add(dx_ab_signed, world_x_biome);
 
-                let dx_b = (world_x_biome - bb.grid_cx).rem_euclid(T_B);
-                let dx_b_signed = if dx_b > 0.5 * T_B { dx_b - T_B } else { dx_b };
-                let dx_a_signed = ba.cx - ba.grid_cx;
+                let dx_b_signed = wrap_signed(world_x_biome - bb.grid_cx, T_B, INV_T_B);
                 let shift_ix = ((dx_b_signed - dx_a_signed) * INV_STEP).round() as i32;
+                let ix_lo = (-shift_ix).max(0);
+                let ix_hi = (16 - shift_ix).min(16);
+                if ix_lo >= ix_hi {
+                    continue;
+                }
 
                 for kz in kz_lo..=kz_hi {
                     let tz = center_mod_331(276 * kz);
-                    let world_z_biome = za + (tz as f64) * T_A;
-                    let dz_ab = (world_z_biome - bb.cz).rem_euclid(T_B);
-                    let dz_ab_signed = if dz_ab > 0.5 * T_B { dz_ab - T_B } else { dz_ab };
-                    let mid_z_biome = world_z_biome - 0.5 * dz_ab_signed;
+                    let world_z_biome = (tz as f64).mul_add(T_A, za);
+                    let dz_ab_signed = wrap_signed(world_z_biome - bb.cz, T_B, INV_T_B);
+                    let mid_z_biome = (-0.5f64).mul_add(dz_ab_signed, world_z_biome);
 
                     counters.crt_pairs_checked += 1;
 
-                    let dz_b = (world_z_biome - bb.grid_cz).rem_euclid(T_B);
-                    let dz_b_signed = if dz_b > 0.5 * T_B { dz_b - T_B } else { dz_b };
-                    let dz_a_signed = ba.cz - ba.grid_cz;
+                    let dz_b_signed = wrap_signed(world_z_biome - bb.grid_cz, T_B, INV_T_B);
                     let shift_iz = ((dz_b_signed - dz_a_signed) * INV_STEP).round() as i32;
+                    let iz_lo = (-shift_iz).max(0);
+                    let iz_hi = (16 - shift_iz).min(16);
+                    if iz_lo >= iz_hi {
+                        continue;
+                    }
 
                     let mut fast_cnt = 0u32;
-                    for iz in 0..16i32 {
-                        let jz = iz + shift_iz;
-                        if jz < 0 || jz >= 16 {
-                            continue;
-                        }
-                        let row_a = (iz * 16) as usize;
-                        let row_b = (jz * 16) as usize;
-                        for ix in 0..16i32 {
-                            let jx = ix + shift_ix;
-                            if jx < 0 || jx >= 16 {
-                                continue;
-                            }
-                            if ba.grid[row_a + ix as usize] + bb.grid[row_b + jx as usize] < -1.05 {
+                    for iz in iz_lo..iz_hi {
+                        let row_a = (iz as usize) << 4;
+                        let row_b = ((iz + shift_iz) as usize) << 4;
+                        let ra = &ba.grid[row_a..row_a + 16];
+                        let rb = &bb.grid[row_b..row_b + 16];
+                        for ix in ix_lo..ix_hi {
+                            if ra[ix as usize] + rb[(ix + shift_ix) as usize] < -1.05 {
                                 fast_cnt += 1;
                             }
                         }
