@@ -945,7 +945,7 @@ inline void run_crt_sign_ab01(
     const float vf0 = (float)VF0, vf1 = (float)VF1;
     const float x1a_o = cs->s1a.xo, z1a_o = cs->s1a.zo;
     const float x1b_o = cs->s1b.xo, z1b_o = cs->s1b.zo;
-    const float c_cut = (float)AB_CUT + 0.25f * ab01_min;
+    const float c_cut = (float)AB_CUT - 0.05f;
 
     #define PRECHECK_SLOT(SV, XV, ZV) do { \
         if ((SV) >= sum_min) { \
@@ -991,8 +991,15 @@ inline void run_crt_sign_ab01(
             eval_p_smem_y(&cs->s1a, qx * if1a + x1a_o, iy1a, fy1a_r, fy1a, qz * if1a + z1a_o) * vf1 +
             eval_p_smem_y(&cs->s1b, qx * if1b + x1b_o, iy1b, fy1b_r, fy1b, qz * if1b + z1b_o) * vf1;
         float sv = sgn * val;
+#if PEAK_W
+        float pv = 1.0f - fabs(3.0f * fabs(val) - 2.0f);
+        float pv_v = 0.85f * fmax(pv - 0.33f, 0.0f);
+        float vol = fmax(fmax(sv - (float)AB_CUT, 0.0f), pv_v);
+        float mx_v = fmax(sv, (float)AB_CUT + pv_v);
+#else
         float vol = fmax(sv - (float)AB_CUT, 0.0f);
         float mx_v = sv;
+#endif
         float tv, tm;
         asm("shfl.sync.bfly.b32 %0, %1, 8, 0x1f, %2;" : "=f"(tv) : "f"(vol), "r"(hmask)); vol += tv;
         asm("shfl.sync.bfly.b32 %0, %1, 8, 0x1f, %2;" : "=f"(tm) : "f"(mx_v), "r"(hmask)); mx_v = fmax(mx_v, tm);

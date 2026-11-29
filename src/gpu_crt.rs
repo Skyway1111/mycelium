@@ -173,8 +173,8 @@ pub fn build_dual_channels(focus: Option<&[String]>, large: bool) -> Vec<DualCha
             sum: 0.480,
             ab01: 0.54,
             ab_cut: 0.30,
-            pos: &["swamp", "mangrove_swamp", "sulfur_caves"],
-            neg: &["deep_dark", "grove", "snowy_slopes", "cherry_grove", "frozen_peaks", "jagged_peaks", "stony_peaks", "stony_shore"],
+            pos: &["swamp", "mangrove_swamp", "sulfur_caves", "windswept_savanna", "windswept_hills", "windswept_forest", "windswept_gravelly_hills"],
+            neg: &["deep_dark", "grove", "snowy_slopes", "cherry_grove", "meadow", "savanna_plateau", "frozen_peaks", "jagged_peaks", "stony_peaks", "stony_shore"],
         },
         Def {
             kind: DualChannelKind::HExt,
@@ -336,7 +336,7 @@ pub fn dual_crt_build_opts(ch: &DualChannelSpec, large: bool, unbounded: bool) -
          -DSCAN_OCT1_LO={}UL -DSCAN_OCT1_HI={}UL \
          -DIF0_A={:.12}f -DIF0_B={:.12}f -DIF1_A={:.12}f -DIF1_B={:.12}f \
          -DVF0={:.10}f -DVF1={:.10}f -DAB_CUT={:.6}f \
-         -DCELL_A={:.4}f -DFLAT_W={} -DONLY_POS={} -DBOUNDED_30M={} -DCRT_RAD=4 \
+         -DCELL_A={:.4}f -DFLAT_W={} -DPEAK_W={} -DONLY_POS={} -DBOUNDED_30M={} -DCRT_RAD=4 \
          -cl-mad-enable -cl-fast-relaxed-math",
         g_nh.lo, g_nh.hi,
         g_nh.lo as u32, (g_nh.lo >> 32) as u32,
@@ -349,6 +349,7 @@ pub fn dual_crt_build_opts(ch: &DualChannelSpec, large: bool, unbounded: bool) -
         s_specs_a[0].value_factor, s_specs_a[1].value_factor, ch.ab_cut,
         cell_a,
         if ch.flat_w { 1 } else { 0 },
+        if ch.kind == DualChannelKind::WExt { 1 } else { 0 },
         if ch.only_pos { 1 } else { 0 },
         if unbounded { 0 } else { 1 },
     )
@@ -608,8 +609,10 @@ pub fn verify_records_gpu(rows: &[(String, u64, i32, i32)], large: bool, origin_
                         diag_notes[ri].push(format!("{}:q={:.5}<{:.5}(PASS_Q)", ch.name, q, ch.q_max));
                     }
                 } else if belongs {
-                    diag_notes[ri].push(format!("{}:q={:.5}>{:.5}", ch.name, q, ch.q_max));
-                    if q < 0.01 {
+                    let q0 = (y0a - 0.5).powi(2) + (y0b - 0.5).powi(2);
+                    let q1 = (y1a - 0.5).powi(2) + (y1b - 0.5).powi(2);
+                    diag_notes[ri].push(format!("{}:q={:.5}>{:.5}(q0={:.5},q1={:.4})", ch.name, q, ch.q_max, q0, q1));
+                    if q < 0.08 {
                         // Also probe downstream CRT on near-miss seeds so we know if q_max alone blocked it!
                         passing_seeds.push(r.1);
                         passing_rows.push(ri);
@@ -821,7 +824,7 @@ pub fn verify_records_gpu(rows: &[(String, u64, i32, i32)], large: bool, origin_
 
             sa!(k_lat, 0, d_in);
             sa!(k_lat, 1, n_u32);
-            sa!(k_lat, 2, -2.0f32); // emit all lattice bucket winners so misses report exact lattice score!
+            sa!(k_lat, 2, lch.lo_cut); // exact production lattice thresholds!
             sa!(k_lat, 3, d_lhits);
             sa!(k_lat, 4, d_llen);
             sa!(k_lat, 5, max_out);
@@ -846,38 +849,28 @@ pub fn verify_records_gpu(rows: &[(String, u64, i32, i32)], large: bool, origin_
                     if lh.seed != *seed { continue; }
                     let is_orig = lh.kind < 3;
                     let dist = (lh.block_x as i64 - *tx as i64).abs().max((lh.block_z as i64 - *tz as i64).abs());
-                    if is_orig && dist <= tol && lh.score < lch.hi_cut {
-                        // Compute exact 2-oct (T, C, H, E) at (0,0) for diagnostic clarity
-                        let eval2 = |nk: NoiseKind| -> f64 {
-                            let (fa, fb) = crate::multi_crt::seed_to_noise_forks(*seed, nk, large);
-                            let spa = nk.build_specs(large, false);
-                            let spb = nk.build_specs(large, true);
-                            let mut s = 0.0f64;
-                            for i in 0..2 {
-                                let na = crate::noise::ImprovedNoise::init(crate::rng::Xrsr::from_fork(fa, spa[i].hash));
-                                let nb = crate::noise::ImprovedNoise::init(crate::rng::Xrsr::from_fork(fb, spb[i].hash));
-                                s += na.sample_y0_f64(0.0, 0.0) * spa[i].value_factor + nb.sample_y0_f64(0.0, 0.0) * spb[i].value_factor;
-                            }
-                            s
-                        };
-                        diag_notes[ri].push(format!(
-                            "ORIG:sc={:.3}<{:.2}(bkt={}) T={:+.2} C={:+.2} H={:+.2} E={:+.2}",
-                            lh.score, lch.hi_cut, lh.kind,
-                            eval2(NoiseKind::Temperature), eval2(NoiseKind::Continentalness),
-                            eval2(NoiseKind::Humidity), eval2(NoiseKind::Erosion)
-                        ));
+                    if is_orig && lh.score < lch.hi_cut {
+                        if dist <= tol {
+                            let eval2 = |nk: NoiseKind| -> f64 {
+                                let (fa, fb) = crate::multi_crt::seed_to_noise_forks(*seed, nk, large);
+                                let spa = nk.build_specs(large, false);
+                                let spb = nk.build_specs(large, true);
+                                let mut s = 0.0f64;
+                                for i in 0..2 {
+                                    let na = crate::noise::ImprovedNoise::init(crate::rng::Xrsr::from_fork(fa, spa[i].hash));
+                                    let nb = crate::noise::ImprovedNoise::init(crate::rng::Xrsr::from_fork(fb, spb[i].hash));
+                                    s += na.sample_y0_f64(0.0, 0.0) * spa[i].value_factor + nb.sample_y0_f64(0.0, 0.0) * spb[i].value_factor;
+                                }
+                                s
+                            };
+                            diag_notes[ri].push(format!(
+                                "ORIG:sc={:.3}<{:.2}(bkt={}) T={:+.2} C={:+.2} H={:+.2} E={:+.2}",
+                                lh.score, lch.hi_cut, lh.kind,
+                                eval2(NoiseKind::Temperature), eval2(NoiseKind::Continentalness),
+                                eval2(NoiseKind::Humidity), eval2(NoiseKind::Erosion)
+                            ));
+                        }
                         continue;
-                    }
-                    if !is_orig {
-                        let b = (lh.kind.saturating_sub(3)).min(2) as usize;
-                        let b_cut = [lch.lo_cut - 0.70, lch.lo_cut - 0.25, lch.lo_cut - 0.75][b];
-                        if dist <= tol && lh.score < b_cut {
-                            diag_notes[ri].push(format!("LAT:sc={:.3}<{:.2}(bkt={})", lh.score, b_cut, b));
-                            continue;
-                        }
-                        if lh.score < b_cut {
-                            continue;
-                        }
                     }
                     if dist <= tol {
                         let Some(spec) = find_biome(slug) else { continue };

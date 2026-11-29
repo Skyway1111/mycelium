@@ -1114,6 +1114,46 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                             );
                         }
                     }
+                    // A giant (0,0) biome is also a valid +/-30M Overall candidate — promote it if it beats Overall best!
+                    if is_orig {
+                        let ov_wr = spec.wr_target(large, false);
+                        let ov_prev = best_exact_area[bidx].fetch_max(exact.area_blocks, Ordering::SeqCst);
+                        if exact.area_blocks > ov_prev {
+                            let ov_is_wr = exact.area_blocks > ov_wr;
+                            let now_s = t0.elapsed().as_secs_f64();
+                            {
+                                let mut guard = leaders.lock().unwrap();
+                                if guard[bidx].as_ref().map_or(true, |old| exact.area_blocks > old.hit.area_blocks) {
+                                    guard[bidx] = Some(LeaderEntry {
+                                        hit: exact.clone(),
+                                        found_at_secs: now_s,
+                                        is_wr: ov_is_wr,
+                                    });
+                                }
+                            }
+                            let _fg = out_file_lock.lock().unwrap();
+                            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&out_path) {
+                                let _ = writeln!(
+                                    f,
+                                    "{} biome={} lb={} origin=false y={} seed={} x={} z={} area={} cells={} dims={}x{} wr={} pct={:.2}% t={:.1}s",
+                                    if ov_is_wr { "NEW_WR" } else { "NEW_BEST" },
+                                    spec.slug,
+                                    large,
+                                    sample_y,
+                                    exact.seed as i64,
+                                    exact.block_x,
+                                    exact.block_z,
+                                    exact.area_blocks,
+                                    exact.area_blocks / 16,
+                                    exact.width_blocks,
+                                    exact.height_blocks,
+                                    ov_wr,
+                                    100.0 * (exact.area_blocks as f64) / (ov_wr.max(1) as f64),
+                                    now_s,
+                                );
+                            }
+                        }
+                    }
                 }
             };
 
