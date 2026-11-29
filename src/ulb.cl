@@ -738,7 +738,7 @@ void scan_0_ulb(
         if (p3_a <= half_T) v_sorted[1][atomic_inc(&bcnt[1][p3_a >> 7])] = (uchar)t;
         if (p3_b <= half_T) v_sorted[1][atomic_inc(&bcnt[1][p3_b >> 7])] = (uchar)(t + 128u);
 
-        // Emit 8-wide chunks for each active u (zero tail stragglers!)
+        // Emit 8-wide chunks for each active u (zero tail stragglers; if > 384 chunks, else-branch streams all directly!)
         uint u_vals[4] = { t, t + 128u, t, t + 128u };
         uint p_vals[4] = { p0_a, p0_b, p1_a, p1_b };
         #pragma unroll
@@ -750,12 +750,11 @@ void scan_0_ulb(
                 if (nv > 0u) {
                     uint nchunks = (nv + 7u) >> 3;
                     uint base = atomic_add(&tcnt[0], nchunks);
-                    for (uint c = 0u; c < nchunks; c++) {
+                    uint c_lim = (base < 384u) ? min(nchunks, 384u - base) : 0u;
+                    for (uint c = 0u; c < c_lim; c++) {
                         uint iv0 = c << 3;
                         uint rem = min(8u, nv - iv0);
-                        if (base + c < 384u) {
-                            tasks[base + c] = (ps << 31) | (rem << 16) | (iv0 << 8) | u_vals[q];
-                        }
+                        tasks[base + c] = (ps << 31) | (rem << 16) | (iv0 << 8) | u_vals[q];
                     }
                 }
             }
@@ -763,37 +762,77 @@ void scan_0_ulb(
         barrier(CLK_LOCAL_MEM_FENCE);
 
         // Execute all balanced 8-wide chunks across 16 sub-warps of 8 lanes!
-        uint sub_id = t >> 3;
-        uint sub_lane = t & 7u;
-        if (t == 0u && tcnt[0] > 384u) atomic_or(&overflow_flags[ovf_slot], 1u);
-        uint nt = min(tcnt[0], 384u);
-        for (uint ti = sub_id; ti < nt; ti += 16u) {
-            uint tk = tasks[ti];
-            uint ps = tk >> 31;
-            uint rem = (tk >> 16) & 15u;
-            uint iv0 = (tk >> 8) & 255u;
-            uint u = tk & 255u;
-            if (sub_lane < rem) {
-                uint v = (uint)v_sorted[ps][iv0 + sub_lane];
-                uint s_half = (uint)pk[ps][u] + (uint)pk[ps + 2u][v];
-                if (s_half <= half_T) {
+        uint raw_nt = tcnt[0];
+        if (raw_nt <= 384u) {
+            uint sub_id = t >> 3;
+            uint sub_lane = t & 7u;
+            for (uint ti = sub_id; ti < raw_nt; ti += 16u) {
+                uint tk = tasks[ti];
+                uint ps = tk >> 31;
+                uint rem = (tk >> 16) & 15u;
+                uint iv0 = (tk >> 8) & 255u;
+                uint u = tk & 255u;
+                if (sub_lane < rem) {
+                    uint v = (uint)v_sorted[ps][iv0 + sub_lane];
+                    uint s_half = (uint)pk[ps][u] + (uint)pk[ps + 2u][v];
+                    if (s_half <= half_T) {
+                        uint other_pk0 = ps ^ 1u;
+                        uint other_pk2 = other_pk0 + 2u;
+                        uint j_step = ps ? 255u : 1u;
+                        uint x_sub = 2u + ps;
+                        for (uint j = by_head[(v - u) & 255u]; j < 256u; j = (uint)by_next[j]) {
+                            uint x = (j - x_sub) & 255u;
+                            uint z = (u - (uint)idx0[j]) & 255u;
+                            uint jo = (j + j_step) & 255u;
+                            uint s_other = (uint)pk[other_pk0][((uint)idx0[jo] + z) & 255u]
+                                         + (uint)pk[other_pk2][((uint)idx1[jo] + z) & 255u];
+                            if ((ps == 0u || s_other > half_T) && (s_half + s_other <= thresh_hi)) {
+                                uint pos = atomic_inc(&tcnt[1]);
+                                if (pos < 256u) {
+                                    hit_xz[pos] = (ushort)((x << 8) | z);
+                                    hit_qg[pos] = (ushort)(s_half + s_other);
+                                } else {
+                                    float gate = -(float)(s_half + s_other) * (1.0f / 512.0f);
+                                    if (gate >= gate_thresh) {
+                                        eval_s8_stream(x, z, gate, s8_thresh, &oct0, idx0, idx1, kernel_4col,
+                                                       sidx, out_len, out_hits, max_hits, overflow_flags, ovf_slot);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            // Rare outlier tile (> 384 chunks): stream all (u, v) directly from smem (0 stack, 0 drops, 0 replays!)
+            #pragma unroll 1
+            for (uint q = 0u; q < 4u; q++) {
+                uint ps = q >> 1;
+                uint u = t + ((q & 1u) << 7);
+                uint pu = (uint)pk[ps][u];
+                if (pu <= half_T) {
+                    uint nv = bend[ps][(half_T - pu) >> 7];
                     uint other_pk0 = ps ^ 1u;
                     uint other_pk2 = other_pk0 + 2u;
                     uint j_step = ps ? 255u : 1u;
                     uint x_sub = 2u + ps;
-                    for (uint j = by_head[(v - u) & 255u]; j < 256u; j = (uint)by_next[j]) {
-                        uint x = (j - x_sub) & 255u;
-                        uint z = (u - (uint)idx0[j]) & 255u;
-                        uint jo = (j + j_step) & 255u;
-                        uint s_other = (uint)pk[other_pk0][((uint)idx0[jo] + z) & 255u]
-                                     + (uint)pk[other_pk2][((uint)idx1[jo] + z) & 255u];
-                        if ((ps == 0u || s_other > half_T) && (s_half + s_other <= thresh_hi)) {
-                            uint pos = atomic_inc(&tcnt[1]);
-                            if (pos < 256u) {
-                                hit_xz[pos] = (ushort)((x << 8) | z);
-                                hit_qg[pos] = (ushort)(s_half + s_other);
-                            } else {
-                                atomic_or(&overflow_flags[ovf_slot], 1u);
+                    for (uint iv = 0u; iv < nv; iv++) {
+                        uint v = (uint)v_sorted[ps][iv];
+                        uint s_half = pu + (uint)pk[ps + 2u][v];
+                        if (s_half <= half_T) {
+                            for (uint j = by_head[(v - u) & 255u]; j < 256u; j = (uint)by_next[j]) {
+                                uint x = (j - x_sub) & 255u;
+                                uint z = (u - (uint)idx0[j]) & 255u;
+                                uint jo = (j + j_step) & 255u;
+                                uint s_other = (uint)pk[other_pk0][((uint)idx0[jo] + z) & 255u]
+                                             + (uint)pk[other_pk2][((uint)idx1[jo] + z) & 255u];
+                                if ((ps == 0u || s_other > half_T) && (s_half + s_other <= thresh_hi)) {
+                                    float gate = -(float)(s_half + s_other) * (1.0f / 512.0f);
+                                    if (gate >= gate_thresh) {
+                                        eval_s8_stream(x, z, gate, s8_thresh, &oct0, idx0, idx1, kernel_4col,
+                                                       sidx, out_len, out_hits, max_hits, overflow_flags, ovf_slot);
+                                    }
+                                }
                             }
                         }
                     }
