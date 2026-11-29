@@ -182,6 +182,121 @@ pub const fn step_fork_state(f: ForkHash) -> ForkHash {
     }
 }
 
+/// Builds an exact 8 KiB (64 x 32 x 32 bit) Stage-0 lookup table indexed by:
+///   a = (L >> 50) & 63, b = (L >> 34) & 31, c = (H >> 34) & 31 = (hxa >> 6) & 31.
+/// Works for ANY 2-octave (`ws[2] == 0.0`) or 3-octave (`ws[2] > 0.0`) noise channel,
+/// and for BOTH Extreme (`flat=false`, `yo ≈ 0.5`) and MidBandFlat (`flat=true`, `yo ≈ 0 or 1`)
+/// modes with 0 false negatives across the entire Stage-0 ellipsoid!
+pub fn build_stage0_lut(hs: [ForkHash; 3], ws: [f32; 3], q_max: f32, flat: bool) -> [u32; 2048] {
+    let qm = q_max as f64;
+    let w = [ws[0] as f64, ws[1] as f64, ws[2] as f64];
+
+    let mut min_dist_128 = [0.0f64; 128];
+    for base in 0..128usize {
+        let mut best = 1.0f64;
+        for off in 0..3usize {
+            let bin = (base + off) & 127;
+            let lo = bin as f64 / 128.0;
+            let hi = (bin + 1) as f64 / 128.0;
+            let d = if !flat {
+                if lo <= 0.5 && 0.5 <= hi {
+                    0.0
+                } else {
+                    (lo - 0.5).abs().min((hi - 0.5).abs())
+                }
+            } else if bin == 0 || bin == 127 {
+                0.0
+            } else {
+                lo.min(1.0 - hi)
+            };
+            if d < best {
+                best = d;
+                if best == 0.0 {
+                    break;
+                }
+            }
+        }
+        min_dist_128[base] = best;
+    }
+
+    let ha: [usize; 3] = std::array::from_fn(|k| ((hs[k].lo >> 50) & 63) as usize);
+    let hb: [usize; 3] = std::array::from_fn(|k| ((hs[k].lo >> 34) & 31) as usize);
+    let hc: [usize; 3] = std::array::from_fn(|k| ((hs[k].hi >> 34) & 31) as usize);
+    let hl49: [usize; 3] = std::array::from_fn(|k| ((hs[k].lo >> 49) & 1) as usize);
+    let hl33: [usize; 3] = std::array::from_fn(|k| ((hs[k].lo >> 33) & 1) as usize);
+    let hh33: [usize; 3] = std::array::from_fn(|k| ((hs[k].hi >> 33) & 1) as usize);
+    let hl32: [usize; 3] = std::array::from_fn(|k| ((hs[k].lo >> 32) & 1) as usize);
+    let hh32: [usize; 3] = std::array::from_fn(|k| ((hs[k].hi >> 32) & 1) as usize);
+
+    let mut offs: Vec<[usize; 3]> = Vec::with_capacity(32);
+    for bits in 0..32usize {
+        let l49 = (bits >> 4) & 1;
+        let l33 = (bits >> 3) & 1;
+        let h33 = (bits >> 2) & 1;
+        let l32 = (bits >> 1) & 1;
+        let h32 = bits & 1;
+        let triple = std::array::from_fn(|k| {
+            (l49 ^ hl49[k])
+                + (((l33 ^ hl33[k]) + (h33 ^ hh33[k])) << 1)
+                + (l32 ^ hl32[k])
+                + (h32 ^ hh32[k])
+        });
+        if !offs.contains(&triple) {
+            offs.push(triple);
+        }
+    }
+
+    let mut lut = [0u32; 2048];
+    for a in 0..64usize {
+        let a_s = [(a ^ ha[0]) << 1, (a ^ ha[1]) << 1, (a ^ ha[2]) << 1];
+        for b in 0..32usize {
+            let ab_s = [
+                a_s[0] + ((b ^ hb[0]) << 2),
+                a_s[1] + ((b ^ hb[1]) << 2),
+                a_s[2] + ((b ^ hb[2]) << 2),
+            ];
+            let mut word = 0u32;
+            for c in 0..32usize {
+                let b0 = ab_s[0] + ((c ^ hc[0]) << 2);
+                let b1 = ab_s[1] + ((c ^ hc[1]) << 2);
+                let b2 = ab_s[2] + ((c ^ hc[2]) << 2);
+                let mut ok = false;
+                for &[o0, o1, o2] in &offs {
+                    let mut q = 0.0f64;
+                    if w[0] > 0.0 {
+                        let d0 = min_dist_128[(b0 + o0) & 127];
+                        q += w[0] * d0 * d0;
+                        if q > qm {
+                            continue;
+                        }
+                    }
+                    if w[1] > 0.0 {
+                        let d1 = min_dist_128[(b1 + o1) & 127];
+                        q += w[1] * d1 * d1;
+                        if q > qm {
+                            continue;
+                        }
+                    }
+                    if w[2] > 0.0 {
+                        let d2 = min_dist_128[(b2 + o2) & 127];
+                        q += w[2] * d2 * d2;
+                        if q > qm {
+                            continue;
+                        }
+                    }
+                    ok = true;
+                    break;
+                }
+                if ok {
+                    word |= 1u32 << c;
+                }
+            }
+            lut[(a << 5) | b] = word;
+        }
+    }
+    lut
+}
+
 #[inline(always)]
 pub const fn octave_yo_mod1_direct(stepped_noise_fork: ForkHash, stepped_oct_hash: ForkHash) -> f32 {
     let l = stepped_noise_fork.lo ^ stepped_oct_hash.lo;

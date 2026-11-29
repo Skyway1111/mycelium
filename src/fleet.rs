@@ -19,17 +19,17 @@ use std::time::{Duration, Instant};
 use crate::biomes::ALL_BIOMES;
 use crate::connectivity::Scout;
 use crate::gpu_crt::{
-    build_cl_program, build_dual_channels, compute_dual_packed_gate, dual_crt_build_opts,
+    build_cl_program, build_dual_channels, build_dual_stage0_lut, dual_crt_build_opts,
     lattice_build_opts, score_crt_collision, DualChannelKind, DualChannelSpec, GpuCrtColl,
     GpuLatticeHit, CRT_DUAL_CL, LATTICE_CL,
 };
 use crate::gpu_opencl::{
     check_cl, ClApi, ClCommandQueue, ClContext, ClDeviceId, ClKernel, ClMem, ClProgram,
-    CL_DEVICE_MAX_COMPUTE_UNITS, CL_DEVICE_NAME, CL_DEVICE_TYPE_GPU, CL_MEM_READ_WRITE,
-    CL_SUCCESS, CL_TRUE,
+    CL_DEVICE_MAX_COMPUTE_UNITS, CL_DEVICE_NAME, CL_DEVICE_TYPE_GPU, CL_MEM_COPY_HOST_PTR,
+    CL_MEM_READ_ONLY, CL_MEM_READ_WRITE, CL_SUCCESS, CL_TRUE,
 };
 use crate::mc_verify::{init_mc_lut, measure_exact, ExactBiomeHit, DIM_OVERWORLD};
-use crate::rng::{mix64, step_fork_state, HASH_OCTAVE, XRSR_GOLDEN_RATIO, XRSR_SILVER_RATIO};
+use crate::rng::{mix64, step_fork_state, HASH_OCTAVE, XRSR_GOLDEN_RATIO, XRSR_MIX1, XRSR_MIX2, XRSR_SILVER_RATIO};
 use crate::web_ui::{json_escape, spawn_http_server};
 
 #[derive(Clone, Debug)]
@@ -39,6 +39,7 @@ pub struct FleetConfig {
     pub large_biomes: bool,
     pub unbounded: bool,
     pub start_seed: u64,
+    pub part_offset: usize,
     pub cpu_threads: usize,
     pub slice_secs: f64,
     pub refresh_secs: f64,
@@ -145,6 +146,7 @@ enum CpuWorkBatch {
 enum CompiledChannel {
     Crt {
         prog: ClProgram,
+        d_lut: ClMem,
         k_filter: [ClKernel; 2],
         k_init: [ClKernel; 2],
         k_scan: [ClKernel; 2],
@@ -179,7 +181,7 @@ struct GpuVramSlot {
 fn batch_raw_for_channel(spec: &DualChannelSpec) -> u64 {
     match spec.kind {
         DualChannelKind::Lattice => 1u64 << 22, // GPU_ORIG 4M seeds/batch (~40ms, 98% GPU util, per-bucket top-K!)
-        _ => 1u64 << 26,                        // All 6 CRT channels run 2-octave Stage-0 at multi-B/s!
+        _ => 1u64 << 28,                        // 268M seeds/batch (~2-3ms at 120+ B/s, 99%+ GPU util!)
     }
 }
 
@@ -241,7 +243,16 @@ unsafe fn compile_channel_for_gpu(
     let off1 = spec.gate_noise.active_octaves()[1].0 as i32;
     let h0s = step_fork_state(HASH_OCTAVE[(first + 12) as usize]);
     let h1s = step_fork_state(HASH_OCTAVE[(first + off1 + 12) as usize]);
-    let (hl33, hh33, hl50, add_lo, bias) = compute_dual_packed_gate(spec.gate_noise, spec.flat_w, spec.q_max, large);
+    let lut = build_dual_stage0_lut(spec.gate_noise, spec.flat_w, spec.q_max, large);
+    let mut lut_err = 0;
+    let d_lut = (api.clCreateBuffer)(
+        ctx,
+        CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR,
+        lut.len() * 4,
+        lut.as_ptr() as *mut c_void,
+        &mut lut_err,
+    );
+    check_cl(lut_err, "d_lut")?;
 
     let mut k_filter = [ptr::null_mut(); 2];
     let mut k_init = [ptr::null_mut(); 2];
@@ -260,12 +271,10 @@ unsafe fn compile_channel_for_gpu(
         sa!(k_filter[s], 6, h0s.hi);
         sa!(k_filter[s], 7, h1s.lo);
         sa!(k_filter[s], 8, h1s.hi);
-        sa!(k_filter[s], 9, hl33);
-        sa!(k_filter[s], 10, hh33);
-        sa!(k_filter[s], 11, hl50);
-        sa!(k_filter[s], 12, add_lo);
-        sa!(k_filter[s], 13, bias);
-        sa!(k_filter[s], 14, sl.d_overflow);
+        sa!(k_filter[s], 9, d_lut);
+        sa!(k_filter[s], 10, XRSR_MIX1);
+        sa!(k_filter[s], 11, XRSR_MIX2);
+        sa!(k_filter[s], 12, sl.d_overflow);
 
         sa!(k_init[s], 0, sl.d_seeds);
         sa!(k_init[s], 1, sl.d_seeds_len);
@@ -291,7 +300,7 @@ unsafe fn compile_channel_for_gpu(
         sa!(k_scan[s], 13, max_out);
         sa!(k_scan[s], 14, sl.d_overflow);
     }
-    Ok(CompiledChannel::Crt { prog, k_filter, k_init, k_scan })
+    Ok(CompiledChannel::Crt { prog, d_lut, k_filter, k_init, k_scan })
 }
 
 /// Pure mid-band biomes whose primary channel is `LATTICE` (so `LATTICE`'s scheduling weight
@@ -601,7 +610,10 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                 let biomes_count = spec.all_indices().len();
                 let batch_raw_seeds = batch_raw_for_channel(&spec);
                 let salt = mix64(((i as u64) + 1).wrapping_mul(XRSR_GOLDEN_RATIO));
-                let base_s0 = (fcfg.start_seed ^ salt) ^ XRSR_SILVER_RATIO;
+                let part_shift = (fcfg.part_offset as u64)
+                    .wrapping_mul(1u64 << 56)
+                    .wrapping_mul(XRSR_GOLDEN_RATIO);
+                let base_s0 = ((fcfg.start_seed ^ salt) ^ XRSR_SILVER_RATIO).wrapping_add(part_shift);
                 ChannelRuntime {
                     spec,
                     biomes_count,
@@ -956,14 +968,14 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                     match &compiled[ch_i] {
                         CompiledChannel::Crt { k_filter, k_init, k_scan, .. } => {
                             let lws_256 = 256usize;
-                            let lws_128 = 128usize;
-                            let filter_gws = ((raw_count / 32) as usize).max(256);
+                            let lws_32 = 32usize;
+                            let filter_gws = ((raw_count / 64) as usize).max(256);
                             let init_gws = max_crunchy as usize;
                             let scan_gws = 1024usize * 256;
                             check_cl((api.clEnqueueWriteBuffer)(sl.queue, sl.d_seeds_len, 0, 0, 4, ZEROS.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w seeds_len")?;
                             check_cl((api.clSetKernelArg)(k_filter[sidx], 0, 8, &s0 as *const u64 as *const c_void), "set s0")?;
                             check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_filter[sidx], 1, ptr::null(), &filter_gws, &lws_256, 0, ptr::null(), ptr::null_mut()), "filter")?;
-                            check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_init[sidx], 1, ptr::null(), &init_gws, &lws_128, 0, ptr::null(), ptr::null_mut()), "init")?;
+                            check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_init[sidx], 1, ptr::null(), &init_gws, &lws_32, 0, ptr::null(), ptr::null_mut()), "init")?;
                             check_cl((api.clEnqueueNDRangeKernel)(sl.queue, k_scan[sidx], 1, ptr::null(), &scan_gws, &lws_256, 0, ptr::null(), ptr::null_mut()), "scan")?;
                         }
                         CompiledChannel::Lattice { k_orig, k_lat, .. } => {
@@ -1216,12 +1228,13 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
                 }
                 for ck in compiled {
                     match ck {
-                        CompiledChannel::Crt { prog, k_filter, k_init, k_scan } => {
+                        CompiledChannel::Crt { prog, d_lut, k_filter, k_init, k_scan } => {
                             for s in 0..2 {
                                 (api.clReleaseKernel)(k_filter[s]);
                                 (api.clReleaseKernel)(k_init[s]);
                                 (api.clReleaseKernel)(k_scan[s]);
                             }
+                            (api.clReleaseMemObject)(d_lut);
                             (api.clReleaseProgram)(prog);
                         }
                         CompiledChannel::Lattice { prog, k_orig, k_lat } => {

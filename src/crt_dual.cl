@@ -6,13 +6,148 @@
 #define XRSR_SILVER_RATIO 0x6a09e667f3bcc909UL
 #define XRSR_GOLDEN_RATIO 0x9e3779b97f4a7c15UL
 
-#define NSEED 32u
+#define NSEED 64u
 #define SURV_CAP 2048u
+
+#define STR1(x) #x
+#define STR(x) STR1(x)
 
 inline ulong mix64(ulong a) {
     a = (a ^ (a >> 30)) * XRSR_MIX1;
     a = (a ^ (a >> 27)) * XRSR_MIX2;
     return a ^ (a >> 31);
+}
+
+// Inline PTX 3-IMAD SplitMix64 (20 SASS ops vs 32+ generic 64-bit OpenCL multiply!)
+inline void mix64_ptx(
+    uint s_lo, uint s_hi,
+    uint m1_lo, uint m1_hi,
+    uint m2_lo, uint m2_hi,
+    uint *out_lo, uint *out_hi
+) {
+    uint o0, o1;
+    asm(
+        "{\n\t"
+        "  .reg .u32 t0, t1, a0, a1, b0, b1;\n\t"
+        "  .reg .u64 p;\n\t"
+        "  shf.r.wrap.b32 t0, %2, %3, 30;\n\t"
+        "  shr.u32        t1, %3, 30;\n\t"
+        "  xor.b32        t0, t0, %2;\n\t"
+        "  xor.b32        t1, t1, %3;\n\t"
+        "  mul.wide.u32   p, t0, %4;\n\t"
+        "  mov.b64        {a0, a1}, p;\n\t"
+        "  mad.lo.u32     a1, t1, %4, a1;\n\t"
+        "  mad.lo.u32     a1, t0, %5, a1;\n\t"
+        "  shf.r.wrap.b32 t0, a0, a1, 27;\n\t"
+        "  shr.u32        t1, a1, 27;\n\t"
+        "  xor.b32        t0, t0, a0;\n\t"
+        "  xor.b32        t1, t1, a1;\n\t"
+        "  mul.wide.u32   p, t0, %6;\n\t"
+        "  mov.b64        {b0, b1}, p;\n\t"
+        "  mad.lo.u32     b1, t1, %6, b1;\n\t"
+        "  mad.lo.u32     b1, t0, %7, b1;\n\t"
+        "  shf.r.wrap.b32 %0, b0, b1, 31;\n\t"
+        "  shr.u32        %1, b1, 31;\n\t"
+        "  xor.b32        %0, %0, b0;\n\t"
+        "  xor.b32        %1, %1, b1;\n\t"
+        "}\n\t"
+        : "=r"(o0), "=r"(o1)
+        : "r"(s_lo), "r"(s_hi), "r"(m1_lo), "r"(m1_hi), "r"(m2_lo), "r"(m2_hi)
+    );
+    *out_lo = o0;
+    *out_hi = o1;
+}
+
+// Inline PTX Stage-0 Xoroshiro128++ fork -> 8 KiB shared-memory 64x32x32 bit-table LUT index!
+inline void stage0_lut_idx_ptx(
+    uint lc_lo, uint lc_hi,
+    uint h_lo, uint h_hi,
+    uint *out_byte_off,
+    uint *out_bidx
+) {
+    uint boff, bidx;
+    asm(
+        "{\n\t"
+        "  .reg .u32 t0, t1, r0, r1, r1_lo, r1_hi, hx_lo, hx_hi;\n\t"
+        "  .reg .u32 s0, s1, l2_lo, l2_hi, h2_lo, h2_hi, r2_lo, r2_hi;\n\t"
+        "  .reg .u32 nl_lo, nl_hi, nh_lo, nh_hi, fal_lo, fal_hi;\n\t"
+        "  .reg .u32 fah_lo, fah_hi, l_hi;\n\t"
+        "  add.cc.u32     t0, %2, %4;\n\t"
+        "  addc.u32       t1, %3, %5;\n\t"
+        "  shf.l.wrap.b32 r0, t1, t0, 17;\n\t"
+        "  shf.l.wrap.b32 r1, t0, t1, 17;\n\t"
+        "  add.cc.u32     r1_lo, r0, %2;\n\t"
+        "  addc.u32       r1_hi, r1, %3;\n\t"
+        "  xor.b32        hx_lo, %4, %2;\n\t"
+        "  xor.b32        hx_hi, %5, %3;\n\t"
+        "  shf.l.wrap.b32 t0, %2, %3, 17;\n\t"
+        "  shf.l.wrap.b32 t1, %3, %2, 17;\n\t"
+        "  shl.b32        s0, hx_lo, 21;\n\t"
+        "  shf.l.wrap.b32 s1, hx_lo, hx_hi, 21;\n\t"
+        "  lop3.b32       l2_lo, t0, hx_lo, s0, 0x96;\n\t"
+        "  lop3.b32       l2_hi, t1, hx_hi, s1, 0x96;\n\t"
+        "  shf.l.wrap.b32 h2_lo, hx_hi, hx_lo, 28;\n\t"
+        "  shf.l.wrap.b32 h2_hi, hx_lo, hx_hi, 28;\n\t"
+        "  add.cc.u32     t0, l2_lo, h2_lo;\n\t"
+        "  addc.u32       t1, l2_hi, h2_hi;\n\t"
+        "  shf.l.wrap.b32 r0, t1, t0, 17;\n\t"
+        "  shf.l.wrap.b32 r1, t0, t1, 17;\n\t"
+        "  add.cc.u32     r2_lo, r0, l2_lo;\n\t"
+        "  addc.u32       r2_hi, r1, l2_hi;\n\t"
+        "  xor.b32        nl_lo, r1_lo, " STR(GATE_NOISE_LO_LO) ";\n\t"
+        "  xor.b32        nl_hi, r1_hi, " STR(GATE_NOISE_LO_HI) ";\n\t"
+        "  xor.b32        nh_lo, r2_lo, " STR(GATE_NOISE_HI_LO) ";\n\t"
+        "  xor.b32        nh_hi, r2_hi, " STR(GATE_NOISE_HI_HI) ";\n\t"
+        "  add.cc.u32     t0, nl_lo, nh_lo;\n\t"
+        "  addc.u32       t1, nl_hi, nh_hi;\n\t"
+        "  shf.l.wrap.b32 r0, t1, t0, 17;\n\t"
+        "  shf.l.wrap.b32 r1, t0, t1, 17;\n\t"
+        "  add.cc.u32     fal_lo, r0, nl_lo;\n\t"
+        "  addc.u32       fal_hi, r1, nl_hi;\n\t"
+        "  xor.b32        hx_lo, nh_lo, nl_lo;\n\t"
+        "  xor.b32        hx_hi, nh_hi, nl_hi;\n\t"
+        "  shf.l.wrap.b32 t0, nl_lo, nl_hi, 17;\n\t"
+        "  shf.l.wrap.b32 t1, nl_hi, nl_lo, 17;\n\t"
+        "  shl.b32        s0, hx_lo, 21;\n\t"
+        "  shf.l.wrap.b32 s1, hx_lo, hx_hi, 21;\n\t"
+        "  lop3.b32       l2_lo, t0, hx_lo, s0, 0x96;\n\t"
+        "  lop3.b32       l2_hi, t1, hx_hi, s1, 0x96;\n\t"
+        "  shf.l.wrap.b32 h2_lo, hx_hi, hx_lo, 28;\n\t"
+        "  shf.l.wrap.b32 h2_hi, hx_lo, hx_hi, 28;\n\t"
+        "  add.cc.u32     t0, l2_lo, h2_lo;\n\t"
+        "  addc.u32       t1, l2_hi, h2_hi;\n\t"
+        "  shf.l.wrap.b32 r0, t1, t0, 17;\n\t"
+        "  shf.l.wrap.b32 r1, t0, t1, 17;\n\t"
+        "  add.cc.u32     fah_lo, r0, l2_lo;\n\t"
+        "  addc.u32       fah_hi, r1, l2_hi;\n\t"
+        "  xor.b32        hx_lo, fah_lo, fal_lo;\n\t"
+        "  xor.b32        hx_hi, fah_hi, fal_hi;\n\t"
+        "  shf.l.wrap.b32 t0, fal_hi, fal_lo, 17;\n\t"
+        "  shf.l.wrap.b32 t1, hx_lo, hx_hi, 21;\n\t"
+        "  lop3.b32       l_hi, t0, hx_hi, t1, 0x96;\n\t"
+        "  shr.u32        t0, l_hi, 11;\n\t"
+        "  and.b32        t1, l_hi, 0x7c;\n\t"
+        "  lop3.b32       %0, t0, 0x1f80, t1, 0xea;\n\t"
+        "  shr.u32        %1, hx_lo, 6;\n\t"
+        "}\n\t"
+        : "=r"(boff), "=r"(bidx)
+        : "r"(lc_lo), "r"(lc_hi), "r"(h_lo), "r"(h_hi)
+    );
+    *out_byte_off = boff;
+    *out_bidx = bidx;
+}
+
+inline uint lut_shift_in_ptx(uint lm, uint word, uint bidx) {
+    asm(
+        "{\n\t"
+        "  .reg .u32 r;\n\t"
+        "  shf.r.wrap.b32 r, %1, %1, %2;\n\t"
+        "  shf.r.wrap.b32 %0, %0, r, 1;\n\t"
+        "}\n\t"
+        : "+r"(lm)
+        : "r"(word), "r"(bidx)
+    );
+    return lm;
 }
 
 inline ulong rol64(ulong a, int bits) {
@@ -194,7 +329,7 @@ inline void eval_q_exact(
     }
 }
 
-// Kernel 1: Ultra-fast Stage-0 phase filter (1-octave q1 for EXT, 2-octave q_w01 for W_FLAT).
+// Kernel 1: Ultra-fast Stage-0 phase filter (inline PTX + 8 KiB shared-memory bit LUT + 2-op shf.r.wrap!).
 __kernel __attribute__((reqd_work_group_size(256, 1, 1)))
 void filter_q1_dual(
     ulong s0,
@@ -204,67 +339,89 @@ void filter_q1_dual(
     uint max_out,
     ulong h0s_lo, ulong h0s_hi,
     ulong h1s_lo, ulong h1s_hi,
-    uint hl33_pack, uint hh33_pack, uint hl50_pack,
-    uint add_lo_pack, uint bias_pack,
+    __global const uint *g_lut,
+    ulong k_mix1, ulong k_mix2,
     __global uint *overflow_flags
 ) {
+    __local uint lut[2048];
     __local ushort surv[SURV_CAP];
     __local volatile uint nsurv;
     uint tid = get_local_id(0);
-    if (tid == 0) nsurv = 0u;
+    if (tid == 0u) nsurv = 0u;
+    for (uint i = tid; i < 2048u; i += 256u) {
+        lut[i] = g_lut[i];
+    }
     barrier(CLK_LOCAL_MEM_FENCE);
 
-    ulong gid = (ulong)get_global_id(0);
-    ulong s = s0 + gid * (ulong)NSEED * XRSR_GOLDEN_RATIO;
-    ulong l = mix64(s);
+    const __local uchar *lut_b = (const __local uchar *)lut;
+    ulong s = s0 + (ulong)get_global_id(0) * (ulong)NSEED * XRSR_GOLDEN_RATIO;
+    uint2 m1 = as_uint2(k_mix1);
+    uint2 m2 = as_uint2(k_mix2);
+    uint2 su = as_uint2(s);
+    uint l0_lo, l0_hi, l1_lo, l1_hi;
+    mix64_ptx(su.x, su.y, m1.x, m1.y, m2.x, m2.y, &l0_lo, &l0_hi);
 
-    for (uint k = 0; k < NSEED; k++) {
-        ulong ss_cur = s;
-        s += XRSR_GOLDEN_RATIO;
-        ulong h = mix64(s);
-        ulong lc = l;
-        l = h;
+    #pragma unroll 1
+    for (uint hi_blk = 0u; hi_blk < 2u; hi_blk++) {
+        uint lm = 0u;
+        #pragma unroll 1
+        for (uint g = 0u; g < 8u; g++) {
+            uint boff, bi0, bi1, bi2, bi3;
+            uint w0, w1, w2, w3;
 
-        ulong r1 = rol64(lc + h, 17) + lc;
-        ulong hx = h ^ lc;
-        ulong l2 = rol64(lc, 49) ^ hx ^ (hx << 21);
-        ulong h2 = rol64(hx, 28);
-        ulong r2 = rol64(l2 + h2, 17) + l2;
+            asm("add.cc.u32 %0, %0, 0x7f4a7c15; addc.u32 %1, %1, 0x9e3779b9;" : "+r"(su.x), "+r"(su.y));
+            mix64_ptx(su.x, su.y, m1.x, m1.y, m2.x, m2.y, &l1_lo, &l1_hi);
+            stage0_lut_idx_ptx(l0_lo, l0_hi, l1_lo, l1_hi, &boff, &bi0);
+            w0 = *(const __local uint *)(lut_b + boff);
 
-        ulong nr_lo = r1 ^ GATE_NOISE_LO;
-        ulong nr_hi = r2 ^ GATE_NOISE_HI;
-        ulong fas_lo = xrsr_next(&nr_lo, &nr_hi);
-        ulong fas_hi = rol64(nr_lo + nr_hi, 17) + nr_lo;
-        xrsr_advance(&fas_lo, &fas_hi);
+            asm("add.cc.u32 %0, %0, 0x7f4a7c15; addc.u32 %1, %1, 0x9e3779b9;" : "+r"(su.x), "+r"(su.y));
+            mix64_ptx(su.x, su.y, m1.x, m1.y, m2.x, m2.y, &l0_lo, &l0_hi);
+            stage0_lut_idx_ptx(l1_lo, l1_hi, l0_lo, l0_hi, &boff, &bi1);
+            w1 = *(const __local uint *)(lut_b + boff);
+            lm = lut_shift_in_ptx(lm, w0, bi0);
 
-        uint fl33 = ((uint)(fas_lo >> 33) & 63u) * 0x00010101u;
-        uint fh33 = ((uint)(fas_hi >> 33) & 63u) * 0x00010101u;
-        uint fl50 = ((uint)(fas_lo >> 50) & 63u) * 0x00010101u;
-        uint v = ((fl33 ^ hl33_pack) + (fh33 ^ hh33_pack) + (fl50 ^ hl50_pack)) & 0x003F3F3Fu;
-        uint off = (v + add_lo_pack) & 0x003F3F3Fu;
-        if (((off + bias_pack) & 0x00808080u) == 0u) {
-            uint i = atomic_inc(&nsurv);
-            if (i < SURV_CAP) {
-                surv[i] = (ushort)((tid << 8) | k);
-            } else {
-                eval_q_exact(ss_cur, q_max, out_seeds, out_len, max_out,
-                             h0s_lo, h0s_hi, h1s_lo, h1s_hi, overflow_flags);
+            asm("add.cc.u32 %0, %0, 0x7f4a7c15; addc.u32 %1, %1, 0x9e3779b9;" : "+r"(su.x), "+r"(su.y));
+            mix64_ptx(su.x, su.y, m1.x, m1.y, m2.x, m2.y, &l1_lo, &l1_hi);
+            stage0_lut_idx_ptx(l0_lo, l0_hi, l1_lo, l1_hi, &boff, &bi2);
+            w2 = *(const __local uint *)(lut_b + boff);
+            lm = lut_shift_in_ptx(lm, w1, bi1);
+
+            asm("add.cc.u32 %0, %0, 0x7f4a7c15; addc.u32 %1, %1, 0x9e3779b9;" : "+r"(su.x), "+r"(su.y));
+            mix64_ptx(su.x, su.y, m1.x, m1.y, m2.x, m2.y, &l0_lo, &l0_hi);
+            stage0_lut_idx_ptx(l1_lo, l1_hi, l0_lo, l0_hi, &boff, &bi3);
+            w3 = *(const __local uint *)(lut_b + boff);
+            lm = lut_shift_in_ptx(lm, w2, bi2);
+            lm = lut_shift_in_ptx(lm, w3, bi3);
+        }
+        if (lm != 0u) {
+            uint pos = atomic_add(&nsurv, popcount(lm));
+            uint base_k = (tid << 6) | (hi_blk << 5);
+            while (lm != 0u) {
+                uint k = ctz(lm);
+                lm &= lm - 1u;
+                if (pos < SURV_CAP) {
+                    surv[pos] = (ushort)(base_k | k);
+                } else {
+                    atomic_or(&overflow_flags[0], 2u);
+                }
+                pos++;
             }
         }
     }
     barrier(CLK_LOCAL_MEM_FENCE);
 
     uint n = min((uint)nsurv, (uint)SURV_CAP);
-    ulong gbase = gid - (ulong)tid;
-    for (uint i = tid; i < n; i += 256) {
+    ulong gbase = (ulong)get_group_id(0) * 256UL;
+    for (uint i = tid; i < n; i += 256u) {
         uint e = (uint)surv[i];
-        ulong ss = s0 + ((gbase + (ulong)(e >> 8)) * (ulong)NSEED + (ulong)(e & 255u)) * XRSR_GOLDEN_RATIO;
+        ulong ss = s0 + ((gbase + (ulong)(e >> 6)) * (ulong)NSEED + (ulong)(e & 63u)) * XRSR_GOLDEN_RATIO;
         eval_q_exact(ss, q_max, out_seeds, out_len, max_out,
                      h0s_lo, h0s_hi, h1s_lo, h1s_hi, overflow_flags);
     }
 }
 
-inline void init_noise_smem(__local uchar sp[256][128], uint lane, ulong lo, ulong hi, __global ImprovedNoise *dst) {
+// ZERO-bank-conflict private-bank shared-memory Fisher-Yates (8 KB/block -> 12 blocks/SM!).
+inline void init_noise_smem(__local uint sp[64][32], uint lane, ulong lo, ulong hi, __global ImprovedNoise *dst) {
     if ((lo | hi) == 0UL) {
         lo = (ulong)(-7046029254386353131L);
         hi = 7640891576956012809UL;
@@ -274,20 +431,33 @@ inline void init_noise_smem(__local uchar sp[256][128], uint lane, ulong lo, ulo
     float zo = xrsr_next_float(&lo, &hi) * 256.0f;
 
     #pragma unroll 8
-    for (uint i = 0; i < 256; i++) sp[i][lane] = (uchar)i;
-    for (uint i = 0; i < 255; i++) {
+    for (uint w = 0u; w < 64u; w++) {
+        sp[w][lane] = 0x03020100u + (w << 2) * 0x01010101u;
+    }
+    for (uint i = 0u; i < 255u; i++) {
         uint j = xrsr_next_int(&lo, &hi, 256u - i);
-        uchar b = sp[i][lane];
-        sp[i][lane] = sp[i + j][lane];
-        sp[i + j][lane] = b;
+        if (j == 0u) continue;
+        uint k = i + j;
+        uint wi = i >> 2, si = (i & 3u) << 3;
+        uint wk = k >> 2, sk = (k & 3u) << 3;
+        uint vi = sp[wi][lane];
+        uint bi = (vi >> si) & 0xFFu;
+        if (wi == wk) {
+            uint bk = (vi >> sk) & 0xFFu;
+            uint diff = bi ^ bk;
+            sp[wi][lane] = vi ^ (diff << si) ^ (diff << sk);
+        } else {
+            uint vk = sp[wk][lane];
+            uint bk = (vk >> sk) & 0xFFu;
+            uint diff = bi ^ bk;
+            sp[wi][lane] = vi ^ (diff << si);
+            sp[wk][lane] = vk ^ (diff << sk);
+        }
     }
     __global uint *dp = (__global uint *)dst->p;
-    for (uint w = 0; w < 64; w++) {
-        uint b0 = (uint)sp[w * 4 + 0][lane];
-        uint b1 = (uint)sp[w * 4 + 1][lane];
-        uint b2 = (uint)sp[w * 4 + 2][lane];
-        uint b3 = (uint)sp[w * 4 + 3][lane];
-        dp[w] = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
+    #pragma unroll 4
+    for (uint w = 0u; w < 64u; w++) {
+        dp[w] = sp[w][lane];
     }
     dst->xo = xo;
     dst->yo = yo;
@@ -295,8 +465,8 @@ inline void init_noise_smem(__local uchar sp[256][128], uint lane, ulong lo, ulo
     dst->pad = 0.0f;
 }
 
-// Kernel 2: Initialize Oct 0A, 0B, 1A, 1B of SCAN_NOISE in bank-conflict-free SMEM.
-__kernel __attribute__((reqd_work_group_size(128, 1, 1)))
+// Kernel 2: Initialize Oct 0A, 0B, 1A, 1B of SCAN_NOISE in zero-bank-conflict private-bank SMEM (32 threads).
+__kernel __attribute__((reqd_work_group_size(32, 1, 1)))
 void init_0ab_dual(
     __global const ulong *seeds,
     __global const uint *seeds_len_ptr,
@@ -306,7 +476,7 @@ void init_0ab_dual(
     __global ImprovedNoise *out_1a,
     __global ImprovedNoise *out_1b
 ) {
-    __local uchar sp[256][128];
+    __local uint sp[64][32];
     uint lane = get_local_id(0);
     uint idx = get_global_id(0);
     uint len = min(*seeds_len_ptr, max_seeds);

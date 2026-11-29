@@ -45,7 +45,9 @@ USAGE:
 
 FLEET OPTIONS:
   --gpus <all|0,1,..>     OpenCL GPU indices to use (default: all detected GPUs)
+  --preset <b1,b2,...>    Lock onto one or more biome presets (alias for --focus; see `list-biomes`)
   --focus <b1,b2,...>     Optional comma-separated biome slugs to focus on (default: all 56 Overworld biomes)
+  --part-offset <N>       Disjoint 2^56-seed partition offset for multi-pod Runpod clusters (default: 0)
   --unbounded             Search past the +/-30M Minecraft world border (default: bounded +/-30M for official WRs)
   --slice <secs>          Seconds per channel slice before GPU rotates to least-searched channel (default: 15)
   --refresh <secs>        Live leaderboard refresh interval in seconds (default: 5)
@@ -464,6 +466,7 @@ fn main() {
             let mut large = false;
             let mut unbounded = false; // Default BOUNDED_30M for official spreadsheet-legal +/-30M records!
             let mut start_seed = random_seed();
+            let mut part_offset = 0usize;
             let mut threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(8);
             let mut slice_secs = 15.0f64;
             let mut refresh_secs = 5.0f64;
@@ -487,7 +490,7 @@ fn main() {
                             );
                         }
                     }
-                    "--focus" => {
+                    "--focus" | "--preset" => {
                         i += 1;
                         focus_biomes = Some(
                             args[i]
@@ -497,6 +500,7 @@ fn main() {
                                 .collect(),
                         );
                     }
+                    "--part-offset" => { i += 1; part_offset = args[i].parse().expect("invalid --part-offset"); }
                     "--large" => large = true,
                     "--bounded" => unbounded = false,
                     "--unbounded" => unbounded = true,
@@ -520,6 +524,7 @@ fn main() {
                 large_biomes: large,
                 unbounded,
                 start_seed,
+                part_offset,
                 cpu_threads: threads,
                 slice_secs,
                 refresh_secs,
@@ -543,6 +548,7 @@ fn main() {
             let mut demo = false;
             let mut q_max_override: Option<f32> = None;
             let mut start_seed = random_seed();
+            let mut part_offset = 0usize;
             let mut threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(8);
             let mut secs: Option<f64> = None;
             let mut min_size: Option<u64> = None;
@@ -551,7 +557,7 @@ fn main() {
             let mut i = 1;
             while i < args.len() {
                 match args[i].as_str() {
-                    "--biome" => { i += 1; biome_arg = args[i].clone(); }
+                    "--biome" | "--preset" => { i += 1; biome_arg = args[i].clone(); }
                     "--at-origin" => at_origin = true,
                     "--backend" => { i += 1; backend = args[i].clone(); }
                     "--large" => large = true,
@@ -559,6 +565,7 @@ fn main() {
                     "--demo" => demo = true,
                     "--q-max" => { i += 1; q_max_override = Some(args[i].parse().expect("invalid --q-max")); }
                     "--start" => { i += 1; start_seed = args[i].parse::<i64>().expect("invalid --start") as u64; }
+                    "--part-offset" => { i += 1; part_offset = args[i].parse().expect("invalid --part-offset"); }
                     "--threads" => { i += 1; threads = args[i].parse().expect("invalid --threads"); }
                     "--secs" => { i += 1; secs = Some(args[i].parse().expect("invalid --secs")); }
                     "--min-size" => { i += 1; min_size = Some(args[i].parse().expect("invalid --min-size")); }
@@ -566,6 +573,11 @@ fn main() {
                     other => panic!("unknown arg: {}", other),
                 }
                 i += 1;
+            }
+            if part_offset > 0 {
+                let s0 = (start_seed ^ rng::XRSR_SILVER_RATIO)
+                    .wrapping_add((part_offset as u64).wrapping_mul(1u64 << 56).wrapping_mul(rng::XRSR_GOLDEN_RATIO));
+                start_seed = s0 ^ rng::XRSR_SILVER_RATIO;
             }
 
             // Origin (0,0) mode (single biome OR all 56 Overworld biomes simultaneously)

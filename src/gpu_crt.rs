@@ -23,7 +23,7 @@ use crate::gpu_opencl::{
     CL_PROGRAM_BUILD_LOG, CL_SUCCESS, CL_TRUE,
 };
 use crate::mc_verify::{coarse_multi, init_mc_lut, measure_exact, DIM_OVERWORLD};
-use crate::rng::{step_fork_state, HASH_OCTAVE, XRSR_GOLDEN_RATIO, XRSR_SILVER_RATIO};
+use crate::rng::{build_stage0_lut, step_fork_state, HASH_OCTAVE, XRSR_GOLDEN_RATIO, XRSR_MIX1, XRSR_MIX2, XRSR_SILVER_RATIO};
 
 pub const CRT_DUAL_CL: &str = include_str!("crt_dual.cl");
 pub const LATTICE_CL: &str = include_str!("lattice.cl");
@@ -304,58 +304,18 @@ pub fn build_dual_channels(focus: Option<&[String]>, large: bool) -> Vec<DualCha
     out
 }
 
-pub fn compute_dual_packed_gate(
+pub fn build_dual_stage0_lut(
     noise: NoiseKind,
     flat_w: bool,
     q_max: f32,
     large: bool,
-) -> (u32, u32, u32, u32, u32) {
+) -> [u32; 2048] {
     let first = noise.first_octave(large);
     let off1 = noise.active_octaves()[1].0 as i32;
     let h0 = step_fork_state(HASH_OCTAVE[(first + 12) as usize]);
     let h1 = step_fork_state(HASH_OCTAVE[(first + off1 + 12) as usize]);
-    let hs = [h0, h1, h0];
     let ws = if flat_w { [1.0f32, 1.0, 0.0] } else { [0.75f32, 0.25, 0.0] };
-
-    let mut hl33_pack = 0u32;
-    let mut hh33_pack = 0u32;
-    let mut hl50_pack = 0u32;
-    let mut add_lo_pack = 0u32;
-    let mut bias_pack = 0u32;
-
-    for k in 0..3usize {
-        let shift = (k * 8) as u32;
-        hl33_pack |= (((hs[k].lo >> 33) & 63) as u32) << shift;
-        hh33_pack |= (((hs[k].hi >> 33) & 63) as u32) << shift;
-        hl50_pack |= (((hs[k].lo >> 50) & 63) as u32) << shift;
-
-        if ws[k] <= 0.0 {
-            bias_pack |= 64u32 << shift;
-            continue;
-        }
-        let max_d = (q_max / ws[k]).sqrt();
-        if max_d >= 0.45 {
-            bias_pack |= 64u32 << shift;
-            continue;
-        }
-        let (lo, width) = if flat_w {
-            let r = (max_d * 64.0).ceil() as i32;
-            let lo = (-r - 2).rem_euclid(64) as u32;
-            let width = ((2 * r + 3) as u32).min(63);
-            (lo, width)
-        } else {
-            let t_lo = ((0.5 - max_d) * 64.0).floor().max(0.0) as i32;
-            let t_hi = ((0.5 + max_d) * 64.0).ceil().min(63.0) as i32;
-            let lo = (t_lo - 2).rem_euclid(64) as u32;
-            let width = ((t_hi - t_lo + 3) as u32).min(63);
-            (lo, width)
-        };
-        let add_lo = (64 - lo) & 63;
-        let bias = 127 - width;
-        add_lo_pack |= add_lo << shift;
-        bias_pack |= bias << shift;
-    }
-    (hl33_pack, hh33_pack, hl50_pack, add_lo_pack, bias_pack)
+    build_stage0_lut([h0, h1, h0], ws, q_max, flat_w)
 }
 
 pub fn dual_crt_build_opts(ch: &DualChannelSpec, large: bool, unbounded: bool) -> String {
@@ -368,6 +328,8 @@ pub fn dual_crt_build_opts(ch: &DualChannelSpec, large: bool, unbounded: bool) -
     let cell_a = ch.scan_noise.cell_quarts(large);
     format!(
         "-DGATE_NOISE_LO={}UL -DGATE_NOISE_HI={}UL \
+         -DGATE_NOISE_LO_LO=0x{:08x} -DGATE_NOISE_LO_HI=0x{:08x} \
+         -DGATE_NOISE_HI_LO=0x{:08x} -DGATE_NOISE_HI_HI=0x{:08x} \
          -DSCAN_NOISE_LO={}UL -DSCAN_NOISE_HI={}UL \
          -DSCAN_OCT0_LO={}UL -DSCAN_OCT0_HI={}UL \
          -DSCAN_OCT1_LO={}UL -DSCAN_OCT1_HI={}UL \
@@ -376,6 +338,8 @@ pub fn dual_crt_build_opts(ch: &DualChannelSpec, large: bool, unbounded: bool) -
          -DCELL_A={:.4}f -DFLAT_W={} -DONLY_POS={} -DBOUNDED_30M={} -DCRT_RAD=4 \
          -cl-mad-enable -cl-fast-relaxed-math",
         g_nh.lo, g_nh.hi,
+        g_nh.lo as u32, (g_nh.lo >> 32) as u32,
+        g_nh.hi as u32, (g_nh.hi >> 32) as u32,
         s_nh.lo, s_nh.hi,
         s_oct0.lo, s_oct0.hi,
         s_oct1.lo, s_oct1.hi,
@@ -690,11 +654,11 @@ pub fn verify_records_gpu(rows: &[(String, u64, i32, i32)], large: bool) -> Resu
             sa!(k_scan, 13, max_out);
             sa!(k_scan, 14, d_ovf);
 
-            let lws128 = 128usize;
-            let gws_init = ((n_pass as usize + 127) / 128) * 128;
+            let lws32 = 32usize;
+            let gws_init = ((n_pass as usize + 31) / 32) * 32;
             let lws256 = 256usize;
             let gws_scan = (n_pass as usize) * 256;
-            check_cl((api.clEnqueueNDRangeKernel)(queue, k_init, 1, ptr::null(), &gws_init, &lws128, 0, ptr::null(), ptr::null_mut()), "init")?;
+            check_cl((api.clEnqueueNDRangeKernel)(queue, k_init, 1, ptr::null(), &gws_init, &lws32, 0, ptr::null(), ptr::null_mut()), "init")?;
             check_cl((api.clFinish)(queue), "finish init")?;
             check_cl((api.clEnqueueNDRangeKernel)(queue, k_scan, 1, ptr::null(), &gws_scan, &lws256, 0, ptr::null(), ptr::null_mut()), "scan")?;
             check_cl((api.clFinish)(queue), "finish scan")?;
@@ -1105,9 +1069,18 @@ pub fn bench_dual_channels(large: bool, secs_per_ch: f64) -> Result<(), String> 
             let off1 = ch.gate_noise.active_octaves()[1].0 as i32;
             let h0s = step_fork_state(HASH_OCTAVE[(first + 12) as usize]);
             let h1s = step_fork_state(HASH_OCTAVE[(first + off1 + 12) as usize]);
-            let (hl33, hh33, hl50, add_lo, bias) = compute_dual_packed_gate(ch.gate_noise, ch.flat_w, ch.q_max, large);
+            let lut = build_dual_stage0_lut(ch.gate_noise, ch.flat_w, ch.q_max, large);
+            let mut lut_err = 0;
+            let d_lut = (api.clCreateBuffer)(
+                ctx,
+                CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR,
+                lut.len() * 4,
+                lut.as_ptr() as *mut c_void,
+                &mut lut_err,
+            );
+            check_cl(lut_err, "d_lut")?;
 
-            let batch_raw: u64 = 1u64 << 26;
+            let batch_raw: u64 = 1u64 << 28;
 
             macro_rules! sa {
                 ($k:expr, $i:expr, $v:expr) => {{
@@ -1123,12 +1096,10 @@ pub fn bench_dual_channels(large: bool, secs_per_ch: f64) -> Result<(), String> 
             sa!(k_filter, 6, h0s.hi);
             sa!(k_filter, 7, h1s.lo);
             sa!(k_filter, 8, h1s.hi);
-            sa!(k_filter, 9, hl33);
-            sa!(k_filter, 10, hh33);
-            sa!(k_filter, 11, hl50);
-            sa!(k_filter, 12, add_lo);
-            sa!(k_filter, 13, bias);
-            sa!(k_filter, 14, d_ovf);
+            sa!(k_filter, 9, d_lut);
+            sa!(k_filter, 10, XRSR_MIX1);
+            sa!(k_filter, 11, XRSR_MIX2);
+            sa!(k_filter, 12, d_ovf);
 
             sa!(k_init, 0, d_seeds);
             sa!(k_init, 1, d_seeds_len);
@@ -1160,8 +1131,8 @@ pub fn bench_dual_channels(large: bool, secs_per_ch: f64) -> Result<(), String> 
             let mut cur_s = 77777u64 ^ XRSR_SILVER_RATIO;
             let zeros = [0u32; 4];
             let lws256 = 256usize;
-            let lws128 = 128usize;
-            let filter_gws = ((batch_raw / 32) as usize).max(256);
+            let lws32 = 32usize;
+            let filter_gws = ((batch_raw / 64) as usize).max(256);
             let init_gws = max_crunchy as usize;
             let scan_gws = 1024usize * 256;
             let t0 = Instant::now();
@@ -1172,7 +1143,7 @@ pub fn bench_dual_channels(large: bool, secs_per_ch: f64) -> Result<(), String> 
                 check_cl((api.clEnqueueWriteBuffer)(queue, d_ovf, 0, 0, 16, zeros.as_ptr() as *const c_void, 0, ptr::null(), ptr::null_mut()), "w ovf")?;
                 sa!(k_filter, 0, cur_s);
                 check_cl((api.clEnqueueNDRangeKernel)(queue, k_filter, 1, ptr::null(), &filter_gws, &lws256, 0, ptr::null(), ptr::null_mut()), "filter")?;
-                check_cl((api.clEnqueueNDRangeKernel)(queue, k_init, 1, ptr::null(), &init_gws, &lws128, 0, ptr::null(), ptr::null_mut()), "init")?;
+                check_cl((api.clEnqueueNDRangeKernel)(queue, k_init, 1, ptr::null(), &init_gws, &lws32, 0, ptr::null(), ptr::null_mut()), "init")?;
                 check_cl((api.clEnqueueNDRangeKernel)(queue, k_scan, 1, ptr::null(), &scan_gws, &lws256, 0, ptr::null(), ptr::null_mut()), "scan")?;
                 let (mut n_cr, mut n_c) = (0u32, 0u32);
                 let mut ovf = [0u32; 4];
@@ -1216,6 +1187,7 @@ pub fn bench_dual_channels(large: bool, secs_per_ch: f64) -> Result<(), String> 
                 best_exact_str,
                 if ovf_any != 0 { format!("OVF={:#x}", ovf_any) } else { "PASS".to_string() }
             );
+            (api.clReleaseMemObject)(d_lut);
             (api.clReleaseKernel)(k_filter);
             (api.clReleaseKernel)(k_init);
             (api.clReleaseKernel)(k_scan);
