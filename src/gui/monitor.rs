@@ -93,8 +93,6 @@ pub struct InspectRequest {
     pub y: i32,
     pub large_biomes: bool,
     pub bounded: bool,
-    #[allow(dead_code)]
-    pub biome_slug: String,
 }
 
 pub enum MonitorAction {
@@ -176,14 +174,15 @@ pub fn render_monitor(
 
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         if let Some(target) = snap.target_total_seeds.filter(|&t| t > 0) {
-            let pct = (snap.tot_raw as f64 / target as f64).clamp(0.0, 1.0);
-            let eta = if snap.agg_bps > 0.001 && snap.tot_raw < target {
-                format!(" · {} left", fmt_duration((target - snap.tot_raw) as f64 / (snap.agg_bps * 1e9)))
+            let done = snap.covered_seeds;
+            let pct = (done as f64 / target as f64).clamp(0.0, 1.0);
+            let eta = if snap.agg_bps > 0.001 && done < target {
+                format!(" · {} left", fmt_duration((target - done) as f64 / (snap.agg_bps * 1e9)))
             } else {
                 String::new()
             };
             ui.horizontal(|ui| {
-                ui.label(dim(format!("{} of {} seeds ({:.1}%){}", fmt_seeds(snap.tot_raw), fmt_seeds(target), pct * 100.0, eta)));
+                ui.label(dim(format!("{} of {} seeds ({:.1}%){}", fmt_seeds(done), fmt_seeds(target), pct * 100.0, eta)));
             });
             progress_bar(ui, pct as f32, 6.0, ACCENT);
             ui.add_space(GAP);
@@ -503,7 +502,6 @@ fn render_leaderboard(ui: &mut Ui, state: &mut MonitorState, snap: &LiveSearchSn
                                     y,
                                     large_biomes: snap.large_biomes,
                                     bounded: !snap.unbounded,
-                                    biome_slug: b.slug.clone(),
                                 });
                             }
                         });
@@ -552,7 +550,6 @@ fn render_finds(ui: &mut Ui, state: &mut MonitorState, snap: &LiveSearchSnapshot
                                 y: ev.y,
                                 large_biomes: snap.large_biomes,
                                 bounded: !snap.unbounded,
-                                biome_slug: ev.slug.clone(),
                             });
                         }
                         if link(ui, "Copy").on_hover_text("Copy seed and /tp command").clicked() {

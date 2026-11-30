@@ -332,7 +332,6 @@ fn render_detail(ui: &mut Ui, state: &mut SessionsState, s: &SearchSession, live
                                 y: f.y,
                                 large_biomes: f.large_biomes,
                                 bounded: !s.config.unbounded,
-                                biome_slug: f.biome_slug.clone(),
                             }));
                         }
                     });

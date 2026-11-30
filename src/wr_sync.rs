@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Spreadsheet scanner & live World Record updater (zero external crate dependencies).
 //!
 //! Supports:
@@ -87,7 +86,6 @@ impl WrSheetTarget {
 #[derive(Clone, Debug)]
 pub struct WrChange {
     pub biome_name: &'static str,
-    pub slug: &'static str,
     pub large: bool,
     pub origin: bool,
     pub old_area: u64,
@@ -1085,7 +1083,6 @@ fn apply_merged_wrs(
         if rec.area != old_area {
             changes.push(WrChange {
                 biome_name: spec.name,
-                slug,
                 large,
                 origin,
                 old_area,

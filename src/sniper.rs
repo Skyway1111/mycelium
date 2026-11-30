@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Per-biome WR-verified sniper profiles (single source of truth for CLI `--sniper`,
 //! `verify-records --sniper`, Fleet single-biome specialization, and GUI Sniper Presets).
 //!
@@ -34,6 +33,11 @@ impl SniperClimate {
     ) -> Self {
         Self { t_min, t_max, c_min, c_max, h_min, h_max, e_min, e_max, w_min: -2.0, w_max: 2.0 }
     }
+
+    /// Kernel `float4`/`float2` climate arguments `(T, C)`, `(H, E)`, `W`.
+    pub fn tc(&self) -> [f32; 4] { [self.t_min, self.t_max, self.c_min, self.c_max] }
+    pub fn he(&self) -> [f32; 4] { [self.h_min, self.h_max, self.e_min, self.e_max] }
+    pub fn w(&self) -> [f32; 2] { [self.w_min, self.w_max] }
 
     pub const fn with_w(mut self, w_min: f32, w_max: f32) -> Self {
         self.w_min = w_min;

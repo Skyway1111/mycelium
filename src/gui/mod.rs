@@ -21,7 +21,7 @@ use crate::engine_control::{
     next_unsearched_offset, LiveSearchSnapshot, SearchControl, SearchPhase,
 };
 use crate::fleet::{list_opencl_gpus, run_fleet, FleetConfig};
-use crate::gpu_ulb::run_ulb_hunt_controlled;
+use crate::gpu_ulb::{run_ulb_hunt, UlbRun};
 use crate::gui::configure::{render_configure, render_wr_sync_window, ConfigureAction, ConfigureState};
 use crate::gui::history::{EngineMode, ScopeKind, SearchHistory, SessionConfig, SessionStatus};
 use crate::gui::inspector::{render_inspector, InspectorState};
@@ -245,21 +245,20 @@ impl MyceliumApp {
                     if let Some(mr) = cfg.biome_rules.get("mushroom_fields").and_then(|r| r.min_area) {
                         ucfg.min_report_area = mr;
                     }
-                    run_ulb_hunt_controlled(
-                        ucfg,
+                    let run = UlbRun {
                         gpu_filter,
-                        cfg.base_seed,
-                        cfg.cpu_threads,
+                        start_seed: cfg.base_seed,
+                        cpu_threads: cfg.cpu_threads,
                         max_seconds,
-                        Some(log_path),
-                        None,
-                        0.0,
-                        "local".to_string(),
-                        0,
-                        Vec::new(),
-                        Some(Arc::clone(&ctrl_worker)),
-                    )
-                    .map(|_| ())
+                        out_path: Some(log_path),
+                        http_bind: None,
+                        hourly_rate: 0.0,
+                        node_name: "local".to_string(),
+                        part_offset: 0,
+                        peers: Vec::new(),
+                        control: Some(Arc::clone(&ctrl_worker)),
+                    };
+                    run_ulb_hunt(ucfg, run).map(|_| ())
                 }
             };
 

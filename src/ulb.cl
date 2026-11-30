@@ -1,11 +1,3 @@
-#pragma OPENCL EXTENSION cl_khr_global_int32_base_atomics : enable
-#pragma OPENCL EXTENSION cl_khr_local_int32_base_atomics : enable
-
-#define XRSR_MIX1         0xbf58476d1ce4e5b9UL
-#define XRSR_MIX2         0x94d049bb133111ebUL
-#define XRSR_SILVER_RATIO 0x6a09e667f3bcc909UL
-#define XRSR_GOLDEN_RATIO 0x9e3779b97f4a7c15UL
-
 // Large Biomes Continentalness ("minecraft:continentalness_large", firstOctave = -11)
 #define CONT_LB_LO 0x9a3f51a113fce8dcUL
 #define CONT_LB_HI 0xee2dbd157e5dcdadUL
@@ -71,71 +63,6 @@ inline float grad_dot_f(uint h, float x, float y, float z) {
     float v = (h < 4u) ? y : ((h == 12u || h == 14u) ? x : z);
     return ((h & 1u) ? -u : u) + ((h & 2u) ? -v : v);
 }
-
-inline ulong mix64(ulong a) {
-    a = (a ^ (a >> 30)) * XRSR_MIX1;
-    a = (a ^ (a >> 27)) * XRSR_MIX2;
-    return a ^ (a >> 31);
-}
-
-inline ulong rol64(ulong a, int bits) {
-    return (a << bits) | (a >> (64 - bits));
-}
-
-inline ulong xrsr_next(ulong *lo, ulong *hi) {
-    ulong l = *lo;
-    ulong h = *hi;
-    ulong r = rol64(l + h, 17) + l;
-    h ^= l;
-    *lo = rol64(l, 49) ^ h ^ (h << 21);
-    *hi = rol64(h, 28);
-    return r;
-}
-
-inline void xrsr_advance(ulong *lo, ulong *hi) {
-    ulong l = *lo;
-    ulong h = *hi ^ l;
-    *lo = rol64(l, 49) ^ h ^ (h << 21);
-    *hi = rol64(h, 28);
-}
-
-inline uint xrsr_next_int(ulong *lo, ulong *hi, uint bound) {
-    uint r = (uint)xrsr_next(lo, hi);
-    uint q = mul_hi(r, bound);
-    uint n = r * bound;
-    if (n < bound) {
-        uint j = (0u - bound) % bound;
-        while (n < j) {
-            r = (uint)xrsr_next(lo, hi);
-            q = mul_hi(r, bound);
-            n = r * bound;
-        }
-    }
-    return q;
-}
-
-inline float xrsr_next_float(ulong *lo, ulong *hi) {
-    return (float)(xrsr_next(lo, hi) >> 40) * 5.9604645e-8f;
-}
-
-inline float yo_mod1_direct(ulong nlo, ulong nhi, ulong hlo, ulong hhi) {
-    ulong l = nlo ^ hlo;
-    ulong h = nhi ^ hhi;
-    ulong r = rol64(l + h, 17) + l;
-    return (float)((uint)(r >> 32) & 0xFFFFFFu) * 5.9604645e-8f;
-}
-
-inline float smoothstep_f(float t) {
-    return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
-}
-
-typedef struct __attribute__((aligned(16))) {
-    uchar p[256];
-    float xo;
-    float yo;
-    float zo;
-    float pad;
-} ImprovedNoise;
 
 typedef struct {
     uint seed_idx;
@@ -242,46 +169,6 @@ inline void eval_exact_ulb_and_emit(
     }
 }
 
-// Inline PTX 64-bit SplitMix64 (3-IMAD 64x64->64 via mul.wide.u32 + 2x mad.lo.u32, shf.r.wrap.b32).
-inline void mix64_ptx(
-    uint s_lo, uint s_hi,
-    uint m1_lo, uint m1_hi,
-    uint m2_lo, uint m2_hi,
-    uint *out_lo, uint *out_hi
-) {
-    uint o0, o1;
-    asm(
-        "{\n\t"
-        "  .reg .u32 t0, t1, a0, a1, b0, b1;\n\t"
-        "  .reg .u64 p;\n\t"
-        "  shf.r.wrap.b32 t0, %2, %3, 30;\n\t"
-        "  shr.u32        t1, %3, 30;\n\t"
-        "  xor.b32        t0, t0, %2;\n\t"
-        "  xor.b32        t1, t1, %3;\n\t"
-        "  mul.wide.u32   p, t0, %4;\n\t"
-        "  mov.b64        {a0, a1}, p;\n\t"
-        "  mad.lo.u32     a1, t1, %4, a1;\n\t"
-        "  mad.lo.u32     a1, t0, %5, a1;\n\t"
-        "  shf.r.wrap.b32 t0, a0, a1, 27;\n\t"
-        "  shr.u32        t1, a1, 27;\n\t"
-        "  xor.b32        t0, t0, a0;\n\t"
-        "  xor.b32        t1, t1, a1;\n\t"
-        "  mul.wide.u32   p, t0, %6;\n\t"
-        "  mov.b64        {b0, b1}, p;\n\t"
-        "  mad.lo.u32     b1, t1, %6, b1;\n\t"
-        "  mad.lo.u32     b1, t0, %7, b1;\n\t"
-        "  shf.r.wrap.b32 %0, b0, b1, 31;\n\t"
-        "  shr.u32        %1, b1, 31;\n\t"
-        "  xor.b32        %0, %0, b0;\n\t"
-        "  xor.b32        %1, %1, b1;\n\t"
-        "}\n\t"
-        : "=r"(o0), "=r"(o1)
-        : "r"(s_lo), "r"(s_hi), "r"(m1_lo), "r"(m1_hi), "r"(m2_lo), "r"(m2_hi)
-    );
-    *out_lo = o0;
-    *out_hi = o1;
-}
-
 // Inline PTX Stage-0 Xoroshiro128++ fork -> 8 KiB shared-memory 64x32x32 bit-table LUT index!
 // Outputs byte_off = (((L>>50)&63)<<7) | (((L>>34)&31)<<2) and bidx = (H>>34)&31 = (hxa>>6)&31.
 inline void stage0_lut_idx_ptx(
@@ -368,19 +255,6 @@ inline void stage0_lut_idx_ptx(
     );
     *out_byte_off = boff;
     *out_bidx = bidx;
-}
-
-inline uint lut_shift_in_ptx(uint lm, uint word, uint bidx) {
-    asm(
-        "{\n\t"
-        "  .reg .u32 r;\n\t"
-        "  shf.r.wrap.b32 r, %1, %1, %2;\n\t"
-        "  shf.r.wrap.b32 %0, %0, r, 1;\n\t"
-        "}\n\t"
-        : "+r"(lm)
-        : "r"(word), "r"(bidx)
-    );
-    return lm;
 }
 
 __kernel __attribute__((reqd_work_group_size(256, 1, 1)))
@@ -471,56 +345,6 @@ void filter_seeds_ulb(
         eval_exact_ulb_and_emit(ss, q_max, w0, w1, w2, out_seeds, out_len, max_out,
                                 k_mix1, k_mix2, overflow_flags);
     }
-}
-
-// -----------------------------------------------------------------------------
-// ZERO-bank-conflict private-bank shared-memory Fisher-Yates (NO barriers inside!).
-// Layout `uint sp[64][32]` gives every warp lane 0..31 its OWN dedicated shared memory bank
-// (0 bank conflicts even on random `i + j` accesses!), 4x fewer init writes, and direct
-// 32-bit readout with zero byte-repacking. 8 KB/block -> 12 blocks/SM on 4090/5080/5090!
-// -----------------------------------------------------------------------------
-inline void init_noise_smem(__local uint sp[64][32], uint lane, ulong lo, ulong hi, __global ImprovedNoise *dst) {
-    if ((lo | hi) == 0UL) {
-        lo = (ulong)(-7046029254386353131L);
-        hi = 7640891576956012809UL;
-    }
-    float xo = xrsr_next_float(&lo, &hi) * 256.0f;
-    float yo = xrsr_next_float(&lo, &hi) * 256.0f;
-    float zo = xrsr_next_float(&lo, &hi) * 256.0f;
-
-    #pragma unroll 8
-    for (uint w = 0u; w < 64u; w++) {
-        sp[w][lane] = 0x03020100u + (w << 2) * 0x01010101u;
-    }
-    for (uint i = 0u; i < 255u; i++) {
-        uint j = xrsr_next_int(&lo, &hi, 256u - i);
-        if (j == 0u) continue;
-        uint k = i + j;
-        uint wi = i >> 2, si = (i & 3u) << 3;
-        uint wk = k >> 2, sk = (k & 3u) << 3;
-        uint vi = sp[wi][lane];
-        uint bi = (vi >> si) & 0xFFu;
-        if (wi == wk) {
-            uint bk = (vi >> sk) & 0xFFu;
-            uint diff = bi ^ bk;
-            sp[wi][lane] = vi ^ (diff << si) ^ (diff << sk);
-        } else {
-            uint vk = sp[wk][lane];
-            uint bk = (vk >> sk) & 0xFFu;
-            uint diff = bi ^ bk;
-            sp[wi][lane] = vi ^ (diff << si);
-            sp[wk][lane] = vk ^ (diff << sk);
-        }
-    }
-    __global uint *dp = (__global uint *)dst->p;
-    #pragma unroll 4
-    for (uint w = 0u; w < 64u; w++) {
-        dp[w] = sp[w][lane];
-    }
-    dst->xo = xo;
-    dst->yo = yo;
-    dst->zo = zo;
-    dst->pad = 0.0f;
 }
 
 inline void seed_to_ab_forks(ulong seed, ulong *fa_lo, ulong *fa_hi, ulong *fb_lo, ulong *fb_hi) {

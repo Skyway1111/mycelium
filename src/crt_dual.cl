@@ -1,11 +1,3 @@
-#pragma OPENCL EXTENSION cl_khr_global_int32_base_atomics : enable
-#pragma OPENCL EXTENSION cl_khr_local_int32_base_atomics : enable
-
-#define XRSR_MIX1         0xbf58476d1ce4e5b9UL
-#define XRSR_MIX2         0x94d049bb133111ebUL
-#define XRSR_SILVER_RATIO 0x6a09e667f3bcc909UL
-#define XRSR_GOLDEN_RATIO 0x9e3779b97f4a7c15UL
-
 #define NSEED 64u
 #define SURV_CAP 2048u
 #ifndef ONLY_NEG
@@ -36,52 +28,6 @@
 
 #define STR1(x) #x
 #define STR(x) STR1(x)
-
-inline ulong mix64(ulong a) {
-    a = (a ^ (a >> 30)) * XRSR_MIX1;
-    a = (a ^ (a >> 27)) * XRSR_MIX2;
-    return a ^ (a >> 31);
-}
-
-// Inline PTX 3-IMAD SplitMix64 (20 SASS ops vs 32+ generic 64-bit OpenCL multiply!)
-inline void mix64_ptx(
-    uint s_lo, uint s_hi,
-    uint m1_lo, uint m1_hi,
-    uint m2_lo, uint m2_hi,
-    uint *out_lo, uint *out_hi
-) {
-    uint o0, o1;
-    asm(
-        "{\n\t"
-        "  .reg .u32 t0, t1, a0, a1, b0, b1;\n\t"
-        "  .reg .u64 p;\n\t"
-        "  shf.r.wrap.b32 t0, %2, %3, 30;\n\t"
-        "  shr.u32        t1, %3, 30;\n\t"
-        "  xor.b32        t0, t0, %2;\n\t"
-        "  xor.b32        t1, t1, %3;\n\t"
-        "  mul.wide.u32   p, t0, %4;\n\t"
-        "  mov.b64        {a0, a1}, p;\n\t"
-        "  mad.lo.u32     a1, t1, %4, a1;\n\t"
-        "  mad.lo.u32     a1, t0, %5, a1;\n\t"
-        "  shf.r.wrap.b32 t0, a0, a1, 27;\n\t"
-        "  shr.u32        t1, a1, 27;\n\t"
-        "  xor.b32        t0, t0, a0;\n\t"
-        "  xor.b32        t1, t1, a1;\n\t"
-        "  mul.wide.u32   p, t0, %6;\n\t"
-        "  mov.b64        {b0, b1}, p;\n\t"
-        "  mad.lo.u32     b1, t1, %6, b1;\n\t"
-        "  mad.lo.u32     b1, t0, %7, b1;\n\t"
-        "  shf.r.wrap.b32 %0, b0, b1, 31;\n\t"
-        "  shr.u32        %1, b1, 31;\n\t"
-        "  xor.b32        %0, %0, b0;\n\t"
-        "  xor.b32        %1, %1, b1;\n\t"
-        "}\n\t"
-        : "=r"(o0), "=r"(o1)
-        : "r"(s_lo), "r"(s_hi), "r"(m1_lo), "r"(m1_hi), "r"(m2_lo), "r"(m2_hi)
-    );
-    *out_lo = o0;
-    *out_hi = o1;
-}
 
 // Inline PTX Stage-0 Xoroshiro128++ fork -> 8 KiB shared-memory 64x32x32 bit-table LUT index!
 inline void stage0_lut_idx_ptx(
@@ -162,66 +108,6 @@ inline void stage0_lut_idx_ptx(
     *out_bidx = bidx;
 }
 
-inline uint lut_shift_in_ptx(uint lm, uint word, uint bidx) {
-    asm(
-        "{\n\t"
-        "  .reg .u32 r;\n\t"
-        "  shf.r.wrap.b32 r, %1, %1, %2;\n\t"
-        "  shf.r.wrap.b32 %0, %0, r, 1;\n\t"
-        "}\n\t"
-        : "+r"(lm)
-        : "r"(word), "r"(bidx)
-    );
-    return lm;
-}
-
-inline ulong rol64(ulong a, int bits) {
-    return (a << bits) | (a >> (64 - bits));
-}
-
-inline ulong xrsr_next(ulong *lo, ulong *hi) {
-    ulong l = *lo;
-    ulong h = *hi;
-    ulong r = rol64(l + h, 17) + l;
-    h ^= l;
-    *lo = rol64(l, 49) ^ h ^ (h << 21);
-    *hi = rol64(h, 28);
-    return r;
-}
-
-inline void xrsr_advance(ulong *lo, ulong *hi) {
-    ulong l = *lo;
-    ulong h = *hi ^ l;
-    *lo = rol64(l, 49) ^ h ^ (h << 21);
-    *hi = rol64(h, 28);
-}
-
-inline uint xrsr_next_int(ulong *lo, ulong *hi, uint bound) {
-    ulong l = (uint)xrsr_next(lo, hi);
-    ulong m = l * (ulong)bound;
-    ulong n = m & 0xFFFFFFFFUL;
-    if (n < (ulong)bound) {
-        uint j = (~bound + 1u) % bound;
-        while (n < (ulong)j) {
-            l = (uint)xrsr_next(lo, hi);
-            m = l * (ulong)bound;
-            n = m & 0xFFFFFFFFUL;
-        }
-    }
-    return (uint)(m >> 32);
-}
-
-inline float xrsr_next_float(ulong *lo, ulong *hi) {
-    return (float)(xrsr_next(lo, hi) >> 40) * 5.9604645e-8f;
-}
-
-inline float yo_mod1_direct(ulong nlo, ulong nhi, ulong hlo, ulong hhi) {
-    ulong l = nlo ^ hlo;
-    ulong h = nhi ^ hhi;
-    ulong r = rol64(l + h, 17) + l;
-    return (float)((r >> 32) & 0xFFFFFFUL) * 5.9604645e-8f;
-}
-
 inline float phase_err_ext(float yo) {
     return yo - 0.5f;
 }
@@ -229,27 +115,6 @@ inline float phase_err_ext(float yo) {
 inline float phase_err_flat(float yo) {
     return (yo < 0.5f) ? yo : (1.0f - yo);
 }
-
-inline float smoothstep_f(float t) {
-    return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
-}
-
-inline float grad_dot_xor(uchar h, float x, float y, float z) {
-    uint hh = h & 15u;
-    float u = ((0x50FFu >> hh) & 1u) ? x : y;
-    float v = ((0x500Fu >> hh) & 1u) ? y : z;
-    uint su = ((0xEAAAu >> hh) & 1u) << 31;
-    uint sv = ((0x8CCCu >> hh) & 1u) << 31;
-    return as_float(as_uint(u) ^ su) + as_float(as_uint(v) ^ sv);
-}
-
-typedef struct __attribute__((aligned(16))) {
-    uchar p[256];
-    float xo;
-    float yo;
-    float zo;
-    float pad;
-} ImprovedNoise;
 
 typedef struct __attribute__((aligned(8))) {
     ulong seed;
@@ -444,51 +309,6 @@ void filter_q1_dual(
     }
 }
 
-// ZERO-bank-conflict private-bank shared-memory Fisher-Yates (8 KB/block -> 12 blocks/SM!).
-inline void init_noise_smem(__local uint sp[64][32], uint lane, ulong lo, ulong hi, __global ImprovedNoise *dst) {
-    if ((lo | hi) == 0UL) {
-        lo = (ulong)(-7046029254386353131L);
-        hi = 7640891576956012809UL;
-    }
-    float xo = xrsr_next_float(&lo, &hi) * 256.0f;
-    float yo = xrsr_next_float(&lo, &hi) * 256.0f;
-    float zo = xrsr_next_float(&lo, &hi) * 256.0f;
-
-    #pragma unroll 8
-    for (uint w = 0u; w < 64u; w++) {
-        sp[w][lane] = 0x03020100u + (w << 2) * 0x01010101u;
-    }
-    for (uint i = 0u; i < 255u; i++) {
-        uint j = xrsr_next_int(&lo, &hi, 256u - i);
-        if (j == 0u) continue;
-        uint k = i + j;
-        uint wi = i >> 2, si = (i & 3u) << 3;
-        uint wk = k >> 2, sk = (k & 3u) << 3;
-        uint vi = sp[wi][lane];
-        uint bi = (vi >> si) & 0xFFu;
-        if (wi == wk) {
-            uint bk = (vi >> sk) & 0xFFu;
-            uint diff = bi ^ bk;
-            sp[wi][lane] = vi ^ (diff << si) ^ (diff << sk);
-        } else {
-            uint vk = sp[wk][lane];
-            uint bk = (vk >> sk) & 0xFFu;
-            uint diff = bi ^ bk;
-            sp[wi][lane] = vi ^ (diff << si);
-            sp[wk][lane] = vk ^ (diff << sk);
-        }
-    }
-    __global uint *dp = (__global uint *)dst->p;
-    #pragma unroll 4
-    for (uint w = 0u; w < 64u; w++) {
-        dp[w] = sp[w][lane];
-    }
-    dst->xo = xo;
-    dst->yo = yo;
-    dst->zo = zo;
-    dst->pad = 0.0f;
-}
-
 // Kernel 2: Initialize Oct 0A, 0B, 1A, 1B of SCAN_NOISE in zero-bank-conflict private-bank SMEM (32 threads).
 __kernel __attribute__((reqd_work_group_size(32, 1, 1)))
 void init_0ab_dual(
@@ -590,7 +410,8 @@ inline void finalize_tiles_topk(
     uint lo_q,
     __local volatile uint *hist,
     __local uint *out_hi, __local volatile uint *n_hi,
-    __local uint *out_lo, __local volatile uint *n_lo
+    __local uint *out_lo, __local volatile uint *n_lo,
+    __local uint *sure
 ) {
     if (tid < 32u) hist[tid] = 0u;
     if (tid == 0u) { *n_hi = 0u; *n_lo = 0u; }
@@ -661,6 +482,12 @@ inline void finalize_tiles_topk(
         }
     }
     barrier(CLK_LOCAL_MEM_FENCE);
+    // sure[0|1]: q at or above which a hi|lo-eligible tile is certainly stored. Tiles strictly
+    // above the cutoff bin always fit (pass 1 stays under the cap); without truncation all do.
+    if (tid == 0u) {
+        sure[0] = (*n_hi < HI_CAP) ? 0u : (b_hi < 31u ? lo_q + ((b_hi + 1u) << 9) : 0x10000u);
+        sure[1] = (*n_lo < LO_CAP) ? 0u : (b_lo < 31u ? lo_q + ((b_lo + 1u) << 9) : 0x10000u);
+    }
 }
 
 inline void scan_octave_basins_fast(
@@ -673,10 +500,10 @@ inline void scan_octave_basins_fast(
     __local uchar *lp,
     __local ScanScratch *sc,
     __local uint *out_hi_p, __local volatile uint *n_hi_p,
-    __local uint *out_lo_p, __local volatile uint *n_lo_p
+    __local uint *out_lo_p, __local volatile uint *n_lo_p, __local uint *sure_p
 #if !SINGLE_SIGN
     , __local uint *out_hi_n, __local volatile uint *n_hi_n,
-    __local uint *out_lo_n, __local volatile uint *n_lo_n
+    __local uint *out_lo_n, __local volatile uint *n_lo_n, __local uint *sure_n
 #endif
 ) {
     barrier(CLK_LOCAL_MEM_FENCE);
@@ -802,10 +629,10 @@ inline void scan_octave_basins_fast(
     }
 
     finalize_tiles_topk(tid, sc->tiles_p, hi_q, lo_q, sc->hist,
-                        out_hi_p, n_hi_p, out_lo_p, n_lo_p);
+                        out_hi_p, n_hi_p, out_lo_p, n_lo_p, sure_p);
 #if !SINGLE_SIGN
     finalize_tiles_topk(tid, sc->tiles_n, hi_q, lo_q, sc->hist,
-                        out_hi_n, n_hi_n, out_lo_n, n_lo_n);
+                        out_hi_n, n_hi_n, out_lo_n, n_lo_n, sure_n);
 #endif
 }
 
@@ -914,6 +741,8 @@ inline void run_crt_sign_ab01(
     uint sign_flag,
     uint tid,
     uint hi_q,
+    uint qa_sure,
+    uint qb_sure,
     __local CrtScratch *cs,
     int iy0a, float fy0a_r, float fy0a,
     int iy0b, float fy0b_r, float fy0b,
@@ -989,7 +818,9 @@ inline void run_crt_sign_ab01(
             uint ia = q - ib * na_lo;
             pa = a_lo[ia];
             pb = b_hi[ib];
-            if ((pa >> 16) >= hi_q && (pb >> 16) >= hi_q) continue;
+            // (pa, pb) already ran in part 1 iff pa is in a_hi and pb is in b_lo; skip only when both
+            // are certain (an overflowing cutoff bin may have dropped pa from a_hi or pb from b_lo).
+            if ((pa >> 16) >= max(hi_q, qa_sure) && (pb >> 16) >= qb_sure) continue;
         }
 
         float sa = (float)(pa >> 16) * (1.0f / 65535.0f);
@@ -1272,10 +1103,12 @@ void scan_crt_0ab_dual(
     __local uint a_hi_p[HI_CAP], a_lo_p[LO_CAP];
     __local uint b_hi_p[HI_CAP], b_lo_p[LO_CAP];
     __local volatile uint na_hi_p, na_lo_p, nb_hi_p, nb_lo_p;
+    __local uint sa_p[2], sb_p[2];
 #if !SINGLE_SIGN
     __local uint a_hi_n[HI_CAP], a_lo_n[LO_CAP];
     __local uint b_hi_n[HI_CAP], b_lo_n[LO_CAP];
     __local volatile uint na_hi_n, na_lo_n, nb_hi_n, nb_lo_n;
+    __local uint sa_n[2], sb_n[2];
 #endif
 
     uint tid = get_local_id(0);
@@ -1291,9 +1124,9 @@ void scan_crt_0ab_dual(
 
         scan_octave_basins_fast(
             &octs_0a[sidx], tid, lo_cut, elite_q, hi_q, lo_q, lp, &sw.scan,
-            a_hi_p, &na_hi_p, a_lo_p, &na_lo_p
+            a_hi_p, &na_hi_p, a_lo_p, &na_lo_p, sa_p
 #if !SINGLE_SIGN
-            , a_hi_n, &na_hi_n, a_lo_n, &na_lo_n
+            , a_hi_n, &na_hi_n, a_lo_n, &na_lo_n, sa_n
 #endif
         );
 
@@ -1305,9 +1138,9 @@ void scan_crt_0ab_dual(
 
         scan_octave_basins_fast(
             &octs_0b[sidx], tid, lo_cut, elite_q, hi_q, lo_q, lp, &sw.scan,
-            b_hi_p, &nb_hi_p, b_lo_p, &nb_lo_p
+            b_hi_p, &nb_hi_p, b_lo_p, &nb_lo_p, sb_p
 #if !SINGLE_SIGN
-            , b_hi_n, &nb_hi_n, b_lo_n, &nb_lo_n
+            , b_hi_n, &nb_hi_n, b_lo_n, &nb_lo_n, sb_n
 #endif
         );
 
@@ -1356,7 +1189,7 @@ void scan_crt_0ab_dual(
         int iy1b = (int)floor(sw.crt.s1b.yo); float fy1b_r = sw.crt.s1b.yo - (float)iy1b; float fy1b = smoothstep_f(fy1b_r);
 
         if (do_p) {
-            run_crt_sign_ab01(seed, ONLY_NEG ? 0u : 1u, tid, hi_q, &sw.crt,
+            run_crt_sign_ab01(seed, ONLY_NEG ? 0u : 1u, tid, hi_q, sa_p[0], sb_p[1], &sw.crt,
                               iy0a, fy0a_r, fy0a, iy0b, fy0b_r, fy0b,
                               iy1a, fy1a_r, fy1a, iy1b, fy1b_r, fy1b,
                               a_hi_p, nah_p, a_lo_p, nal_p, b_hi_p, nbh_p, b_lo_p, nbl_p,
@@ -1364,7 +1197,7 @@ void scan_crt_0ab_dual(
         }
 #if !SINGLE_SIGN
         if (do_n) {
-            run_crt_sign_ab01(seed, 0u, tid, hi_q, &sw.crt,
+            run_crt_sign_ab01(seed, 0u, tid, hi_q, sa_n[0], sb_n[1], &sw.crt,
                               iy0a, fy0a_r, fy0a, iy0b, fy0b_r, fy0b,
                               iy1a, fy1a_r, fy1a, iy1b, fy1b_r, fy1b,
                               a_hi_n, nah_n, a_lo_n, nal_n, b_hi_n, nbh_n, b_lo_n, nbl_n,

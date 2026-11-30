@@ -1,12 +1,14 @@
-#![allow(dead_code)]
 //! Shared engine control, live telemetry snapshots, and exact seed-interval deduplication
 //! used by `fleet.rs`, `gpu_ulb.rs`, and the native desktop GUI (`src/gui/`).
-//!
-//! Zero external crate dependencies so headless `--no-default-features` builds remain dependency-free.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+/// Locks `m`, ignoring poisoning (a panicking holder aborts the process under `panic = "abort"`).
+pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Merge overlapping or adjacent half-open intervals `[start, end)`.
 pub fn merge_intervals(mut intervals: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
@@ -141,7 +143,7 @@ impl ChannelIntervalCursor {
     /// Claim the next batch of up to `max_count` seeds.
     /// Returns `Some((batch_seq, start_offset, count))`, or `None` if all intervals are exhausted.
     pub fn next_batch(&self, max_count: u64) -> Option<(u64, u64, u64)> {
-        let mut st = self.state.lock().unwrap();
+        let mut st = lock(&self.state);
         while st.rem_idx < st.remaining.len() {
             let (_a, b) = st.remaining[st.rem_idx];
             if st.cur_pos >= b {
@@ -174,7 +176,7 @@ impl ChannelIntervalCursor {
             return;
         }
         let end = start.saturating_add(count);
-        let mut st = self.state.lock().unwrap();
+        let mut st = lock(&self.state);
         if let Some(last) = st.covered.last_mut() {
             if last.1 == start {
                 last.1 = end;
@@ -189,22 +191,22 @@ impl ChannelIntervalCursor {
     }
 
     pub fn is_exhausted(&self) -> bool {
-        let st = self.state.lock().unwrap();
+        let st = lock(&self.state);
         st.rem_idx >= st.remaining.len()
     }
 
     pub fn current_offset(&self) -> u64 {
-        let st = self.state.lock().unwrap();
+        let st = lock(&self.state);
         st.cur_pos
     }
 
     pub fn target_total(&self) -> Option<u64> {
-        let st = self.state.lock().unwrap();
+        let st = lock(&self.state);
         st.target_total
     }
 
     pub fn covered_intervals(&self) -> Vec<(u64, u64)> {
-        let st = self.state.lock().unwrap();
+        let st = lock(&self.state);
         merge_intervals(st.covered.clone())
     }
 }
@@ -230,14 +232,6 @@ impl SearchScope {
         matches!(self, SearchScope::Unbounded)
     }
 
-    pub fn short_badge(self) -> &'static str {
-        match self {
-            SearchScope::Bounded30M => "±30M BOUNDED",
-            SearchScope::Unbounded => "UNBOUNDED",
-            SearchScope::OriginOnlyTurbo => "(0,0) TURBO",
-            SearchScope::OriginOnlyExact => "(0,0) ZERO-Q",
-        }
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -255,14 +249,6 @@ pub struct BiomeRule {
 }
 
 impl BiomeRule {
-    pub fn is_default(&self) -> bool {
-        self.min_area.is_none()
-            && !self.keep_hunting_past_wr
-            && self.sample_y.is_none()
-            && self.priority_boost <= 1
-            && self.coarse_ratio.is_none()
-    }
-
     pub fn eff_priority(&self) -> u64 {
         self.priority_boost.clamp(1, 8) as u64
     }
@@ -290,16 +276,6 @@ pub struct ChannelTuning {
 }
 
 impl ChannelTuning {
-    pub fn is_default(&self) -> bool {
-        self.q_max.is_none()
-            && self.q_w0.is_none()
-            && self.q_w1.is_none()
-            && self.hi_cut.is_none()
-            && self.lo_cut.is_none()
-            && self.sum_min.is_none()
-            && self.ab01_min.is_none()
-            && self.top_k.is_none()
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -392,18 +368,13 @@ pub struct LiveBiomeRow {
 
 #[derive(Clone, Debug)]
 pub struct LiveFindEvent {
-    pub slug: String,
     pub name: String,
-    pub is_origin: bool,
     pub area: u64,
-    pub wr: u64,
     pub pct: f64,
     pub seed: i64,
     pub x: i64,
     pub z: i64,
     pub y: i32,
-    pub width: i64,
-    pub height: i64,
     pub t: f64,
     pub is_wr: bool,
 }
@@ -417,6 +388,8 @@ pub struct LiveSearchSnapshot {
     pub unbounded: bool,
     pub scope: SearchScope,
     pub tot_raw: u64,
+    /// Seeds whose candidates were fully verified (exact progress toward `target_total_seeds`).
+    pub covered_seeds: u64,
     pub target_total_seeds: Option<u64>,
     pub agg_bps: f64,
     pub inst_bps: f64,
@@ -444,6 +417,7 @@ impl Default for LiveSearchSnapshot {
             unbounded: false,
             scope: SearchScope::Bounded30M,
             tot_raw: 0,
+            covered_seeds: 0,
             target_total_seeds: None,
             agg_bps: 0.0,
             inst_bps: 0.0,
@@ -508,10 +482,24 @@ impl SearchControl {
         })
     }
 
+    /// Control for a CLI run: index-based channel salts, terminal output, unbounded range.
+    pub fn headless() -> Arc<Self> {
+        Arc::new(Self {
+            stop: Arc::new(AtomicBool::new(false)),
+            pause: Arc::new(AtomicBool::new(false)),
+            channel_intervals: HashMap::new(),
+            finite_range: false,
+            canonical_salts: false,
+            quiet_stdout: false,
+            snapshot: Arc::new(Mutex::new(LiveSearchSnapshot::default())),
+        })
+    }
+
     pub fn request_stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
         self.pause.store(false, Ordering::SeqCst);
-        if let Ok(mut s) = self.snapshot.lock() {
+        {
+            let mut s = lock(&self.snapshot);
             if s.phase.is_active() {
                 s.phase = SearchPhase::Stopping;
                 s.status_message = "Stopping GPU & CPU workers cleanly...".to_string();
@@ -521,7 +509,8 @@ impl SearchControl {
 
     pub fn set_paused(&self, paused: bool) {
         self.pause.store(paused, Ordering::SeqCst);
-        if let Ok(mut s) = self.snapshot.lock() {
+        {
+            let mut s = lock(&self.snapshot);
             if matches!(s.phase, SearchPhase::Running | SearchPhase::Paused) {
                 s.phase = if paused {
                     SearchPhase::Paused

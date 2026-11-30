@@ -77,7 +77,6 @@ impl SearchConfig {
 }
 
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
 pub struct HalfBasin {
     pub cx: f64,
     pub cz: f64,
@@ -85,7 +84,6 @@ pub struct HalfBasin {
     pub rx: f64,
     pub rz: f64,
     pub score_0: f32,
-    pub cnt_01: u32,
     pub cnt_04: u32,
     pub grid: [f32; 256],
     pub grid_cx: f64,
@@ -93,12 +91,10 @@ pub struct HalfBasin {
 }
 
 #[derive(Clone, Copy, Debug)]
-#[allow(dead_code)]
 pub struct CrtCandidate {
     pub seed: u64,
     pub block_x: i64,
     pub block_z: i64,
-    pub is_bounded: bool,
     pub coll_cnt: u32,
     pub a_cnt: u32,
     pub b_cnt: u32,
@@ -202,7 +198,6 @@ pub fn finish_half_basin_from_01(
     cx: f64,
     cz: f64,
     score_0: f32,
-    cnt_01: u32,
     mut grid: [f32; 256],
     mul: i32,
     min_04: u32,
@@ -294,7 +289,6 @@ pub fn finish_half_basin_from_01(
                 rx,
                 rz,
                 score_0,
-                cnt_01,
                 cnt_04: cnt2,
                 grid: grid2,
                 grid_cx: ref_cx,
@@ -315,7 +309,6 @@ pub fn finish_half_basin_from_01(
         rx,
         rz,
         score_0,
-        cnt_01,
         cnt_04,
         grid,
         grid_cx: cx,
@@ -339,7 +332,7 @@ pub fn evaluate_half_basin(
     if cnt_01 < min_01 {
         return None;
     }
-    finish_half_basin_from_01(octs, specs, cx, cz, score_0, cnt_01, grid, mul, min_04)
+    finish_half_basin_from_01(octs, specs, cx, cz, score_0, grid, mul, min_04)
 }
 
 /// Suppresses adjacent 256-wrapped lattice peaks within Chebyshev distance <= 1 into reusable `out`.
@@ -371,7 +364,6 @@ pub struct Cached01Hit {
     pub cx: f64,
     pub cz: f64,
     pub score_0: f32,
-    pub cnt_01: u32,
     pub grid: [f32; 256],
 }
 
@@ -400,7 +392,7 @@ impl SeedScratch {
     }
 }
 
-fn push_or_upgrade_basin(basins: &mut Vec<HalfBasin>, b: HalfBasin, mul: i32) {
+pub fn push_or_upgrade_basin(basins: &mut Vec<HalfBasin>, b: HalfBasin, mul: i32) {
     let thresh = 256.0 * mul as f64;
     if let Some(prev) = basins
         .iter_mut()
@@ -449,7 +441,7 @@ pub fn process_crunchy_seed(
         let cz = (p.nz as f64 + 2.5 - oct_0a.zo) * cell_a;
         let cnt = eval_01_grid(&oct_0a, &oct_1a, &spec_a, cx, cz, mul, &mut grid);
         if cnt >= cfg.min_a01_cnt {
-            scratch.a01_hits.push(Cached01Hit { cx, cz, score_0: p.score, cnt_01: cnt, grid });
+            scratch.a01_hits.push(Cached01Hit { cx, cz, score_0: p.score, grid });
         }
     }
     if scratch.a01_hits.is_empty() {
@@ -467,7 +459,7 @@ pub fn process_crunchy_seed(
     scratch.basins_a.clear();
     for i in 0..scratch.a01_hits.len() {
         let h = &scratch.a01_hits[i];
-        if let Some(b) = finish_half_basin_from_01(&octs_a, &spec_a, h.cx, h.cz, h.score_0, h.cnt_01, h.grid, mul, cfg.min_a04_cnt) {
+        if let Some(b) = finish_half_basin_from_01(&octs_a, &spec_a, h.cx, h.cz, h.score_0, h.grid, mul, cfg.min_a04_cnt) {
             push_or_upgrade_basin(&mut scratch.basins_a, b, mul);
         }
     }
@@ -512,7 +504,7 @@ pub fn finish_seed_from_a_basins(
         let cz = (p.nz as f64 + 2.5 - oct_0b.zo) * cell_b;
         let cnt = eval_01_grid(&oct_0b, &oct_1b, spec_b, cx, cz, mul, &mut grid);
         if cnt >= cfg.min_b01_cnt {
-            scratch.b01_hits.push(Cached01Hit { cx, cz, score_0: p.score, cnt_01: cnt, grid });
+            scratch.b01_hits.push(Cached01Hit { cx, cz, score_0: p.score, grid });
         }
     }
     if scratch.b01_hits.is_empty() {
@@ -529,7 +521,7 @@ pub fn finish_seed_from_a_basins(
     scratch.basins_b.clear();
     for i in 0..scratch.b01_hits.len() {
         let h = &scratch.b01_hits[i];
-        if let Some(b) = finish_half_basin_from_01(&octs_b, spec_b, h.cx, h.cz, h.score_0, h.cnt_01, h.grid, mul, cfg.min_b04_cnt) {
+        if let Some(b) = finish_half_basin_from_01(&octs_b, spec_b, h.cx, h.cz, h.score_0, h.grid, mul, cfg.min_b04_cnt) {
             push_or_upgrade_basin(&mut scratch.basins_b, b, mul);
         }
     }
@@ -636,7 +628,6 @@ pub fn finish_seed_from_a_basins(
                                 seed,
                                 block_x: (mid_x_biome * 4.0).round() as i64,
                                 block_z: (mid_z_biome * 4.0).round() as i64,
-                                is_bounded,
                                 coll_cnt,
                                 a_cnt: ba.cnt_04,
                                 b_cnt: bb.cnt_04,
@@ -650,7 +641,7 @@ pub fn finish_seed_from_a_basins(
 }
 
 /// AVX-512 16-wide evaluation of all 10 major octaves (0A..4A + 0B..4B) on a 16x16 grid around a CRT collision.
-fn eval_10oct_grid(
+pub fn eval_10oct_grid(
     octs_a: &[ImprovedNoise; 5],
     octs_b: &[ImprovedNoise; 5],
     spec_a: &[OctaveSpec; 9],

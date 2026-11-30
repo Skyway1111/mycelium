@@ -1,85 +1,8 @@
-#pragma OPENCL EXTENSION cl_khr_global_int32_base_atomics : enable
-#pragma OPENCL EXTENSION cl_khr_local_int32_base_atomics : enable
-
-#define XRSR_SILVER_RATIO 0x6a09e667f3bcc909UL
-#define XRSR_GOLDEN_RATIO 0x9e3779b97f4a7c15UL
 #define F5_NSEED 16u
 #define F5_SURV_CAP 2048u
 #ifndef F5_FLAT_MASK
 #define F5_FLAT_MASK 0u
 #endif
-
-inline ulong mix64(ulong a) {
-    a = (a ^ (a >> 30)) * 0xbf58476d1ce4e5b9UL;
-    a = (a ^ (a >> 27)) * 0x94d049bb133111ebUL;
-    return a ^ (a >> 31);
-}
-
-inline ulong rol64(ulong a, int bits) {
-    return (a << bits) | (a >> (64 - bits));
-}
-
-inline ulong xrsr_next(ulong *lo, ulong *hi) {
-    ulong l = *lo;
-    ulong h = *hi;
-    ulong r = rol64(l + h, 17) + l;
-    h ^= l;
-    *lo = rol64(l, 49) ^ h ^ (h << 21);
-    *hi = rol64(h, 28);
-    return r;
-}
-
-inline void xrsr_advance(ulong *lo, ulong *hi) {
-    ulong l = *lo;
-    ulong h = *hi ^ l;
-    *lo = rol64(l, 49) ^ h ^ (h << 21);
-    *hi = rol64(h, 28);
-}
-
-inline float yo_mod1_direct(ulong fas_lo, ulong fas_hi, ulong hs_lo, ulong hs_hi) {
-    ulong l = fas_lo ^ hs_lo;
-    ulong h = fas_hi ^ hs_hi;
-    ulong w = rol64(l + h, 17) + l;
-    return (float)((uint)(w >> 40) & 0xFFFFu) * (1.0f / 65536.0f);
-}
-
-inline void mix64_ptx(
-    uint a_lo, uint a_hi,
-    uint m1_lo, uint m1_hi,
-    uint m2_lo, uint m2_hi,
-    uint *o_lo, uint *o_hi
-) {
-    uint lo = a_lo, hi = a_hi;
-    asm(
-        "{\n\t"
-        ".reg .u32 s0, s1, p0, p1;\n\t"
-        "shf.r.clamp.b32 s0, %0, %1, 30;\n\t"
-        "shr.u32 s1, %1, 30;\n\t"
-        "xor.b32 %0, %0, s0;\n\t"
-        "xor.b32 %1, %1, s1;\n\t"
-        "mul.lo.u32 p0, %0, %2;\n\t"
-        "mul.hi.u32 p1, %0, %2;\n\t"
-        "mad.lo.u32 p1, %0, %3, p1;\n\t"
-        "mad.lo.u32 p1, %1, %2, p1;\n\t"
-        "shf.r.clamp.b32 s0, p0, p1, 27;\n\t"
-        "shr.u32 s1, p1, 27;\n\t"
-        "xor.b32 %0, p0, s0;\n\t"
-        "xor.b32 %1, p1, s1;\n\t"
-        "mul.lo.u32 p0, %0, %4;\n\t"
-        "mul.hi.u32 p1, %0, %4;\n\t"
-        "mad.lo.u32 p1, %0, %5, p1;\n\t"
-        "mad.lo.u32 p1, %1, %4, p1;\n\t"
-        "shf.r.clamp.b32 s0, p0, p1, 31;\n\t"
-        "shr.u32 s1, p1, 31;\n\t"
-        "xor.b32 %0, p0, s0;\n\t"
-        "xor.b32 %1, p1, s1;\n\t"
-        "}"
-        : "+r"(lo), "+r"(hi)
-        : "r"(m1_lo), "r"(m1_hi), "r"(m2_lo), "r"(m2_hi)
-    );
-    *o_lo = lo;
-    *o_hi = hi;
-}
 
 inline void root_xrsr_ptx(
     uint l0_lo, uint l0_hi, uint l1_lo, uint l1_hi,
@@ -166,7 +89,7 @@ inline void noise_lut_idx_ptx(
         "xor.b32 sl1, sl1, s1;\n\t"
         "bfe.u32 a, sl1, 18, 6;\n\t"
         "bfe.u32 b, sl1, 2, 5;\n\t"
-        "bfe.u32 %1, hxa1, 6, 5;\n\t"
+        "bfe.u32 %1, t1, 6, 5;\n\t"
         "shl.b32 a, a, 7;\n\t"
         "shl.b32 b, b, 2;\n\t"
         "or.b32 %0, a, b;\n\t"
@@ -177,20 +100,6 @@ inline void noise_lut_idx_ptx(
     );
     *boff_out = boff;
     *bi_out = bi;
-}
-
-inline uint lut_shift_in_ptx(uint lm, uint word, uint bi) {
-    uint out;
-    asm(
-        "{\n\t"
-        ".reg .u32 bit;\n\t"
-        "shr.u32 bit, %1, %2;\n\t"
-        "shf.r.wrap.b32 %0, %3, bit, 1;\n\t"
-        "}"
-        : "=r"(out)
-        : "r"(word), "r"(bi), "r"(lm)
-    );
-    return out;
 }
 
 // Fused 5-noise Stage-0 filter (`C_EXT`, `T_EXT`, `E_EXT`, `H_EXT`, `W_EXT` in ONE pass!).

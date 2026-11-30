@@ -601,7 +601,6 @@ pub fn render_records(
                                     y,
                                     large_biomes: large,
                                     bounded: true,
-                                    biome_slug: r.spec.slug.to_string(),
                                 });
                             }
                         }

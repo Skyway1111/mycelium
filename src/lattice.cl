@@ -1,65 +1,6 @@
-#pragma OPENCL EXTENSION cl_khr_global_int32_base_atomics : enable
-
-#define XRSR_MIX1         0xbf58476d1ce4e5b9UL
-#define XRSR_MIX2         0x94d049bb133111ebUL
-#define XRSR_SILVER_RATIO 0x6a09e667f3bcc909UL
-#define XRSR_GOLDEN_RATIO 0x9e3779b97f4a7c15UL
-
 #ifndef SNIPER_LAT
 #define SNIPER_LAT 0
 #endif
-
-inline ulong mix64(ulong a) {
-    a = (a ^ (a >> 30)) * XRSR_MIX1;
-    a = (a ^ (a >> 27)) * XRSR_MIX2;
-    return a ^ (a >> 31);
-}
-
-inline ulong rol64(ulong a, int bits) {
-    return (a << bits) | (a >> (64 - bits));
-}
-
-inline ulong xrsr_next(ulong *lo, ulong *hi) {
-    ulong l = *lo;
-    ulong h = *hi;
-    ulong r = rol64(l + h, 17) + l;
-    h ^= l;
-    *lo = rol64(l, 49) ^ h ^ (h << 21);
-    *hi = rol64(h, 28);
-    return r;
-}
-
-inline uint xrsr_next_int(ulong *lo, ulong *hi, uint bound) {
-    ulong l = (uint)xrsr_next(lo, hi);
-    ulong m = l * (ulong)bound;
-    ulong n = m & 0xFFFFFFFFUL;
-    if (n < (ulong)bound) {
-        uint j = (~bound + 1u) % bound;
-        while (n < (ulong)j) {
-            l = (uint)xrsr_next(lo, hi);
-            m = l * (ulong)bound;
-            n = m & 0xFFFFFFFFUL;
-        }
-    }
-    return (uint)(m >> 32);
-}
-
-inline float xrsr_next_float(ulong *lo, ulong *hi) {
-    return (float)(xrsr_next(lo, hi) >> 40) * 5.9604645e-8f;
-}
-
-inline float smoothstep_f(float t) {
-    return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
-}
-
-inline float grad_dot_xor(uchar h, float x, float y, float z) {
-    uint hh = h & 15u;
-    float u = ((0x50FFu >> hh) & 1u) ? x : y;
-    float v = ((0x500Fu >> hh) & 1u) ? y : z;
-    uint su = ((0xEAAAu >> hh) & 1u) << 31;
-    uint sv = ((0x8CCCu >> hh) & 1u) << 31;
-    return as_float(as_uint(u) ^ su) + as_float(as_uint(v) ^ sv);
-}
 
 inline float eval_p_lane(__local const uchar sp[256][128], uint lane, float x, float y, float z) {
     int ix = (int)floor(x);
@@ -739,9 +680,9 @@ inline void eval_lattice_wg(
         if (tid < 16u) {
             uint px = tid & 3u, pz = tid >> 2;
             float shift = LAT_HALF ? 128.0f : 64.0f;
-            float shift1 = LAT_HALF ? 0.0f : 128.0f;
+            // T's 2nd active octave is first+2: its lattice step phase is 0 (mod 256) in SB and LB.
             float x0 = xo[0] + (float)px * shift, y0 = yo[0], z0 = zo[0] + (float)pz * shift, r0 = r0a[0];
-            float x1 = xo[1] + (float)(px & 1u) * shift1, y1 = yo[1], z1 = zo[1] + (float)(pz & 1u) * shift1, r1_ = r1a[0];
+            float x1 = xo[1], y1 = yo[1], z1 = zo[1], r1_ = r1a[0];
             a_t[tid][0] = eval_p_flat(lp[0], x0,      y0, z0)      * vf0[0] + eval_p_flat(lp[1], x1,       y1, z1)       * vf1[0];
             a_t[tid][1] = eval_p_flat(lp[0], x0 + r0, y0, z0)      * vf0[0] + eval_p_flat(lp[1], x1 + r1_, y1, z1)       * vf1[0];
             a_t[tid][2] = eval_p_flat(lp[0], x0 - r0, y0, z0)      * vf0[0] + eval_p_flat(lp[1], x1 - r1_, y1, z1)       * vf1[0];

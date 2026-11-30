@@ -5,7 +5,7 @@
 
 use std::fs;
 
-use crate::ulb_crt::{center_mod_331, eval_01_grid, finish_half_basin_from_01};
+use crate::crt::{center_mod_331, eval_01_grid, finish_half_basin_from_01};
 use crate::kernels::{scan_octave_tile, KERNEL_0A, KERNEL_0B};
 use crate::noise::{make_cont_specs, ImprovedNoise, INPUT_FACTOR_B};
 use crate::rng::{octave_yo_mod1_direct, seed_to_cont_forks, step_fork_state, Xrsr, HASH_OCTAVE};

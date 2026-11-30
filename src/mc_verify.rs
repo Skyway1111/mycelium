@@ -8,7 +8,6 @@ pub const DIM_OVERWORLD: i32 = 0;
 extern "C" {
     fn mc_init_lut();
     fn mc_biome_at_q(seed: u64, large: c_int, dim: c_int, qx: c_int, qy: c_int, qz: c_int) -> c_int;
-    #[allow(dead_code)]
     fn mc_biome_grid(seed: u64, large: c_int, dim: c_int, qx0: c_int, qz0: c_int, qy: c_int, step: c_int, w: c_int, h: c_int, out: *mut i32);
     fn mc_coarse_area(
         seed: u64,
@@ -61,10 +60,8 @@ extern "C" {
 }
 
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
 pub struct ExactBiomeHit {
     pub seed: u64,
-    pub biome_id: i32,
     pub sample_y: i32,
     pub block_x: i64,
     pub block_z: i64,
@@ -74,7 +71,6 @@ pub struct ExactBiomeHit {
 }
 
 /// Fill `out` (row-major, `out.len() / w` rows) with biomes at quart `(qx0 + i*step, qy, qz0 + j*step)`.
-#[allow(dead_code)]
 pub fn biome_grid_quart(seed: u64, large: bool, dim: i32, qx0: i32, qz0: i32, qy: i32, step: i32, w: usize, out: &mut [i32]) {
     assert!(w > 0 && out.len() % w == 0);
     let h = out.len() / w;
@@ -216,7 +212,6 @@ pub fn measure_exact_capped(
     Some((
         ExactBiomeHit {
             seed,
-            biome_id: target,
             sample_y,
             block_x: start_bx as i64,
             block_z: start_bz as i64,
@@ -303,7 +298,6 @@ pub fn measure_exact_abortable(
     }
     Some(ExactBiomeHit {
         seed,
-        biome_id: target,
         sample_y,
         block_x: start_bx as i64,
         block_z: start_bz as i64,
