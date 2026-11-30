@@ -22,8 +22,9 @@ use crate::engine_control::{
     LiveFindEvent, LiveGpuInfo, LiveSearchSnapshot, SearchControl, SearchPhase, SearchScope,
 };
 use crate::gpu_crt::{
-    build_dual_channels, compile_channel, score_crt_collision, ChannelConsts, CoarseGrid, DualChannelKind,
-    DualChannelSpec, GpuCrtColl, GpuLatticeHit, Job, Pass, Slot,
+    build_dual_channels, compile_channel, origin_turbo_gates, score_crt_collision, stage0_pass_rate,
+    ChannelConsts, CoarseGrid, DualChannelKind, DualChannelSpec, GpuCrtColl, GpuLatticeHit, Job, Pass,
+    Slot, MAX_CRUNCHY, MAX_OUT,
 };
 use crate::mc_verify::{init_mc_lut, measure_exact, ExactBiomeHit, DIM_OVERWORLD};
 use crate::rng::{mix64, XRSR_GOLDEN_RATIO, XRSR_SILVER_RATIO};
@@ -164,29 +165,55 @@ fn origin_turbo_bit(spec: &crate::biomes::BiomeSpec) -> u32 {
     }
 }
 
-/// Raw seeds per batch. For CRT channels this sizes batches from an analytic Stage-0 pass-rate
-/// estimate so survivors x TOP_K usually stay under `MAX_OUT`; the estimate is off by 0.1-50x on
-/// real seeds (Xoroshiro correlation), so overflowing batches are split and replayed.
-fn batch_raw_for_channel(spec: &DualChannelSpec) -> u64 {
+/// Raw seeds per batch. Sizes every Stage-0 gated channel (`C/T/E/H/W_EXT`, `W_FLAT`, `ALL_EXT`,
+/// `ORIG_TURBO`) from its true correlation-exact Stage-0 pass rate (`stage0_pass_rate`, accurate
+/// to ~2-3% across 0.1x-50x Xoroshiro hash correlations) so survivors stay ~2.7x under
+/// `MAX_CRUNCHY` without starving the GPU. Any unexpected `MAX_OUT` overflow also shrinks the
+/// channel's live batch atomically in `harvest`.
+fn batch_raw_for_channel(
+    spec: &DualChannelSpec,
+    subs: &[DualChannelSpec],
+    large: bool,
+    overrides: &HashMap<String, ChannelTuning>,
+) -> u64 {
+    let target_from_crt = |s: &DualChannelSpec| -> f64 {
+        let mut target = MAX_CRUNCHY as f64 * 0.375; // 49,152 (~2.7x below MAX_CRUNCHY = 131,072)
+        if s.ab01_min < 0.25 {
+            let signs = if s.only_pos || s.only_neg { 1.0 } else { 2.0 };
+            let max_per_seed = (s.top_k as f64 * signs).max(6.0);
+            target = target.min((MAX_OUT as f64 * 0.5 / max_per_seed).max(256.0));
+        }
+        target
+    };
+    let raw_for = |target_crunchy: f64, p_pass: f64| -> u64 {
+        let raw = ((target_crunchy / p_pass.max(1e-9)) as u64).clamp(1 << 17, 1 << 28);
+        (raw & !0xFFFF).max(1 << 17)
+    };
     match spec.kind {
         DualChannelKind::Lattice | DualChannelKind::OriginExact => 1 << 22,
-        DualChannelKind::OriginTurbo | DualChannelKind::AllExt => 1 << 28,
+        DualChannelKind::AllExt => subs
+            .iter()
+            .map(|s| {
+                let p = stage0_pass_rate(s.gate_noise, s.flat_w, s.q_max, (s.q_w0, s.q_w1), large);
+                raw_for(target_from_crt(s), p)
+            })
+            .min()
+            .unwrap_or(1 << 28),
+        DualChannelKind::OriginTurbo => {
+            let active = spec.pos_indices.iter().fold(0u32, |m, &bi| m | origin_turbo_bit(&ALL_BIOMES[bi]));
+            let gates = origin_turbo_gates(large, overrides);
+            let max_p = gates
+                .iter()
+                .enumerate()
+                .filter(|&(c, _)| active == 0 || (active & (1 << c)) != 0)
+                .map(|(_, &(nk, flat, q))| stage0_pass_rate(nk, flat, q, (0.75, 0.25), large))
+                .fold(0.0f64, f64::max);
+            let target = (MAX_CRUNCHY as f64 * 0.375).min(MAX_OUT as f64 * 0.75);
+            raw_for(target, max_p)
+        }
         _ => {
-            let pi = std::f64::consts::PI;
-            let q = (spec.q_max as f64).max(1e-6);
-            let p_pass = if spec.flat_w {
-                let r = q.sqrt().min(0.5);
-                (0.5 * pi * pi * q * q).min((2.0 * r).powi(4)).min(1.0)
-            } else {
-                let (w0, w1) = ((spec.q_w0 as f64).max(1e-4), (spec.q_w1 as f64).max(1e-4));
-                let v4 = 0.5 * pi * pi * q * q / (w0 * w1);
-                v4.min((pi * (q / w0)).min(1.0) * (pi * (q / w1)).min(1.0)).min(1.0)
-            };
-            let signs = if spec.only_pos || spec.only_neg { 1.0 } else { 2.0 };
-            let max_per_seed = (spec.top_k as f64 * signs).max(6.0);
-            let target_crunchy = (28_000.0 / max_per_seed).clamp(256.0, 20_000.0);
-            let raw = ((target_crunchy / p_pass.max(1e-7)) as u64).clamp(1 << 17, 1 << 28);
-            (raw & !0xFFFF).max(1 << 17)
+            let p = stage0_pass_rate(spec.gate_noise, spec.flat_w, spec.q_max, (spec.q_w0, spec.q_w1), large);
+            raw_for(target_from_crt(spec), p)
         }
     }
 }
@@ -266,7 +293,7 @@ struct ChannelRuntime {
     subs: Vec<DualChannelSpec>,
     biomes_count: usize,
     base_s0: u64,
-    batch: u64,
+    batch: AtomicU64,
     cursor: ChannelIntervalCursor,
     raw: AtomicU64,
     gpu_millis: AtomicU64,
@@ -866,15 +893,16 @@ impl GpuWorker<'_> {
 
     fn next_range(&mut self, ch_i: usize) -> Option<Job> {
         let ch = &self.f.channels[ch_i];
+        let batch = ch.batch.load(Relaxed);
         let (want, pass) = match ch.spec.kind {
             DualChannelKind::Lattice => {
                 self.lat_orig_next = !self.lat_orig_next;
-                if self.lat_orig_next { (ch.batch, Pass::Orig) } else { (8192, Pass::Lat) }
+                if self.lat_orig_next { (batch, Pass::Orig) } else { (8192, Pass::Lat) }
             }
-            DualChannelKind::AllExt => (ch.batch, Pass::Fused),
-            DualChannelKind::OriginTurbo => (ch.batch, Pass::OrigTurbo),
-            DualChannelKind::OriginExact => (ch.batch, Pass::OrigExact),
-            _ => (ch.batch, Pass::Crt),
+            DualChannelKind::AllExt => (batch, Pass::Fused),
+            DualChannelKind::OriginTurbo => (batch, Pass::OrigTurbo),
+            DualChannelKind::OriginExact => (batch, Pass::OrigExact),
+            _ => (batch, Pass::Crt),
         };
         let (_, offset, count) = ch.cursor.next_batch(want)?;
         Some(Job { ch: ch_i, s0: ch.base_s0.wrapping_add(offset.wrapping_mul(XRSR_GOLDEN_RATIO)), offset, count, pass })
@@ -987,6 +1015,11 @@ impl GpuWorker<'_> {
         let min_split = if matches!(job.pass, Pass::Crt | Pass::Fused | Pass::OrigTurbo) { 2 * 16384 } else { 4096 };
         if (counts.ovf[0] | counts.ovf[1] | counts.ovf[2]) != 0 && job.count >= min_split {
             let half = job.count / 2;
+            if job.pass != Pass::Lat {
+                let align = if matches!(job.pass, Pass::Crt | Pass::Fused | Pass::OrigTurbo) { 1 << 16 } else { 4096 };
+                let shrunk = (half & !(align - 1)).max(min_split);
+                f.channels[job.ch].batch.fetch_min(shrunk, Relaxed);
+            }
             self.replay.push(Job { s0: job.s0.wrapping_add(half.wrapping_mul(XRSR_GOLDEN_RATIO)), offset: job.offset + half, count: job.count - half, ..job });
             self.replay.push(Job { count: half, ..job });
             f.gpus[self.gi].replays.fetch_add(1, Relaxed);
@@ -1232,7 +1265,7 @@ pub fn run_fleet(fcfg: FleetConfig) -> Result<(), String> {
             ChannelRuntime {
                 biomes_count: spec.all_indices().len(),
                 base_s0: ((fcfg.start_seed ^ salt) ^ XRSR_SILVER_RATIO).wrapping_add(part_shift),
-                batch: batch_raw_for_channel(&spec),
+                batch: AtomicU64::new(batch_raw_for_channel(&spec, &subs, fcfg.large_biomes, &fcfg.channel_overrides)),
                 cursor: ChannelIntervalCursor::new(intervals, ctrl.finite_range),
                 spec,
                 subs,

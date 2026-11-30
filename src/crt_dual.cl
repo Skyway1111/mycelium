@@ -768,6 +768,8 @@ inline void run_crt_sign_ab01(
     __global uint *overflow_flags
 ) {
     const float cell_a = (float)CELL_A;
+    // One 8x8 octave-0 tile in blocks (32 * CELL_A), capped at 24,000 for coarse LB noises.
+    const int merge_rad = min((int)(cell_a * 32.0f), 24000);
     const float ratio_ba = 331.0f / 337.0f;
     const float inv_256_337 = 337.0f / 256.0f;
     const float step_dx_cells = 256.0f / 337.0f;
@@ -850,10 +852,21 @@ inline void run_crt_sign_ab01(
 
         float phi_x = (xb_c - xa_c) * inv_256_337;
         float phi_z = (zb_c - za_c) * inv_256_337;
+        // On PEAK_W (CELL_A = 128), every centered mod-331 wrap lands inside +-21.8M (< +-30M)
+        // and Stage 2 expands +-P331 twins, so {floor, ceil} (rad=0) is always bounded; filtering
+        // |dx_c|,|dz_c| <= 0.61 keeps both sides of mid-cell alignments without letting one pair's
+        // loose wraps fill all 4 thread slots and evict other pairs.
+#if PEAK_W
+        int kx_lo = (int)floor(phi_x);
+        int kx_hi = (int)ceil(phi_x);
+        int kz_lo = (int)floor(phi_z);
+        int kz_hi = (int)ceil(phi_z);
+#else
         int kx_lo = (int)floor(phi_x) - CRT_RAD;
         int kx_hi = (int)ceil(phi_x) + CRT_RAD;
         int kz_lo = (int)floor(phi_z) - CRT_RAD;
         int kz_hi = (int)ceil(phi_z) + CRT_RAD;
+#endif
 
         int tx0 = center_mod_331_i(276 * kx_lo);
         int tz0 = center_mod_331_i(276 * kz_lo);
@@ -869,8 +882,11 @@ inline void run_crt_sign_ab01(
                 if (tx < -165) tx += 331;
                 float dx_c = ((float)(kx_lo + k) - phi_x) * step_dx_cells;
                 float adx = fabs(dx_c);
+#if PEAK_W
+                if (adx > 0.61f) continue;
+#endif
                 if (ssum - 0.008f * adx <= min_s) continue;
-#if BOUNDED_30M
+#if BOUNDED_30M && !PEAK_W
                 if (abs(cur_tx) <= tx_max) {
                     float mid_x_b = (xa_c + (float)cur_tx * 256.0f - 0.5f * dx_c) * (4.0f * cell_a);
                     if (fabs(mid_x_b) <= 30000000.0f) valid_x |= (1u << (uint)k);
@@ -891,8 +907,11 @@ inline void run_crt_sign_ab01(
                 if (tz < -165) tz += 331;
                 float dz_c = ((float)(kz_lo + k) - phi_z) * step_dx_cells;
                 float adz = fabs(dz_c);
+#if PEAK_W
+                if (adz > 0.61f) continue;
+#endif
                 if (ssum - 0.008f * adz <= min_s) continue;
-#if BOUNDED_30M
+#if BOUNDED_30M && !PEAK_W
                 if (abs(cur_tz) <= tx_max) {
                     float mid_z_b = (za_c + (float)cur_tz * 256.0f - 0.5f * dz_c) * (4.0f * cell_a);
                     if (fabs(mid_z_b) <= 30000000.0f) valid_z |= (1u << (uint)k);
@@ -928,13 +947,13 @@ inline void run_crt_sign_ab01(
                 float mid_z_b = (za_c + (float)cur_tz * 256.0f - 0.5f * dz_c) * (4.0f * cell_a);
                 int bz_i = (int)rint(mid_z_b);
 
-                if (s0 > 0.0f && abs(bx_i - x0) <= 24000 && abs(bz_i - z0) <= 24000) {
+                if (s0 > 0.0f && abs(bx_i - x0) <= merge_rad && abs(bz_i - z0) <= merge_rad) {
                     if (csc > s0) { s0 = csc; x0 = bx_i; z0 = bz_i; }
-                } else if (s1 > 0.0f && abs(bx_i - x1) <= 24000 && abs(bz_i - z1) <= 24000) {
+                } else if (s1 > 0.0f && abs(bx_i - x1) <= merge_rad && abs(bz_i - z1) <= merge_rad) {
                     if (csc > s1) { s1 = csc; x1 = bx_i; z1 = bz_i; }
-                } else if (s2 > 0.0f && abs(bx_i - x2) <= 24000 && abs(bz_i - z2) <= 24000) {
+                } else if (s2 > 0.0f && abs(bx_i - x2) <= merge_rad && abs(bz_i - z2) <= merge_rad) {
                     if (csc > s2) { s2 = csc; x2 = bx_i; z2 = bz_i; }
-                } else if (s3 > 0.0f && abs(bx_i - x3) <= 24000 && abs(bz_i - z3) <= 24000) {
+                } else if (s3 > 0.0f && abs(bx_i - x3) <= merge_rad && abs(bz_i - z3) <= merge_rad) {
                     if (csc > s3) { s3 = csc; x3 = bx_i; z3 = bz_i; }
                 } else {
                     if (s0 <= min_s) { s0 = csc; x0 = bx_i; z0 = bz_i; }
@@ -1047,7 +1066,7 @@ inline void run_crt_sign_ab01(
             int cx = cs->cand_x[i], cz = cs->cand_z[i];
             int dup = -1;
             for (int k = 0; k < TOP_K; k++) {
-                if (cs->top_s[k] > 0.0f && abs(cx - cs->top_x[k]) <= 24000 && abs(cz - cs->top_z[k]) <= 24000) {
+                if (cs->top_s[k] > 0.0f && abs(cx - cs->top_x[k]) <= merge_rad && abs(cz - cs->top_z[k]) <= merge_rad) {
                     dup = k;
                     break;
                 }

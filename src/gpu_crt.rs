@@ -14,7 +14,10 @@ use crate::connectivity;
 use crate::engine_control::ChannelTuning;
 use crate::mc_verify::{coarse_area, coarse_multi, init_mc_lut, measure_exact_capped, DIM_OVERWORLD};
 use crate::noise::ImprovedNoise;
-use crate::rng::{build_stage0_lut, octave_yo_mod1_direct, step_fork_state, Xrsr, XRSR_GOLDEN_RATIO, XRSR_MIX1, XRSR_MIX2, XRSR_SILVER_RATIO};
+use crate::rng::{
+    build_stage0_lut, estimate_stage0_pass_rate, octave_yo_mod1_direct, step_fork_state, Xrsr,
+    XRSR_GOLDEN_RATIO, XRSR_MIX1, XRSR_MIX2, XRSR_SILVER_RATIO,
+};
 use crate::sniper::SniperClimate;
 
 pub const CRT_DUAL_CL: &str = include_str!("crt_dual.cl");
@@ -264,6 +267,12 @@ pub fn build_dual_stage0_lut(noise: NoiseKind, flat_w: bool, q_max: f32, w: (f32
     let (h0, h1) = noise.stage0_hashes(large);
     let ws = if flat_w { [1.0f32, 1.0, 0.0] } else { [w.0, w.1, 0.0] };
     build_stage0_lut([h0, h1, h0], ws, q_max, flat_w)
+}
+
+/// True Stage-0 pass rate `P(q < q_max)` for one 2-octave gate (accounts for Xoroshiro correlation).
+pub fn stage0_pass_rate(noise: NoiseKind, flat_w: bool, q_max: f32, w: (f32, f32), large: bool) -> f64 {
+    let (h0, h1) = noise.stage0_hashes(large);
+    estimate_stage0_pass_rate([h0, h1], [w.0, w.1], q_max, flat_w)
 }
 
 /// Exact host Stage-0 phase score `(q, q0, q1)` for `seed` on a 2-octave gate (as `filter_q1_dual`).
@@ -878,6 +887,19 @@ fn origin_turbo_defaults(large: bool) -> [(NoiseKind, bool, &'static str, f32); 
     ]
 }
 
+/// Effective `ORIG_TURBO` sub-channel gates `(noise, flat, q_max)` after applying overrides.
+pub fn origin_turbo_gates(large: bool, overrides: &HashMap<String, ChannelTuning>) -> [(NoiseKind, bool, f32); 7] {
+    origin_turbo_defaults(large).map(|(nk, flat, key, default_q)| {
+        let q = overrides
+            .get(key)
+            .and_then(|t| t.q_max)
+            .or_else(|| overrides.get("ORIG_TURBO").and_then(|t| t.q_max))
+            .filter(|&v| v.is_finite() && v > 0.0)
+            .unwrap_or(default_q);
+        (nk, flat, q)
+    })
+}
+
 /// Changes whenever the fleet kernels or default gates change, so GUI coverage searched by an
 /// older engine build is not skipped.
 pub fn engine_fingerprint(large: bool) -> u64 {
@@ -937,15 +959,7 @@ pub fn compile_channel(
         DualChannelKind::OriginTurbo => {
             // Bit 4 = T_FLAT, bit 6 = W_FLAT -> F5_FLAT_MASK = 80.
             let f_prog = ctx.program(FUSED5_CL, &format!("-DF5_FLAT_MASK=80u {fast}"))?;
-            let ov_q = |key: &str, default_q: f32| -> f32 {
-                overrides
-                    .get(key)
-                    .and_then(|t| t.q_max)
-                    .or_else(|| overrides.get("ORIG_TURBO").and_then(|t| t.q_max))
-                    .filter(|&v| v.is_finite() && v > 0.0)
-                    .unwrap_or(default_q)
-            };
-            let defs = origin_turbo_defaults(large).map(|(nk, flat, key, q)| (nk, flat, ov_q(key, q)));
+            let defs = origin_turbo_gates(large, overrides);
             let fc = fused_consts(ctx, &defs, large)?;
             let FusedConsts { luts, words, qmax } = &fc;
             let lat_prog = ctx.program(LATTICE_CL, &lattice_build_opts(large, sniper.is_some()))?;
@@ -1152,7 +1166,8 @@ pub fn verify_records_gpu(rows: &[Row], large: bool, origin_only: bool) -> Resul
                 .filter(|&(_, d)| d <= tol)
                 .fold((-1.0f32, i64::MAX), |b, x| if x.0 > b.0 { x } else { b });
             if best.0 > 0.0 {
-                diag_notes[ri].push(format!("LOOSE_CRT({}:ab01={:.3}<{:.3},d={})", ch.name, best.0, ch.ab01_min, best.1));
+                let rel = if best.0 < ch.ab01_min { "<" } else { ">=" };
+                diag_notes[ri].push(format!("LOOSE_CRT({}:ab01={:.3}{}{:.3},d={})", ch.name, best.0, rel, ch.ab01_min, best.1));
             }
         }
     }
