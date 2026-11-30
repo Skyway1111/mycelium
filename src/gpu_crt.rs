@@ -862,6 +862,42 @@ fn fused_consts(ctx: &Context, defs: &[(NoiseKind, bool, f32)], large: bool) -> 
     })
 }
 
+/// `ORIG_TURBO` sub-channels `(gate noise, flat, override key, default q_max)`: slots 0..4 are
+/// fused C/T/E/H extremes + T flat, 5 = W extreme, 6 = W flat.
+fn origin_turbo_defaults(large: bool) -> [(NoiseKind, bool, &'static str, f32); 7] {
+    use NoiseKind::*;
+    let q = |sb: f32, lb: f32| if large { lb } else { sb };
+    [
+        (Continentalness, false, "C_EXT", q(0.00032, 0.00045)),
+        (Temperature, false, "T_EXT", q(0.00010, 0.00080)),
+        (Erosion, false, "E_EXT", q(0.00032, 0.00042)),
+        (Humidity, false, "H_EXT", q(0.00048, 0.00030)),
+        (Temperature, true, "LATTICE", q(0.00030, 0.00100)),
+        (Weirdness, false, "W_EXT", q(0.00045, 0.00048)),
+        (Weirdness, true, "W_FLAT", q(0.00400, 0.00680)),
+    ]
+}
+
+/// Changes whenever the fleet kernels or default gates change, so GUI coverage searched by an
+/// older engine build is not skipped.
+pub fn engine_fingerprint(large: bool) -> u64 {
+    let mut h = crate::engine_control::Fnv::new();
+    for src in [cl::COMMON_CL, CRT_DUAL_CL, LATTICE_CL, FUSED5_CL] {
+        h.str(src);
+    }
+    for c in build_dual_channels(None, large) {
+        for v in [c.q_max, c.q_w0, c.q_w1, c.hi_cut, c.lo_cut, c.sum_min, c.ab01_min, c.ab_cut] {
+            h.u64(v.to_bits() as u64);
+        }
+        h.u64(c.top_k as u64);
+    }
+    for (_, flat, _, q) in origin_turbo_defaults(large) {
+        h.u64(flat as u64);
+        h.u64(q.to_bits() as u64);
+    }
+    h.0
+}
+
 /// Builds `spec`'s programs once and binds a kernel set into every slot (pushed at the
 /// slots' next channel index). Returns the shared tables the kernels reference.
 pub fn compile_channel(
@@ -909,18 +945,7 @@ pub fn compile_channel(
                     .filter(|&v| v.is_finite() && v > 0.0)
                     .unwrap_or(default_q)
             };
-            // Slots 0..4 = fused C/T/E/H crunchy + T flat, 5 = W crunchy, 6 = W flat.
-            use NoiseKind::*;
-            let q = |sb: f32, lb: f32| if large { lb } else { sb };
-            let defs = [
-                (Continentalness, false, ov_q("C_EXT", q(0.00032, 0.00045))),
-                (Temperature, false, ov_q("T_EXT", q(0.00010, 0.00080))),
-                (Erosion, false, ov_q("E_EXT", q(0.00032, 0.00042))),
-                (Humidity, false, ov_q("H_EXT", q(0.00048, 0.00030))),
-                (Temperature, true, ov_q("LATTICE", q(0.00030, 0.00100))),
-                (Weirdness, false, ov_q("W_EXT", q(0.00045, 0.00048))),
-                (Weirdness, true, ov_q("W_FLAT", q(0.00400, 0.00680))),
-            ];
+            let defs = origin_turbo_defaults(large).map(|(nk, flat, key, q)| (nk, flat, ov_q(key, q)));
             let fc = fused_consts(ctx, &defs, large)?;
             let FusedConsts { luts, words, qmax } = &fc;
             let lat_prog = ctx.program(LATTICE_CL, &lattice_build_opts(large, sniper.is_some()))?;

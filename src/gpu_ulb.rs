@@ -31,6 +31,14 @@ use crate::web_ui::{json_escape, spawn_ulb_http_server};
 
 pub const ULB_CL_SRC: &str = include_str!("ulb.cl");
 
+/// Changes whenever the ULB kernels change (gates are fingerprinted from the config).
+pub fn engine_fingerprint() -> u64 {
+    let mut h = crate::engine_control::Fnv::new();
+    h.str(cl::COMMON_CL);
+    h.str(ULB_CL_SRC);
+    h.0
+}
+
 /// Current ULB Mushroom Fields world record (blocks^2).
 const ULB_WR: u64 = 211_308_216;
 
@@ -541,21 +549,95 @@ struct UlbStats {
     cpu_live: std::sync::atomic::AtomicUsize,
 }
 
-/// Previously verified hits from the durable ULB log (`TAG seed x z area WxH`).
+/// Parses a durable ULB log line `TAG seed x z area WxH` (TAG = `ULB` or bounded `LB!`).
+pub fn parse_hit_line(line: &str) -> Option<(i64, i64, i64, u64, i64, i64)> {
+    let p: Vec<&str> = line.split_whitespace().collect();
+    if p.len() < 6 || !matches!(p[0], "ULB" | "LB!") {
+        return None;
+    }
+    let (w, h) = p[5].split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).unwrap_or((0, 0));
+    Some((p[1].parse().ok()?, p[2].parse().ok()?, p[3].parse().ok()?, p[4].parse().ok()?, w, h))
+}
+
+/// Previously verified hits from the durable ULB log.
 fn load_hits(path: &str) -> Vec<HitRecord> {
     let Ok(text) = std::fs::read_to_string(path) else { return Vec::new() };
     text.lines()
-        .filter_map(|line| {
-            let p: Vec<&str> = line.split_whitespace().collect();
-            if p.len() < 6 || !matches!(p[0], "ULB" | "LB!") {
-                return None;
-            }
-            let area = p[4].parse::<u64>().ok()?;
-            let (w, h) = p[5].split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).unwrap_or((0, 0));
+        .filter_map(parse_hit_line)
+        .map(|(seed, x, z, area, w, h)| {
             let tag = if area > ULB_WR { "WR" } else if area >= 200_000_000 { "200M" } else { "ULB" };
-            Some(HitRecord { tag, seed: p[1].parse().ok()?, x: p[2].parse().ok()?, z: p[3].parse().ok()?, area, w, h, a04: 0, b04: 0, coll: 0 })
+            HitRecord { tag, seed, x, z, area, w, h, a04: 0, b04: 0, coll: 0 }
         })
         .collect()
+}
+
+/// CPU Mod-331 CRT on GPU-confirmed pair seeds; recycles buffers and queues candidates.
+fn crt_worker(cfg: &UlbConfig, st: &UlbStats, pair_rx: &Mutex<mpsc::Receiver<Vec<u64>>>, pool_tx: mpsc::Sender<Vec<u64>>, ver_tx: mpsc::Sender<CrtCandidate>) {
+    let (mut scratch, mut cnt) = (SeedScratch::new(), StageCounters::default());
+    let mut cands = Vec::<CrtCandidate>::with_capacity(32);
+    loop {
+        let msg = lock(pair_rx).recv();
+        let Ok(mut seeds) = msg else { break };
+        cands.clear();
+        for &seed in &seeds {
+            process_ulb_pair_seed(seed, cfg, &mut scratch, &mut cnt, &mut cands);
+        }
+        seeds.clear();
+        let _ = pool_tx.send(seeds);
+        dedup_candidates(&mut cands, true);
+        st.crt.fetch_add(cands.len() as u64, Relaxed);
+        for c in &cands {
+            let _ = ver_tx.send(*c);
+        }
+    }
+    st.cpu_live.fetch_sub(1, Relaxed);
+}
+
+/// Exact 3-tier verification of CRT candidates; reports and logs hits at or above `min_report_area`.
+fn verify_worker(cfg: &UlbConfig, st: &UlbStats, ver_rx: &Mutex<mpsc::Receiver<CrtCandidate>>, out_file: &Option<Mutex<std::fs::File>>) {
+    let mut cached: Option<(u64, ExactClimate)> = None;
+    let mut scratch = VerifierScratch::new();
+    loop {
+        let msg = lock(ver_rx).recv();
+        let Ok(cand) = msg else { break };
+        if cached.as_ref().map_or(true, |c| c.0 != cand.seed) {
+            cached = Some((cand.seed, ExactClimate::from_seed(cand.seed, true)));
+        }
+        let Some((_, cl)) = cached.as_ref() else { continue };
+        let (est, exact) = verify_ulb_3tier(cand.seed, cl, cand.block_x, cand.block_z, cfg.min_report_area, &mut scratch);
+        st.best_est.fetch_max(est, Relaxed);
+        let Some(isl) = exact else { continue };
+        st.best_exact.fetch_max(isl.area_blocks, Relaxed);
+        if isl.area_blocks < cfg.min_report_area {
+            continue;
+        }
+        let tag = if isl.is_bounded { "LB!" } else { "ULB" };
+        let banner = if isl.area_blocks > ULB_WR {
+            " *** NEW ULB WORLD RECORD! WHITE WHALE! ***"
+        } else if isl.area_blocks >= 200_000_000 {
+            " *** 200M+ MONSTER! ***"
+        } else {
+            ""
+        };
+        println!(
+            "[HIT {}] seed={} pos=({}, {}) area={:.3}m ({} blocks^2) dims={}x{} [A04={} B04={} coll={}]{}",
+            tag, isl.seed, isl.centroid_x, isl.centroid_z, isl.area_blocks as f64 / 1e6, isl.area_blocks,
+            isl.width_blocks, isl.height_blocks, cand.a_cnt, cand.b_cnt, cand.coll_cnt, banner
+        );
+        if let Some(f) = out_file {
+            let mut g = lock(f);
+            let res = writeln!(g, "{} {} {} {} {} {}x{}", tag, isl.seed, isl.centroid_x, isl.centroid_z, isl.area_blocks, isl.width_blocks, isl.height_blocks).and_then(|_| g.flush());
+            if let Err(e) = res {
+                eprintln!("[ULB] could not append hit {} to log: {}", isl.seed, e);
+            }
+        }
+        lock(&st.hits).push(HitRecord {
+            tag, seed: isl.seed, x: isl.centroid_x, z: isl.centroid_z, area: isl.area_blocks,
+            w: isl.width_blocks, h: isl.height_blocks, a04: cand.a_cnt, b04: cand.b_cnt, coll: cand.coll_cnt,
+        });
+        lock(&st.finds).push(isl);
+    }
+    st.cpu_live.fetch_sub(1, Relaxed);
 }
 
 /// One GPU's 2-in-flight batch loop: batch N+1 is always enqueued before waiting on batch N.
@@ -880,74 +962,11 @@ pub fn run_ulb_hunt(cfg: UlbConfig, run: UlbRun) -> Result<Vec<VerifiedIsland>, 
         let (st, gpus, cfg, lim, pair_rx, ver_rx, pool_rx, out_file) = (&st, &gpus, &cfg, &lim, &pair_rx, &ver_rx, &pool_rx, &out_file);
         for _ in 0..n_crt {
             let (pool_tx, ver_tx) = (pool_tx.clone(), ver_tx.clone());
-            s.spawn(move || {
-                let (mut scratch, mut cnt) = (SeedScratch::new(), StageCounters::default());
-                let mut cands = Vec::<CrtCandidate>::with_capacity(32);
-                loop {
-                    let msg = lock(pair_rx).recv();
-                    let Ok(mut seeds) = msg else { break };
-                    cands.clear();
-                    for &seed in &seeds {
-                        process_ulb_pair_seed(seed, cfg, &mut scratch, &mut cnt, &mut cands);
-                    }
-                    seeds.clear();
-                    let _ = pool_tx.send(seeds);
-                    dedup_candidates(&mut cands, true);
-                    st.crt.fetch_add(cands.len() as u64, Relaxed);
-                    for c in &cands {
-                        let _ = ver_tx.send(*c);
-                    }
-                }
-                st.cpu_live.fetch_sub(1, Relaxed);
-            });
+            s.spawn(move || crt_worker(cfg, st, pair_rx, pool_tx, ver_tx));
         }
         drop((ver_tx, pool_tx));
         for _ in 0..n_ver {
-            s.spawn(move || {
-                let mut cached: Option<(u64, ExactClimate)> = None;
-                let mut scratch = VerifierScratch::new();
-                loop {
-                    let msg = lock(ver_rx).recv();
-                    let Ok(cand) = msg else { break };
-                    if cached.as_ref().map_or(true, |c| c.0 != cand.seed) {
-                        cached = Some((cand.seed, ExactClimate::from_seed(cand.seed, true)));
-                    }
-                    let Some((_, cl)) = cached.as_ref() else { continue };
-                    let (est, exact) = verify_ulb_3tier(cand.seed, cl, cand.block_x, cand.block_z, cfg.min_report_area, &mut scratch);
-                    st.best_est.fetch_max(est, Relaxed);
-                    let Some(isl) = exact else { continue };
-                    st.best_exact.fetch_max(isl.area_blocks, Relaxed);
-                    if isl.area_blocks < cfg.min_report_area {
-                        continue;
-                    }
-                    let tag = if isl.is_bounded { "LB!" } else { "ULB" };
-                    let banner = if isl.area_blocks > ULB_WR {
-                        " *** NEW ULB WORLD RECORD! WHITE WHALE! ***"
-                    } else if isl.area_blocks >= 200_000_000 {
-                        " *** 200M+ MONSTER! ***"
-                    } else {
-                        ""
-                    };
-                    println!(
-                        "[HIT {}] seed={} pos=({}, {}) area={:.3}m ({} blocks^2) dims={}x{} [A04={} B04={} coll={}]{}",
-                        tag, isl.seed, isl.centroid_x, isl.centroid_z, isl.area_blocks as f64 / 1e6, isl.area_blocks,
-                        isl.width_blocks, isl.height_blocks, cand.a_cnt, cand.b_cnt, cand.coll_cnt, banner
-                    );
-                    if let Some(f) = out_file {
-                        let mut g = lock(f);
-                        let res = writeln!(g, "{} {} {} {} {} {}x{}", tag, isl.seed, isl.centroid_x, isl.centroid_z, isl.area_blocks, isl.width_blocks, isl.height_blocks).and_then(|_| g.flush());
-                        if let Err(e) = res {
-                            eprintln!("[ULB] could not append hit {} to log: {}", isl.seed, e);
-                        }
-                    }
-                    lock(&st.hits).push(HitRecord {
-                        tag, seed: isl.seed, x: isl.centroid_x, z: isl.centroid_z, area: isl.area_blocks,
-                        w: isl.width_blocks, h: isl.height_blocks, a04: cand.a_cnt, b04: cand.b_cnt, coll: cand.coll_cnt,
-                    });
-                    lock(&st.finds).push(isl);
-                }
-                st.cpu_live.fetch_sub(1, Relaxed);
-            });
+            s.spawn(move || verify_worker(cfg, st, ver_rx, out_file));
         }
         for (gi, dev) in devs.iter().enumerate() {
             let (pair_tx, cursor, ctrl, barrier, errors) = (pair_tx.clone(), cursors[gi].clone(), &ctrl, &barrier, &errors);

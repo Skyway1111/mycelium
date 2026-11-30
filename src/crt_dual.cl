@@ -411,7 +411,7 @@ inline void finalize_tiles_topk(
     __local volatile uint *hist,
     __local uint *out_hi, __local volatile uint *n_hi,
     __local uint *out_lo, __local volatile uint *n_lo,
-    __local uint *sure
+    __local uchar *lo_in_hi, __local uchar *hi_in_lo
 ) {
     if (tid < 32u) hist[tid] = 0u;
     if (tid == 0u) { *n_hi = 0u; *n_lo = 0u; }
@@ -451,43 +451,51 @@ inline void finalize_tiles_topk(
     uint b_hi = hist[0];
     uint b_lo = hist[1];
 
-    // Pass 1: strictly above cutoff bin (guaranteed top-K, never crowded by cutoff bin!)
+    // Pass 1: strictly above the cutoff bins (always fits); pass 2: the cutoff bins themselves.
+    // Slots come from one work-group prefix sum of both passes' counts (16-bit hi | lo halves),
+    // so which cutoff-bin tiles fit and the list order are deterministic (thread order, then k).
+    // Each thread remembers its tiles' slots (-1 = not stored).
+    uint mh[2] = { 0u, 0u }, ml[2] = { 0u, 0u };
     #pragma unroll
     for (uint k = 0u; k < 4u; k++) {
         uint b = tb[k];
         if (b == 255u) continue;
-        if (tq[k] >= hi_q && b > b_hi) {
-            uint idx = atomic_inc(n_hi);
-            if (idx < HI_CAP) out_hi[idx] = tv[k];
-        }
-        if (b > b_lo) {
-            uint idx = atomic_inc(n_lo);
-            if (idx < LO_CAP) out_lo[idx] = tv[k];
-        }
+        bool hi = tq[k] >= hi_q;
+        if (hi && b > b_hi) mh[0] |= 1u << k;
+        if (hi && b == b_hi) mh[1] |= 1u << k;
+        if (b > b_lo) ml[0] |= 1u << k;
+        if (b == b_lo) ml[1] |= 1u << k;
     }
-    barrier(CLK_LOCAL_MEM_FENCE);
-
-    // Pass 2: fill remaining slots from the cutoff bin itself
+    uint2 tot;
+    uint2 off = wg_scan_excl_256((uint2)(popcount(mh[0]) | (popcount(ml[0]) << 16), popcount(mh[1]) | (popcount(ml[1]) << 16)), tid, &hist[8], &tot);
+    int hi_idx[4] = { -1, -1, -1, -1 }, lo_idx[4] = { -1, -1, -1, -1 };
+    uint oh[2] = { off.x & 0xFFFFu, (tot.x & 0xFFFFu) + (off.y & 0xFFFFu) };
+    uint ol[2] = { off.x >> 16, (tot.x >> 16) + (off.y >> 16) };
     #pragma unroll
-    for (uint k = 0u; k < 4u; k++) {
-        uint b = tb[k];
-        if (b == 255u) continue;
-        if (tq[k] >= hi_q && b == b_hi) {
-            uint idx = atomic_inc(n_hi);
-            if (idx < HI_CAP) out_hi[idx] = tv[k];
-        }
-        if (b == b_lo) {
-            uint idx = atomic_inc(n_lo);
-            if (idx < LO_CAP) out_lo[idx] = tv[k];
+    for (uint pass = 0u; pass < 2u; pass++) {
+        #pragma unroll
+        for (uint k = 0u; k < 4u; k++) {
+            if ((mh[pass] >> k) & 1u) {
+                if (oh[pass] < HI_CAP) { out_hi[oh[pass]] = tv[k]; hi_idx[k] = (int)oh[pass]; }
+                oh[pass]++;
+            }
+            if ((ml[pass] >> k) & 1u) {
+                if (ol[pass] < LO_CAP) { out_lo[ol[pass]] = tv[k]; lo_idx[k] = (int)ol[pass]; }
+                ol[pass]++;
+            }
         }
     }
-    barrier(CLK_LOCAL_MEM_FENCE);
-    // sure[0|1]: q at or above which a hi|lo-eligible tile is certainly stored. Tiles strictly
-    // above the cutoff bin always fit (pass 1 stays under the cap); without truncation all do.
     if (tid == 0u) {
-        sure[0] = (*n_hi < HI_CAP) ? 0u : (b_hi < 31u ? lo_q + ((b_hi + 1u) << 9) : 0x10000u);
-        sure[1] = (*n_lo < LO_CAP) ? 0u : (b_lo < 31u ? lo_q + ((b_lo + 1u) << 9) : 0x10000u);
+        *n_hi = (tot.x & 0xFFFFu) + (tot.y & 0xFFFFu);
+        *n_lo = (tot.x >> 16) + (tot.y >> 16);
     }
+    // Membership flags so CRT pairing can skip exactly the pairs part 1 already scored.
+    #pragma unroll
+    for (uint k = 0u; k < 4u; k++) {
+        if (lo_idx[k] >= 0) lo_in_hi[lo_idx[k]] = (uchar)(hi_idx[k] >= 0);
+        if (hi_idx[k] >= 0) hi_in_lo[hi_idx[k]] = (uchar)(lo_idx[k] >= 0);
+    }
+    barrier(CLK_LOCAL_MEM_FENCE);
 }
 
 inline void scan_octave_basins_fast(
@@ -500,10 +508,10 @@ inline void scan_octave_basins_fast(
     __local uchar *lp,
     __local ScanScratch *sc,
     __local uint *out_hi_p, __local volatile uint *n_hi_p,
-    __local uint *out_lo_p, __local volatile uint *n_lo_p, __local uint *sure_p
+    __local uint *out_lo_p, __local volatile uint *n_lo_p, __local uchar *lih_p, __local uchar *hil_p
 #if !SINGLE_SIGN
     , __local uint *out_hi_n, __local volatile uint *n_hi_n,
-    __local uint *out_lo_n, __local volatile uint *n_lo_n, __local uint *sure_n
+    __local uint *out_lo_n, __local volatile uint *n_lo_n, __local uchar *lih_n, __local uchar *hil_n
 #endif
 ) {
     barrier(CLK_LOCAL_MEM_FENCE);
@@ -629,10 +637,10 @@ inline void scan_octave_basins_fast(
     }
 
     finalize_tiles_topk(tid, sc->tiles_p, hi_q, lo_q, sc->hist,
-                        out_hi_p, n_hi_p, out_lo_p, n_lo_p, sure_p);
+                        out_hi_p, n_hi_p, out_lo_p, n_lo_p, lih_p, hil_p);
 #if !SINGLE_SIGN
     finalize_tiles_topk(tid, sc->tiles_n, hi_q, lo_q, sc->hist,
-                        out_hi_n, n_hi_n, out_lo_n, n_lo_n, sure_n);
+                        out_hi_n, n_hi_n, out_lo_n, n_lo_n, lih_n, hil_n);
 #endif
 }
 
@@ -741,8 +749,8 @@ inline void run_crt_sign_ab01(
     uint sign_flag,
     uint tid,
     uint hi_q,
-    uint qa_sure,
-    uint qb_sure,
+    __local const uchar *a_lo_in_hi,
+    __local const uchar *b_hi_in_lo,
     __local CrtScratch *cs,
     int iy0a, float fy0a_r, float fy0a,
     int iy0b, float fy0b_r, float fy0b,
@@ -818,9 +826,8 @@ inline void run_crt_sign_ab01(
             uint ia = q - ib * na_lo;
             pa = a_lo[ia];
             pb = b_hi[ib];
-            // (pa, pb) already ran in part 1 iff pa is in a_hi and pb is in b_lo; skip only when both
-            // are certain (an overflowing cutoff bin may have dropped pa from a_hi or pb from b_lo).
-            if ((pa >> 16) >= max(hi_q, qa_sure) && (pb >> 16) >= qb_sure) continue;
+            // Part 1 (a_hi x b_lo) already scored this pair iff pa is in a_hi and pb is in b_lo.
+            if (a_lo_in_hi[ia] && b_hi_in_lo[ib]) continue;
         }
 
         float sa = (float)(pa >> 16) * (1.0f / 65535.0f);
@@ -1103,12 +1110,12 @@ void scan_crt_0ab_dual(
     __local uint a_hi_p[HI_CAP], a_lo_p[LO_CAP];
     __local uint b_hi_p[HI_CAP], b_lo_p[LO_CAP];
     __local volatile uint na_hi_p, na_lo_p, nb_hi_p, nb_lo_p;
-    __local uint sa_p[2], sb_p[2];
+    __local uchar a_lih_p[LO_CAP], a_hil_p[HI_CAP], b_lih_p[LO_CAP], b_hil_p[HI_CAP];
 #if !SINGLE_SIGN
     __local uint a_hi_n[HI_CAP], a_lo_n[LO_CAP];
     __local uint b_hi_n[HI_CAP], b_lo_n[LO_CAP];
     __local volatile uint na_hi_n, na_lo_n, nb_hi_n, nb_lo_n;
-    __local uint sa_n[2], sb_n[2];
+    __local uchar a_lih_n[LO_CAP], a_hil_n[HI_CAP], b_lih_n[LO_CAP], b_hil_n[HI_CAP];
 #endif
 
     uint tid = get_local_id(0);
@@ -1124,9 +1131,9 @@ void scan_crt_0ab_dual(
 
         scan_octave_basins_fast(
             &octs_0a[sidx], tid, lo_cut, elite_q, hi_q, lo_q, lp, &sw.scan,
-            a_hi_p, &na_hi_p, a_lo_p, &na_lo_p, sa_p
+            a_hi_p, &na_hi_p, a_lo_p, &na_lo_p, a_lih_p, a_hil_p
 #if !SINGLE_SIGN
-            , a_hi_n, &na_hi_n, a_lo_n, &na_lo_n, sa_n
+            , a_hi_n, &na_hi_n, a_lo_n, &na_lo_n, a_lih_n, a_hil_n
 #endif
         );
 
@@ -1138,9 +1145,9 @@ void scan_crt_0ab_dual(
 
         scan_octave_basins_fast(
             &octs_0b[sidx], tid, lo_cut, elite_q, hi_q, lo_q, lp, &sw.scan,
-            b_hi_p, &nb_hi_p, b_lo_p, &nb_lo_p, sb_p
+            b_hi_p, &nb_hi_p, b_lo_p, &nb_lo_p, b_lih_p, b_hil_p
 #if !SINGLE_SIGN
-            , b_hi_n, &nb_hi_n, b_lo_n, &nb_lo_n, sb_n
+            , b_hi_n, &nb_hi_n, b_lo_n, &nb_lo_n, b_lih_n, b_hil_n
 #endif
         );
 
@@ -1189,7 +1196,7 @@ void scan_crt_0ab_dual(
         int iy1b = (int)floor(sw.crt.s1b.yo); float fy1b_r = sw.crt.s1b.yo - (float)iy1b; float fy1b = smoothstep_f(fy1b_r);
 
         if (do_p) {
-            run_crt_sign_ab01(seed, ONLY_NEG ? 0u : 1u, tid, hi_q, sa_p[0], sb_p[1], &sw.crt,
+            run_crt_sign_ab01(seed, ONLY_NEG ? 0u : 1u, tid, hi_q, a_lih_p, b_hil_p, &sw.crt,
                               iy0a, fy0a_r, fy0a, iy0b, fy0b_r, fy0b,
                               iy1a, fy1a_r, fy1a, iy1b, fy1b_r, fy1b,
                               a_hi_p, nah_p, a_lo_p, nal_p, b_hi_p, nbh_p, b_lo_p, nbl_p,
@@ -1197,7 +1204,7 @@ void scan_crt_0ab_dual(
         }
 #if !SINGLE_SIGN
         if (do_n) {
-            run_crt_sign_ab01(seed, 0u, tid, hi_q, sa_n[0], sb_n[1], &sw.crt,
+            run_crt_sign_ab01(seed, 0u, tid, hi_q, a_lih_n, b_hil_n, &sw.crt,
                               iy0a, fy0a_r, fy0a, iy0b, fy0b_r, fy0b,
                               iy1a, fy1a_r, fy1a, iy1b, fy1b_r, fy1b,
                               a_hi_n, nah_n, a_lo_n, nal_n, b_hi_n, nbh_n, b_lo_n, nbl_n,

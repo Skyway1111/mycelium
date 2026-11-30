@@ -6,6 +6,7 @@
 use std::fs;
 
 use crate::crt::{center_mod_331, eval_01_grid, finish_half_basin_from_01};
+use crate::verifier::{parse_ulb_records, UlbRecord, ULB_RECORDS_TSV};
 use crate::kernels::{scan_octave_tile, KERNEL_0A, KERNEL_0B};
 use crate::noise::{make_cont_specs, ImprovedNoise, INPUT_FACTOR_B};
 use crate::rng::{octave_yo_mod1_direct, seed_to_cont_forks, step_fork_state, Xrsr, HASH_OCTAVE};
@@ -79,9 +80,8 @@ fn eval_02_cnt(
     let if2 = specs[2].input_factor;
     let vf2 = specs[2].value_factor as f32;
     let mut cnt = 0u32;
-    for iz in 0..16usize {
+    for (iz, row) in grid.as_chunks_mut::<16>().0.iter_mut().enumerate() {
         let z = cz + (iz as f64 - 7.5) * step;
-        let row: &mut [f32; 16] = (&mut grid[iz * 16..(iz + 1) * 16]).try_into().unwrap();
         octs[2].accum_row_16_f32(x0 * if2, step * if2, z * if2, vf2, row);
         for &v in row.iter() {
             if v < -0.55 {
@@ -122,8 +122,12 @@ fn eval_grid_ab(
     cnt
 }
 
-pub fn run_ulb_audit(path: &str) {
-    let txt = fs::read_to_string(path).expect("failed to read ulb_records.tsv");
+/// Prints the anatomy table of `path`'s records (the embedded leaderboard when `None`).
+pub fn run_ulb_audit(path: Option<&str>) -> Result<(), String> {
+    let txt = match path {
+        Some(p) => fs::read_to_string(p).map_err(|e| format!("failed to read {}: {}", p, e))?,
+        None => ULB_RECORDS_TSV.to_string(),
+    };
     let spec_a = make_cont_specs(true, false);
     let spec_b = make_cont_specs(true, true);
     let mul = 4i32;
@@ -148,14 +152,7 @@ pub fn run_ulb_audit(path: &str) {
     println!("{}", "-".repeat(132));
 
     let mut rows = Vec::new();
-    for line in txt.lines() {
-        let p: Vec<&str> = line.split_whitespace().collect();
-        if p.len() < 5 { continue; }
-        let rank: u32 = p[0].parse().unwrap();
-        let seed: i64 = p[1].parse().unwrap();
-        let bx: i64 = p[2].parse().unwrap();
-        let bz: i64 = p[3].parse().unwrap();
-        let area: u64 = p[4].parse().unwrap();
+    for UlbRecord { rank, seed, x: bx, z: bz, area } in parse_ulb_records(&txt) {
 
         let (fa, fb) = seed_to_cont_forks(seed as u64, true);
         let fas = step_fork_state(fa);
@@ -213,13 +210,19 @@ pub fn run_ulb_audit(path: &str) {
         let cza = (best_a.2 as f64 + 2.5 - octs_a[0].zo) * cell_a;
         let (ac, a01, ga01) = eval_a01_split(&octs_a[0], &octs_a[1], &spec_a, cxa, cza, mul);
         let a02 = eval_02_cnt(&octs_a, &spec_a, cxa, cza, mul, ga01);
-        let ba = finish_half_basin_from_01(&octs_a, &spec_a, cxa, cza, best_a.0, ga01, mul, 1).unwrap();
+        let Some(ba) = finish_half_basin_from_01(&octs_a, &spec_a, cxa, cza, best_a.0, ga01, mul, 1) else {
+            println!("{:>2} no A04 basin at the record", rank);
+            continue;
+        };
 
         let cxb = (best_b.1 as f64 + 2.5 - octs_b[0].xo) * cell_b;
         let czb = (best_b.2 as f64 + 2.5 - octs_b[0].zo) * cell_b;
         let (_bc, b01, gb01) = eval_a01_split(&octs_b[0], &octs_b[1], &spec_b, cxb, czb, mul);
         let b02 = eval_02_cnt(&octs_b, &spec_b, cxb, czb, mul, gb01);
-        let bb = finish_half_basin_from_01(&octs_b, &spec_b, cxb, czb, best_b.0, gb01, mul, 1).unwrap();
+        let Some(bb) = finish_half_basin_from_01(&octs_b, &spec_b, cxb, czb, best_b.0, gb01, mul, 1) else {
+            println!("{:>2} no B04 basin at the record", rank);
+            continue;
+        };
 
         // Joint 01 and 10-octave collision at true center (qx, qz)
         let j01 = eval_grid_ab(&octs_a, &octs_b, &spec_a, &spec_b, qx, qz, 128.0 * mul as f64, 2);
@@ -247,6 +250,9 @@ pub fn run_ulb_audit(path: &str) {
     println!("\n=== SUMMARY MIN / P10 / MEDIAN ACROSS TOP 20 AND ALL 40 ULB RECORDS ===");
     let summarize = |label: &str, vals: Vec<f32>| {
         let mut v = vals;
+        if v.is_empty() {
+            return;
+        }
         v.sort_by(|a, b| a.total_cmp(b));
         let n = v.len();
         println!("  {:<12}: min={:7.2}  2nd={:7.2}  p10={:7.2}  med={:7.2}  max={:7.2}",
@@ -274,4 +280,5 @@ pub fn run_ulb_audit(path: &str) {
         summarize("Coll_10", slice.iter().map(|r| r.17 as f32).collect());
         summarize("Coll_10w", slice.iter().map(|r| r.18 as f32).collect());
     }
+    Ok(())
 }

@@ -396,29 +396,6 @@ void init_01a_ulb(
     }
 }
 
-inline uint warp_scan_incl_u32(uint v, uint lane) {
-    uint o = v;
-    asm(
-        "{\n\t"
-        "  .reg .u32 t;\n\t"
-        "  .reg .pred p;\n\t"
-        "  shfl.sync.up.b32 t|p, %0, 1, 0, 0xffffffff;\n\t"
-        "  @p add.u32 %0, %0, t;\n\t"
-        "  shfl.sync.up.b32 t|p, %0, 2, 0, 0xffffffff;\n\t"
-        "  @p add.u32 %0, %0, t;\n\t"
-        "  shfl.sync.up.b32 t|p, %0, 4, 0, 0xffffffff;\n\t"
-        "  @p add.u32 %0, %0, t;\n\t"
-        "  shfl.sync.up.b32 t|p, %0, 8, 0, 0xffffffff;\n\t"
-        "  @p add.u32 %0, %0, t;\n\t"
-        "  shfl.sync.up.b32 t|p, %0, 16, 0, 0xffffffff;\n\t"
-        "  @p add.u32 %0, %0, t;\n\t"
-        "}\n\t"
-        : "+r"(o) :
-    );
-    (void)lane;
-    return o;
-}
-
 inline void eval_s8_stream(
     uint x, uint z, float gate, float s8_thresh,
     __local const ImprovedNoise *oct0,

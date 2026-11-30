@@ -178,7 +178,7 @@ impl MyceliumApp {
             LeaderboardTab::Overall
         };
         self.last_session_name = name.clone();
-        self.last_snapshot = control.snapshot.lock().unwrap().clone();
+        self.last_snapshot = crate::engine_control::lock(&control.snapshot).clone();
 
         let ctrl_worker = Arc::clone(&control);
         let gpu_filter = if cfg.gpu_indices.is_empty() {

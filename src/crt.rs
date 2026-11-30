@@ -177,9 +177,8 @@ pub fn eval_01_grid(
     let dx_1 = step * if1;
 
     let mut cnt = 0u32;
-    for iz in 0..16usize {
+    for (iz, row) in grid.as_chunks_mut::<16>().0.iter_mut().enumerate() {
         let z = cz + (iz as f64 - 7.5) * step;
-        let row: &mut [f32; 16] = (&mut grid[iz * 16..(iz + 1) * 16]).try_into().unwrap();
         oct0.accum_row_16_f32(x0_0, dx_0, z * if0, vf0, row);
         oct1.accum_row_16_f32(x0_1, dx_1, z * if1, vf1, row);
         for &v in row.iter() {
@@ -218,9 +217,8 @@ pub fn finish_half_basin_from_01(
     let mut min_iz = 16usize;
     let mut max_iz = 0usize;
 
-    for iz in 0..16usize {
+    for (iz, row) in grid.as_chunks_mut::<16>().0.iter_mut().enumerate() {
         let z = cz + (iz as f64 - 7.5) * step;
-        let row: &mut [f32; 16] = (&mut grid[iz * 16..(iz + 1) * 16]).try_into().unwrap();
         octs[2].accum_row_16_f32(x0s[2], dxs[2], z * ifs[2], vfs[2], row);
         octs[3].accum_row_16_f32(x0s[3], dxs[3], z * ifs[3], vfs[3], row);
         octs[4].accum_row_16_f32(x0s[4], dxs[4], z * ifs[4], vfs[4], row);
@@ -257,9 +255,8 @@ pub fn finish_half_basin_from_01(
         let rx0 = ref_cx - 7.5 * step;
         let rx0s: [f64; 5] = std::array::from_fn(|k| rx0 * ifs[k]);
 
-        for iz in 0..16usize {
+        for (iz, row) in grid2.as_chunks_mut::<16>().0.iter_mut().enumerate() {
             let z = ref_cz + (iz as f64 - 7.5) * step;
-            let row: &mut [f32; 16] = (&mut grid2[iz * 16..(iz + 1) * 16]).try_into().unwrap();
             for k in 0..5 {
                 octs[k].accum_row_16_f32(rx0s[k], dxs[k], z * ifs[k], vfs[k], row);
             }
@@ -281,8 +278,8 @@ pub fn finish_half_basin_from_01(
         if cnt2 >= min_04 {
             let fcx = if w2_sum > 0.0 { wx2 / w2_sum } else { ref_cx };
             let fcz = if w2_sum > 0.0 { wz2 / w2_sum } else { ref_cz };
-            let rx = ((max_ix2.saturating_sub(min_ix2) + 2) as f64 * 0.5 * step).max(3.5 * step);
-            let rz = ((max_iz2.saturating_sub(min_iz2) + 2) as f64 * 0.5 * step).max(3.5 * step);
+            let rx = half_extent(fcx, rx0, min_ix2, max_ix2, step);
+            let rz = half_extent(fcz, ref_cz - 7.5 * step, min_iz2, max_iz2, step);
             return Some(HalfBasin {
                 cx: fcx,
                 cz: fcz,
@@ -301,8 +298,8 @@ pub fn finish_half_basin_from_01(
         return None;
     }
 
-    let rx = ((max_ix.saturating_sub(min_ix) + 2) as f64 * 0.5 * step).max(3.5 * step);
-    let rz = ((max_iz.saturating_sub(min_iz) + 2) as f64 * 0.5 * step).max(3.5 * step);
+    let rx = half_extent(ref_cx, x0, min_ix, max_ix, step);
+    let rz = half_extent(ref_cz, cz - 7.5 * step, min_iz, max_iz, step);
     Some(HalfBasin {
         cx: ref_cx,
         cz: ref_cz,
@@ -314,6 +311,14 @@ pub fn finish_half_basin_from_01(
         grid_cx: cx,
         grid_cz: cz,
     })
+}
+
+/// Half-extent around centroid `c` that covers grid cells `lo..=hi` (grid origin `origin`):
+/// the bounding-box half-width + 1 step, widened when the centroid is off-center; >= 3.5 steps.
+fn half_extent(c: f64, origin: f64, lo: usize, hi: usize, step: f64) -> f64 {
+    let (left, right) = (origin + lo as f64 * step, origin + hi as f64 * step);
+    let bbox = (hi.saturating_sub(lo) + 2) as f64 * 0.5 * step;
+    bbox.max((c - left).max(right - c) + 0.5 * step).max(3.5 * step)
 }
 
 /// Evaluates 0..1 then 2..4 in one shot (used for GPU-promoted A hits).

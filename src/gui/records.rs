@@ -187,123 +187,8 @@ pub fn render_records(
         }
     });
 
-    let overworld: Vec<&'static BiomeSpec> = ALL_BIOMES
-        .iter()
-        .filter(|b| b.dim == DIM_OVERWORLD)
-        .collect();
-
-    let mut all_rows: Vec<RecordRow> = overworld
-        .iter()
-        .map(|&spec| {
-            let sheet_wr = spec.wr_target(large, origin);
-            let meta = get_wr_meta(spec.slug, large, origin);
-            let user_best = best_user_find(history, live_snap, spec.slug, large, origin);
-            let user_holds_wr = user_best
-                .as_ref()
-                .map_or(false, |u| u.area >= sheet_wr || u.is_wr);
-            let display_wr = user_best
-                .as_ref()
-                .map_or(sheet_wr, |u| u.area.max(sheet_wr));
-            let pct = user_best
-                .as_ref()
-                .map_or(0.0, |u| (u.area as f64) * 100.0 / (sheet_wr.max(1) as f64));
-
-            // Prefer user's own winning seed/coords when they broke the WR with Mycelium;
-            // otherwise show synced spreadsheet metadata, falling back to built-in sniper WR seed.
-            let (seed, coords, holder, date) = if user_holds_wr {
-                let u = user_best.as_ref().unwrap();
-                (
-                    Some(u.seed),
-                    Some((u.x, u.z)),
-                    "You (Mycelium)".to_string(),
-                    "found here".to_string(),
-                )
-            } else if let Some(m) = meta {
-                let coords = if origin {
-                    Some((0, 0))
-                } else {
-                    match (m.x, m.z) {
-                        (Some(x), Some(z)) => Some((x as i64, z as i64)),
-                        _ => None,
-                    }
-                };
-                (m.seed, coords, m.found_by, m.date)
-            } else if !origin {
-                if let Some(sp) = sniper_profile(spec.slug, large) {
-                    (
-                        Some(sp.wr_seed),
-                        Some((sp.wr_x as i64, sp.wr_z as i64)),
-                        String::new(),
-                        String::new(),
-                    )
-                } else {
-                    (None, None, String::new(), String::new())
-                }
-            } else {
-                (None, Some((0, 0)), String::new(), String::new())
-            };
-
-            RecordRow {
-                spec,
-                sheet_wr,
-                display_wr,
-                user_best,
-                user_holds_wr,
-                pct,
-                seed,
-                coords,
-                holder,
-                date,
-            }
-        })
-        .collect();
-
-    // Summary stats across all 56 biomes in the selected category
-    let total_biomes = all_rows.len();
-    let my_wrs_cnt = all_rows.iter().filter(|r| r.user_holds_wr).count();
-    let found_cnt = all_rows.iter().filter(|r| r.user_best.is_some()).count();
-    let closest_unbeat = all_rows
-        .iter()
-        .filter(|r| !r.user_holds_wr && r.user_best.is_some())
-        .max_by(|a, b| a.pct.total_cmp(&b.pct));
-    let largest = all_rows.iter().max_by_key(|r| r.display_wr);
-
-    stat_strip(
-        ui,
-        &[
-            (
-                "Beaten by you",
-                format!("{my_wrs_cnt} / {total_biomes}"),
-                if my_wrs_cnt > 0 {
-                    "world records found with Mycelium".into()
-                } else {
-                    "none beaten in this category yet".into()
-                },
-                if my_wrs_cnt > 0 { WARN } else { TEXT },
-            ),
-            (
-                "Biomes found",
-                format!("{found_cnt} / {total_biomes}"),
-                "biomes with a personal best recorded".into(),
-                if found_cnt > 0 { GOOD } else { TEXT },
-            ),
-            (
-                "Closest unbeaten",
-                closest_unbeat.map_or_else(|| "—".into(), |r| format!("{:.1}%", r.pct)),
-                closest_unbeat.map_or_else(
-                    || "run a search to start tracking".into(),
-                    |r| format!("{} ({})", r.spec.name, fmt_area(r.user_best.as_ref().unwrap().area)),
-                ),
-                TEXT,
-            ),
-            (
-                "Largest WR",
-                largest.map_or_else(|| "—".into(), |r| fmt_area(r.display_wr)),
-                largest.map_or_else(String::new, |r| r.spec.name.to_string()),
-                TEXT,
-            ),
-        ],
-    );
+    let mut all_rows = record_rows(history, live_snap, large, origin);
+    render_summary(ui, &all_rows);
     ui.add_space(GAP);
 
     panel().show(ui, |ui| {
@@ -419,199 +304,328 @@ pub fn render_records(
                     return;
                 }
                 for (idx, r) in all_rows.iter().enumerate() {
-                    let (rect, resp) =
-                        ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW_H + 2.0), Sense::hover());
-                    let p = ui.painter();
-                    let bg = if r.user_holds_wr {
-                        if resp.hovered() {
-                            Color32::from_rgba_unmultiplied(234, 179, 8, 34)
-                        } else {
-                            Color32::from_rgba_unmultiplied(234, 179, 8, 18)
-                        }
-                    } else if resp.hovered() {
-                        BG_RAISED
-                    } else if idx % 2 == 1 {
-                        Color32::from_rgb(19, 22, 27)
-                    } else {
-                        Color32::TRANSPARENT
-                    };
-                    p.rect_filled(rect, CornerRadius::same(R_CTRL), bg);
-                    if r.user_holds_wr {
-                        let bar = Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height()));
-                        p.rect_filled(bar, CornerRadius::same(1), WARN);
-                    }
-
-                    let mut child = ui.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(rect.shrink2(Vec2::new(8.0, 0.0)))
-                            .layout(Layout::left_to_right(Align::Center)),
-                    );
-                    child.spacing_mut().item_spacing.x = 0.0;
-
-                    // #
-                    cell(&mut child, w_rank, |ui| {
-                        ui.label(RichText::new(format!("{}", idx + 1)).monospace().size(FS_SMALL).color(TEXT_FAINT));
-                    });
-
-                    // Biome + color swatch + YOUR WR pill
-                    cell(&mut child, w_biome, |ui| {
-                        ui.spacing_mut().item_spacing.x = 7.0;
-                        let (sw, _) = ui.allocate_exact_size(Vec2::new(4.0, 15.0), Sense::hover());
-                        ui.painter().rect_filled(sw, CornerRadius::same(1), biome_color(r.spec.id));
-                        let name_txt = RichText::new(r.spec.name).color(if r.user_holds_wr { Color32::WHITE } else { TEXT });
-                        ui.label(if r.user_holds_wr { name_txt.strong() } else { name_txt });
-                        if r.user_holds_wr {
-                            let badge = ui.painter().layout_no_wrap(
-                                "YOUR WR".to_string(),
-                                FontId::proportional(9.5),
-                                Color32::from_rgb(20, 16, 6),
-                            );
-                            let (br, _) = ui.allocate_exact_size(badge.size() + Vec2::new(10.0, 4.0), Sense::hover());
-                            ui.painter().rect_filled(br, CornerRadius::same(3), WARN);
-                            ui.painter().galley(br.center() - badge.size() * 0.5, badge, Color32::from_rgb(20, 16, 6));
-                        }
-                    });
-
-                    // Current WR
-                    cell(&mut child, w_wr, |ui| {
-                        let tip = if r.user_holds_wr && r.display_wr > r.sheet_wr {
-                            format!(
-                                "Your WR: {} blocks² ({} cells)\nPrevious spreadsheet WR: {} blocks²",
-                                r.display_wr,
-                                r.display_wr / 16,
-                                r.sheet_wr
-                            )
-                        } else {
-                            format!("{} blocks² ({} 1:4 cells)", r.display_wr, r.display_wr / 16)
-                        };
-                        ui.label(
-                            RichText::new(fmt_area(r.display_wr))
-                                .monospace()
-                                .color(if r.user_holds_wr { WARN } else { TEXT })
-                                .strong(),
-                        )
-                        .on_hover_text(tip);
-                    });
-
-                    // Your best
-                    cell(&mut child, w_best, |ui| {
-                        if let Some(u) = &r.user_best {
-                            let col = if r.user_holds_wr {
-                                WARN
-                            } else if r.pct >= 85.0 {
-                                GOOD
-                            } else {
-                                TEXT_DIM
-                            };
-                            ui.label(
-                                RichText::new(format!("{} ({:.1}%)", fmt_area(u.area), r.pct))
-                                    .monospace()
-                                    .size(FS_SMALL)
-                                    .color(col),
-                            )
-                            .on_hover_text(format!("Your best seed: {} at ({}, {})", u.seed, u.x, u.z));
-                        } else {
-                            ui.label(RichText::new("—").color(TEXT_FAINT));
-                        }
-                    });
-
-                    // WR seed (click to copy)
-                    cell(&mut child, w_seed, |ui| {
-                        if let Some(seed) = r.seed {
-                            let s = seed.to_string();
-                            let resp = ui
-                                .add(
-                                    egui::Button::new(
-                                        RichText::new(&s)
-                                            .monospace()
-                                            .size(FS_SMALL)
-                                            .color(if r.user_holds_wr { WARN } else { TEXT_DIM }),
-                                    )
-                                    .frame(false),
-                                )
-                                .on_hover_text("Click to copy seed");
-                            if resp.clicked() {
-                                ui.ctx().copy_text(s.clone());
-                                state.notify(format!("Copied {} seed: {s}", r.spec.name));
-                            }
-                        } else {
-                            ui.label(RichText::new("—").color(TEXT_FAINT));
-                        }
-                    });
-
-                    // Coords
-                    cell(&mut child, w_coords, |ui| {
-                        if let Some((x, z)) = r.coords {
-                            let txt = if x == 0 && z == 0 {
-                                "(0, 0)".to_string()
-                            } else {
-                                format!("{x}, {z}")
-                            };
-                            ui.label(RichText::new(txt).monospace().size(FS_SMALL).color(TEXT_DIM));
-                        } else {
-                            ui.label(RichText::new("—").color(TEXT_FAINT));
-                        }
-                    });
-
-                    // Holder / date
-                    cell(&mut child, w_holder, |ui| {
-                        if !r.holder.is_empty() {
-                            let txt = if r.date.is_empty() || r.user_holds_wr {
-                                r.holder.clone()
-                            } else {
-                                format!("{} · {}", r.holder, r.date)
-                            };
-                            ui.label(
-                                RichText::new(txt)
-                                    .size(FS_SMALL)
-                                    .color(if r.user_holds_wr { WARN } else { TEXT_DIM }),
-                            );
-                        } else {
-                            ui.label(RichText::new("—").color(TEXT_FAINT));
-                        }
-                    });
-
-                    // Actions: Snipe + Map
-                    cell(&mut child, w_actions, |ui| {
-                        ui.spacing_mut().item_spacing.x = 10.0;
-                        if link(ui, "Snipe")
-                            .on_hover_text(format!("Load {} sniper preset in New search", r.spec.name))
-                            .clicked()
-                        {
-                            action = RecordsAction::SnipeBiome {
-                                slug: r.spec.slug.to_string(),
-                                large,
-                                origin,
-                            };
-                        }
-                        if let (Some(seed), Some((x, z))) = (r.seed, r.coords) {
-                            if link(ui, "Map")
-                                .on_hover_text("Inspect this WR seed in Seed map")
-                                .clicked()
-                            {
-                                let y = if r.user_holds_wr {
-                                    r.user_best.as_ref().map_or(r.spec.record_y(large, origin), |u| u.y)
-                                } else {
-                                    r.spec.record_y(large, origin)
-                                };
-                                action = RecordsAction::Inspect(InspectRequest {
-                                    seed,
-                                    x,
-                                    z,
-                                    y,
-                                    large_biomes: large,
-                                    bounded: true,
-                                });
-                            }
-                        }
-                    });
-
-                    // Hairline divider
-                    let y = rect.bottom();
-                    ui.painter().hline(rect.x_range(), y, Stroke::new(0.5_f32, BORDER.gamma_multiply(0.5)));
+                    render_record_row(ui, idx, r, [w_rank, w_biome, w_wr, w_best, w_seed, w_coords, w_holder, w_actions], state, (large, origin), &mut action);
                 }
             });
     });
 
     action
+}
+
+/// One row per Overworld biome: the sheet WR, your best (history or live run) and who holds it.
+fn record_rows(history: &SearchHistory, live_snap: Option<&LiveSearchSnapshot>, large: bool, origin: bool) -> Vec<RecordRow> {
+    let overworld: Vec<&'static BiomeSpec> = ALL_BIOMES
+        .iter()
+        .filter(|b| b.dim == DIM_OVERWORLD)
+        .collect();
+
+    overworld
+        .iter()
+        .map(|&spec| {
+            let sheet_wr = spec.wr_target(large, origin);
+            let meta = get_wr_meta(spec.slug, large, origin);
+            let user_best = best_user_find(history, live_snap, spec.slug, large, origin);
+            let user_holds_wr = user_best
+                .as_ref()
+                .map_or(false, |u| u.area >= sheet_wr || u.is_wr);
+            let display_wr = user_best
+                .as_ref()
+                .map_or(sheet_wr, |u| u.area.max(sheet_wr));
+            let pct = user_best
+                .as_ref()
+                .map_or(0.0, |u| (u.area as f64) * 100.0 / (sheet_wr.max(1) as f64));
+
+            // Prefer user's own winning seed/coords when they broke the WR with Mycelium;
+            // otherwise show synced spreadsheet metadata, falling back to built-in sniper WR seed.
+            let (seed, coords, holder, date) = if let Some(u) = user_best.as_ref().filter(|_| user_holds_wr) {
+                (
+                    Some(u.seed),
+                    Some((u.x, u.z)),
+                    "You (Mycelium)".to_string(),
+                    "found here".to_string(),
+                )
+            } else if let Some(m) = meta {
+                let coords = if origin {
+                    Some((0, 0))
+                } else {
+                    match (m.x, m.z) {
+                        (Some(x), Some(z)) => Some((x as i64, z as i64)),
+                        _ => None,
+                    }
+                };
+                (m.seed, coords, m.found_by, m.date)
+            } else if !origin {
+                if let Some(sp) = sniper_profile(spec.slug, large) {
+                    (
+                        Some(sp.wr_seed),
+                        Some((sp.wr_x as i64, sp.wr_z as i64)),
+                        String::new(),
+                        String::new(),
+                    )
+                } else {
+                    (None, None, String::new(), String::new())
+                }
+            } else {
+                (None, Some((0, 0)), String::new(), String::new())
+            };
+
+            RecordRow {
+                spec,
+                sheet_wr,
+                display_wr,
+                user_best,
+                user_holds_wr,
+                pct,
+                seed,
+                coords,
+                holder,
+                date,
+            }
+        })
+        .collect()
+}
+
+/// Category summary strip: WRs beaten, biomes found, closest unbeaten, largest WR.
+fn render_summary(ui: &mut Ui, all_rows: &[RecordRow]) {
+    // Summary stats across all 56 biomes in the selected category
+    let total_biomes = all_rows.len();
+    let my_wrs_cnt = all_rows.iter().filter(|r| r.user_holds_wr).count();
+    let found_cnt = all_rows.iter().filter(|r| r.user_best.is_some()).count();
+    let closest_unbeat = all_rows
+        .iter()
+        .filter(|r| !r.user_holds_wr && r.user_best.is_some())
+        .max_by(|a, b| a.pct.total_cmp(&b.pct));
+    let largest = all_rows.iter().max_by_key(|r| r.display_wr);
+
+    stat_strip(
+        ui,
+        &[
+            (
+                "Beaten by you",
+                format!("{my_wrs_cnt} / {total_biomes}"),
+                if my_wrs_cnt > 0 {
+                    "world records found with Mycelium".into()
+                } else {
+                    "none beaten in this category yet".into()
+                },
+                if my_wrs_cnt > 0 { WARN } else { TEXT },
+            ),
+            (
+                "Biomes found",
+                format!("{found_cnt} / {total_biomes}"),
+                "biomes with a personal best recorded".into(),
+                if found_cnt > 0 { GOOD } else { TEXT },
+            ),
+            (
+                "Closest unbeaten",
+                closest_unbeat.map_or_else(|| "—".into(), |r| format!("{:.1}%", r.pct)),
+                closest_unbeat.map_or_else(
+                    || "run a search to start tracking".into(),
+                    |r| format!("{} ({})", r.spec.name, r.user_best.as_ref().map_or_else(String::new, |u| fmt_area(u.area))),
+                ),
+                TEXT,
+            ),
+            (
+                "Largest WR",
+                largest.map_or_else(|| "—".into(), |r| fmt_area(r.display_wr)),
+                largest.map_or_else(String::new, |r| r.spec.name.to_string()),
+                TEXT,
+            ),
+        ],
+    );
+}
+
+/// One table row of the records page (`w` = column widths, `(large, origin)` = category).
+fn render_record_row(ui: &mut Ui, idx: usize, r: &RecordRow, w: [f32; 8], state: &mut RecordsState, (large, origin): (bool, bool), action: &mut RecordsAction) {
+    let [w_rank, w_biome, w_wr, w_best, w_seed, w_coords, w_holder, w_actions] = w;
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW_H + 2.0), Sense::hover());
+    let p = ui.painter();
+    let bg = if r.user_holds_wr {
+        if resp.hovered() {
+            Color32::from_rgba_unmultiplied(234, 179, 8, 34)
+        } else {
+            Color32::from_rgba_unmultiplied(234, 179, 8, 18)
+        }
+    } else if resp.hovered() {
+        BG_RAISED
+    } else if idx % 2 == 1 {
+        Color32::from_rgb(19, 22, 27)
+    } else {
+        Color32::TRANSPARENT
+    };
+    p.rect_filled(rect, CornerRadius::same(R_CTRL), bg);
+    if r.user_holds_wr {
+        let bar = Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height()));
+        p.rect_filled(bar, CornerRadius::same(1), WARN);
+    }
+
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect.shrink2(Vec2::new(8.0, 0.0)))
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    child.spacing_mut().item_spacing.x = 0.0;
+
+    // #
+    cell(&mut child, w_rank, |ui| {
+        ui.label(RichText::new(format!("{}", idx + 1)).monospace().size(FS_SMALL).color(TEXT_FAINT));
+    });
+
+    // Biome + color swatch + YOUR WR pill
+    cell(&mut child, w_biome, |ui| {
+        ui.spacing_mut().item_spacing.x = 7.0;
+        let (sw, _) = ui.allocate_exact_size(Vec2::new(4.0, 15.0), Sense::hover());
+        ui.painter().rect_filled(sw, CornerRadius::same(1), biome_color(r.spec.id));
+        let name_txt = RichText::new(r.spec.name).color(if r.user_holds_wr { Color32::WHITE } else { TEXT });
+        ui.label(if r.user_holds_wr { name_txt.strong() } else { name_txt });
+        if r.user_holds_wr {
+            let badge = ui.painter().layout_no_wrap(
+                "YOUR WR".to_string(),
+                FontId::proportional(9.5),
+                Color32::from_rgb(20, 16, 6),
+            );
+            let (br, _) = ui.allocate_exact_size(badge.size() + Vec2::new(10.0, 4.0), Sense::hover());
+            ui.painter().rect_filled(br, CornerRadius::same(3), WARN);
+            ui.painter().galley(br.center() - badge.size() * 0.5, badge, Color32::from_rgb(20, 16, 6));
+        }
+    });
+
+    // Current WR
+    cell(&mut child, w_wr, |ui| {
+        let tip = if r.user_holds_wr && r.display_wr > r.sheet_wr {
+            format!(
+                "Your WR: {} blocks² ({} cells)\nPrevious spreadsheet WR: {} blocks²",
+                r.display_wr,
+                r.display_wr / 16,
+                r.sheet_wr
+            )
+        } else {
+            format!("{} blocks² ({} 1:4 cells)", r.display_wr, r.display_wr / 16)
+        };
+        ui.label(
+            RichText::new(fmt_area(r.display_wr))
+                .monospace()
+                .color(if r.user_holds_wr { WARN } else { TEXT })
+                .strong(),
+        )
+        .on_hover_text(tip);
+    });
+
+    // Your best
+    cell(&mut child, w_best, |ui| {
+        if let Some(u) = &r.user_best {
+            let col = if r.user_holds_wr {
+                WARN
+            } else if r.pct >= 85.0 {
+                GOOD
+            } else {
+                TEXT_DIM
+            };
+            ui.label(
+                RichText::new(format!("{} ({:.1}%)", fmt_area(u.area), r.pct))
+                    .monospace()
+                    .size(FS_SMALL)
+                    .color(col),
+            )
+            .on_hover_text(format!("Your best seed: {} at ({}, {})", u.seed, u.x, u.z));
+        } else {
+            ui.label(RichText::new("—").color(TEXT_FAINT));
+        }
+    });
+
+    // WR seed (click to copy)
+    cell(&mut child, w_seed, |ui| {
+        if let Some(seed) = r.seed {
+            let s = seed.to_string();
+            let resp = ui
+                .add(
+                    egui::Button::new(
+                        RichText::new(&s)
+                            .monospace()
+                            .size(FS_SMALL)
+                            .color(if r.user_holds_wr { WARN } else { TEXT_DIM }),
+                    )
+                    .frame(false),
+                )
+                .on_hover_text("Click to copy seed");
+            if resp.clicked() {
+                ui.ctx().copy_text(s.clone());
+                state.notify(format!("Copied {} seed: {s}", r.spec.name));
+            }
+        } else {
+            ui.label(RichText::new("—").color(TEXT_FAINT));
+        }
+    });
+
+    // Coords
+    cell(&mut child, w_coords, |ui| {
+        if let Some((x, z)) = r.coords {
+            let txt = if x == 0 && z == 0 {
+                "(0, 0)".to_string()
+            } else {
+                format!("{x}, {z}")
+            };
+            ui.label(RichText::new(txt).monospace().size(FS_SMALL).color(TEXT_DIM));
+        } else {
+            ui.label(RichText::new("—").color(TEXT_FAINT));
+        }
+    });
+
+    // Holder / date
+    cell(&mut child, w_holder, |ui| {
+        if !r.holder.is_empty() {
+            let txt = if r.date.is_empty() || r.user_holds_wr {
+                r.holder.clone()
+            } else {
+                format!("{} · {}", r.holder, r.date)
+            };
+            ui.label(
+                RichText::new(txt)
+                    .size(FS_SMALL)
+                    .color(if r.user_holds_wr { WARN } else { TEXT_DIM }),
+            );
+        } else {
+            ui.label(RichText::new("—").color(TEXT_FAINT));
+        }
+    });
+
+    // Actions: Snipe + Map
+    cell(&mut child, w_actions, |ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        if link(ui, "Snipe")
+            .on_hover_text(format!("Load {} sniper preset in New search", r.spec.name))
+            .clicked()
+        {
+            *action = RecordsAction::SnipeBiome {
+                slug: r.spec.slug.to_string(),
+                large,
+                origin,
+            };
+        }
+        if let (Some(seed), Some((x, z))) = (r.seed, r.coords) {
+            if link(ui, "Map")
+                .on_hover_text("Inspect this WR seed in Seed map")
+                .clicked()
+            {
+                let y = if r.user_holds_wr {
+                    r.user_best.as_ref().map_or(r.spec.record_y(large, origin), |u| u.y)
+                } else {
+                    r.spec.record_y(large, origin)
+                };
+                *action = RecordsAction::Inspect(InspectRequest {
+                    seed,
+                    x,
+                    z,
+                    y,
+                    large_biomes: large,
+                    bounded: true,
+                });
+            }
+        }
+    });
+
+    // Hairline divider
+    let y = rect.bottom();
+    ui.painter().hline(rect.x_range(), y, Stroke::new(0.5_f32, BORDER.gamma_multiply(0.5)));
 }

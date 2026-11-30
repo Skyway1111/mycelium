@@ -181,3 +181,47 @@ inline void init_noise_smem(__local uint sp[64][32], uint lane, ulong lo, ulong 
     dst->zo = zo;
     dst->pad = 0.0f;
 }
+
+// Inclusive prefix sum of `v` across the 32 lanes of a warp (`lane` unused; kept for call sites).
+inline uint warp_scan_incl_u32(uint v, uint lane) {
+    uint o = v;
+    asm(
+        "{\n\t"
+        "  .reg .u32 t;\n\t"
+        "  .reg .pred p;\n\t"
+        "  shfl.sync.up.b32 t|p, %0, 1, 0, 0xffffffff;\n\t"
+        "  @p add.u32 %0, %0, t;\n\t"
+        "  shfl.sync.up.b32 t|p, %0, 2, 0, 0xffffffff;\n\t"
+        "  @p add.u32 %0, %0, t;\n\t"
+        "  shfl.sync.up.b32 t|p, %0, 4, 0, 0xffffffff;\n\t"
+        "  @p add.u32 %0, %0, t;\n\t"
+        "  shfl.sync.up.b32 t|p, %0, 8, 0, 0xffffffff;\n\t"
+        "  @p add.u32 %0, %0, t;\n\t"
+        "  shfl.sync.up.b32 t|p, %0, 16, 0, 0xffffffff;\n\t"
+        "  @p add.u32 %0, %0, t;\n\t"
+        "}\n\t"
+        : "+r"(o) :
+    );
+    (void)lane;
+    return o;
+}
+
+// Exclusive prefix sums of `v.x` and `v.y` across a 256-thread work-group; `*total` = the sums
+// over all threads. `tmp` holds 16 uints of scratch; the caller must barrier before writing it
+// again. Contains a barrier: call from uniform control flow.
+inline uint2 wg_scan_excl_256(uint2 v, uint tid, __local volatile uint *tmp, uint2 *total) {
+    uint2 incl = (uint2)(warp_scan_incl_u32(v.x, 0u), warp_scan_incl_u32(v.y, 0u));
+    if ((tid & 31u) == 31u) {
+        tmp[tid >> 5] = incl.x;
+        tmp[8u + (tid >> 5)] = incl.y;
+    }
+    barrier(CLK_LOCAL_MEM_FENCE);
+    uint2 base = (uint2)(0u, 0u), tot = (uint2)(0u, 0u);
+    for (uint w = 0u; w < 8u; w++) {
+        uint2 s = (uint2)(tmp[w], tmp[8u + w]);
+        if (w < (tid >> 5)) base += s;
+        tot += s;
+    }
+    *total = tot;
+    return base + incl - v;
+}

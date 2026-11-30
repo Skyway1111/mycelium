@@ -311,7 +311,7 @@ pub const W_L2_0: f32 = 0.35;
 pub const W_L2_1: f32 = 0.11;
 pub const W_L2_2: f32 = 0.04;
 
-/// Computes exact L2 crunchiness score `q` for a seed (bit-identical summation order to GPU Stage 0).
+/// Computes the exact L2 crunchiness score `q` for a seed (the GPU contracts it into FMAs: <= 3.3e-7 relative).
 #[inline(always)]
 pub fn seed_l2_score(seed: u64, large: bool) -> f32 {
     let base_idx = if large { 1usize } else { 3usize };
@@ -379,7 +379,7 @@ fn finish_l2_from_state(
     (qa + qb) < q_max
 }
 
-/// Scalar L2 crunchiness check (A-side first — prunes 98.6% before touching B-fork, bit-identical to GPU).
+/// Scalar L2 crunchiness check (A-side first — prunes 98.6% before touching the B fork).
 #[inline(always)]
 pub fn check_seed_l2_scalar(seed: u64, large: bool, q_max: f32) -> bool {
     let base_idx = if large { 1usize } else { 3usize };
@@ -476,9 +476,10 @@ pub unsafe fn filter_seeds_l2_avx512_golden(
 
     let max_d0 = ((q_max / W_L2_0).sqrt() * 16777216.0).ceil() as i64 + 1;
     let max_d1 = ((q_max / W_L2_1).sqrt() * 16777216.0).ceil() as i64 + 1;
-    let lo0 = _mm512_set1_epi64((0x80_0000 - max_d0).max(0));
+    // Strict `lo < y < hi` bounds; -1 keeps y = 0 (d = -0.5) once q_max admits the full range.
+    let lo0 = _mm512_set1_epi64((0x80_0000 - max_d0).max(-1));
     let hi0 = _mm512_set1_epi64((0x80_0000 + max_d0).min(0x100_0000));
-    let lo1 = _mm512_set1_epi64((0x80_0000 - max_d1).max(0));
+    let lo1 = _mm512_set1_epi64((0x80_0000 - max_d1).max(-1));
     let hi1 = _mm512_set1_epi64((0x80_0000 + max_d1).min(0x100_0000));
 
     const CHAIN_LEN: u64 = 32;

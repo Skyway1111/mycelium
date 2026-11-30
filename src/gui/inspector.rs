@@ -15,7 +15,7 @@ use crate::gui::theme::{
     WARN,
 };
 use crate::mc_verify::{
-    biome_at_quart, biome_grid_quart, init_mc_lut, measure_exact_bounded, ExactBiomeHit, DIM_OVERWORLD,
+    biome_at_quart, biome_grid_quart, init_mc_lut, measure_exact, ExactBiomeHit, DIM_OVERWORLD,
 };
 
 const MAP_RES: usize = 220;
@@ -238,7 +238,7 @@ impl InspectorState {
             let is_origin = cx == 0 && cz == 0;
             let wr_target = spec.map_or(0, |b| b.wr_target(large, is_origin));
             let max_cells = if large { 250_000_000 } else { 30_000_000 };
-            let hit = measure_exact_bounded(
+            let hit = measure_exact(
                 seed,
                 large,
                 DIM_OVERWORLD,
@@ -248,6 +248,7 @@ impl InspectorState {
                 cz as i32,
                 max_cells,
                 bounded,
+                None,
             );
             let res = ExactResult {
                 biome_name,

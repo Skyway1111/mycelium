@@ -25,7 +25,7 @@ use crate::gpu_crt::{
     build_dual_channels, compile_channel, score_crt_collision, ChannelConsts, CoarseGrid, DualChannelKind,
     DualChannelSpec, GpuCrtColl, GpuLatticeHit, Job, Pass, Slot,
 };
-use crate::mc_verify::{init_mc_lut, measure_exact_abortable, ExactBiomeHit, DIM_OVERWORLD};
+use crate::mc_verify::{init_mc_lut, measure_exact, ExactBiomeHit, DIM_OVERWORLD};
 use crate::rng::{mix64, XRSR_GOLDEN_RATIO, XRSR_SILVER_RATIO};
 use crate::web_ui::{snapshot_json, spawn_http_server};
 
@@ -528,7 +528,7 @@ impl Fleet {
         let (vx, vz) = if origin { (0, 0) } else { (x, z) };
         let max_cells = if self.large { 200_000_000 } else { 20_000_000 };
         let eff_y = rule.sample_y.unwrap_or(y);
-        let exact = measure_exact_abortable(seed, self.large, DIM_OVERWORLD, spec.id, eff_y, vx, vz, max_cells, origin || self.bounded, Some(&self.ctrl.stop));
+        let exact = measure_exact(seed, self.large, DIM_OVERWORLD, spec.id, eff_y, vx, vz, max_cells, origin || self.bounded, Some(&self.ctrl.stop));
         if !contender {
             let _ = in_flight.compare_exchange(coarse, 0, Relaxed, Relaxed);
         }
@@ -600,36 +600,20 @@ impl Fleet {
     fn restore(&self, path: &str) -> (usize, usize) {
         let Ok(content) = std::fs::read_to_string(path) else { return (0, 0) };
         let mut restored = (0, 0);
-        for line in content.lines() {
-            let mut it = line.split_whitespace();
-            let origin = match it.next() {
-                Some("NEW_ORIG_BEST" | "NEW_ORIG_WR") => true,
-                Some("NEW_BEST" | "NEW_WR") => false,
-                _ => continue,
-            };
-            let kv: HashMap<&str, &str> = it.filter_map(|t| t.split_once('=')).collect();
-            let num = |k: &str| kv.get(k).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
-            let area = num("area") as u64;
-            let lb = kv.get("lb").map_or(self.large, |v| *v == "true");
-            let Some(bidx) = kv.get("biome").and_then(|s| ALL_BIOMES.iter().position(|b| b.slug == *s)) else { continue };
-            if lb != self.large || area == 0 {
-                continue;
-            }
-            let b = self.board(origin);
-            let prev = b.best[bidx].fetch_max(area, Relaxed);
-            if area <= prev {
+        for f in content.lines().filter_map(parse_log_line).filter(|f| f.large == self.large) {
+            let b = self.board(f.origin);
+            let prev = b.best[f.bidx].fetch_max(f.area, Relaxed);
+            if f.area <= prev {
                 continue;
             }
             if prev == 0 {
-                if origin { restored.1 += 1 } else { restored.0 += 1 }
+                if f.origin { restored.1 += 1 } else { restored.0 += 1 }
             }
-            let spec = &ALL_BIOMES[bidx];
-            let (x, z) = if origin { (0, 0) } else { (num("x"), num("z")) };
-            let y = kv.get("y").and_then(|v| v.parse().ok()).unwrap_or(256);
-            lock(&b.leaders)[bidx] = Some(LeaderEntry {
-                hit: ExactBiomeHit { seed: num("seed") as u64, sample_y: y, block_x: x, block_z: z, area_blocks: area, width_blocks: 0, height_blocks: 0 },
+            let (x, z) = if f.origin { (0, 0) } else { (f.x, f.z) };
+            lock(&b.leaders)[f.bidx] = Some(LeaderEntry {
+                hit: ExactBiomeHit { seed: f.seed as u64, sample_y: f.y, block_x: x, block_z: z, area_blocks: f.area, width_blocks: 0, height_blocks: 0 },
                 found_at_secs: 0.0,
-                is_wr: area > spec.wr_target(self.large, origin),
+                is_wr: f.area > ALL_BIOMES[f.bidx].wr_target(self.large, f.origin),
             });
         }
         restored
@@ -751,6 +735,49 @@ impl Fleet {
         let s = self.snapshot(phase, inst_bps);
         *lock(&self.ctrl.snapshot) = s;
     }
+}
+
+/// One `NEW_{BEST,WR,ORIG_BEST,ORIG_WR}` line of the fleet's durable log.
+pub struct LoggedFind {
+    pub origin: bool,
+    pub bidx: usize,
+    pub large: bool,
+    pub y: i32,
+    pub seed: i64,
+    pub x: i64,
+    pub z: i64,
+    pub area: u64,
+    pub width: i64,
+    pub height: i64,
+    pub t: f64,
+}
+
+/// Parses a durable-log line written by `Fleet::record` (None for other lines or zero areas).
+pub fn parse_log_line(line: &str) -> Option<LoggedFind> {
+    let mut it = line.split_whitespace();
+    let origin = match it.next()? {
+        "NEW_ORIG_BEST" | "NEW_ORIG_WR" => true,
+        "NEW_BEST" | "NEW_WR" => false,
+        _ => return None,
+    };
+    let kv: HashMap<&str, &str> = it.filter_map(|t| t.split_once('=')).collect();
+    let num = |k: &str| kv.get(k).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
+    let (width, height) = kv.get("dims").and_then(|d| d.split_once('x')).map_or((0, 0), |(w, h)| (w.parse().unwrap_or(0), h.parse().unwrap_or(0)));
+    let area = num("area") as u64;
+    (area > 0).then_some(())?;
+    Some(LoggedFind {
+        origin,
+        bidx: ALL_BIOMES.iter().position(|b| Some(&b.slug) == kv.get("biome"))?,
+        large: kv.get("lb").map_or(true, |v| *v == "true"),
+        y: kv.get("y").and_then(|v| v.parse().ok()).unwrap_or(256),
+        seed: num("seed"),
+        x: num("x"),
+        z: num("z"),
+        area,
+        width,
+        height,
+        t: kv.get("t").and_then(|v| v.trim_end_matches('s').parse().ok()).unwrap_or(0.0),
+    })
 }
 
 /// Pure mid-band biomes whose primary channel is `LATTICE` (its scheduling weight tracks only these).

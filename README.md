@@ -56,7 +56,9 @@ cargo build --release --no-default-features
 ./target/release/mycelium fleet --gpus all --slice 15 --http 0.0.0.0:8080 --out fleet_sb.log
 ./target/release/mycelium fleet --gpus all --large --slice 15 --http 0.0.0.0:8080 --out fleet_lb.log
 
-# Single-biome or origin (0, 0) hunts
+# Single-biome or origin (0, 0) hunts (Overworld biomes run the fleet's sniper / origin channels;
+# Mushroom Fields keeps its dedicated engine, Nether biomes a CPU site hunt)
 ./target/release/mycelium hunt --biome mushroom_fields --large --out mush_lb.txt
+./target/release/mycelium hunt --biome desert --large
 ./target/release/mycelium hunt --biome all --at-origin --out origin_sb.txt
 ```

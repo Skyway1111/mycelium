@@ -22,7 +22,7 @@ pub const TAIL_BOUND_3_8: f64 = 0.675356;
 /// Exact 4x4 quart tile certificate margins (zero approximation!):
 /// - Max biome shift |px - qx|, |pz - qz| <= 4 * (7/3) * 1.036354 = 9.6727 quarts
 /// - Max L_inf distance from 4x4 center (qx0+1.5, qz0+1.5) = 1.5 -> H = 11.1727 quarts
-/// - Exact global sup_{x,y,z,g} (|dP/dx| + |dP/dz|) = 6.5936 < 6.65
+/// - Upper bound sup_{x,y,z,g} (|dP/dx| + |dP/dz|) <= 6.65 (true sup ~4.511 by refined grid search)
 /// - Octaves 0..3 (A+B): 6.65 * 11.1727 * 0.00444304 + 0.28593 = 0.61604 < 0.617
 /// - Octaves 0..4 (A+B): 6.65 * 11.1727 * 0.00592405 + 0.09127 = 0.53142 < 0.533.
 pub const TILE_4X4_BOUND_0_3: f64 = 0.617;

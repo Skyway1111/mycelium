@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use crate::biomes::{BiomeSpec, ALL_BIOMES};
 use crate::engine_control::lock;
-use crate::mc_verify::{init_mc_lut, measure_exact_bounded};
+use crate::mc_verify::{init_mc_lut, measure_exact};
 use crate::rng::{mix64, XRSR_GOLDEN_RATIO};
 
 extern "C" {
@@ -141,7 +141,7 @@ pub fn run_site_hunt(target: &'static BiomeSpec, large: bool, start_seed: u64, t
         let wr = spec.wr_target(large, false);
         coarse.fetch_add(1, Ordering::Relaxed);
         let max_cells = if large { 150_000_000 } else { 15_000_000 };
-        let Some(ex) = measure_exact_bounded(seed, large, spec.dim, spec.id, y, x, z, max_cells, true) else { return };
+        let Some(ex) = measure_exact(seed, large, spec.dim, spec.id, y, x, z, max_cells, true, None) else { return };
         if ex.area_blocks < min_size.unwrap_or(wr * 7 / 10) {
             return;
         }

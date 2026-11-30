@@ -1,6 +1,7 @@
 //! Safe Rust FFI bindings to the vendored Minecraft 26.3 exact verifier (`MC-Measure` + `btree263`).
 
 use std::os::raw::c_int;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const DIM_NETHER: i32 = -1;
 pub const DIM_OVERWORLD: i32 = 0;
@@ -159,150 +160,43 @@ pub fn coarse_multi(
     }
 }
 
-pub fn measure_exact(
-    seed: u64,
-    large: bool,
-    dim: i32,
-    target: i32,
-    sample_y: i32,
-    start_bx: i32,
-    start_bz: i32,
-    max_cells: u64,
-) -> Option<ExactBiomeHit> {
-    measure_exact_bounded(seed, large, dim, target, sample_y, start_bx, start_bz, max_cells, false)
-}
-
-pub fn measure_exact_capped(
-    seed: u64,
-    large: bool,
-    dim: i32,
-    target: i32,
-    sample_y: i32,
-    start_bx: i32,
-    start_bz: i32,
-    max_cells: u64,
-    bounded: bool,
-) -> Option<(ExactBiomeHit, bool)> {
-    let mut min_x = 0i32;
-    let mut max_x = 0i32;
-    let mut min_z = 0i32;
-    let mut max_z = 0i32;
-    let limit = max_cells.max(1);
+/// One `mc_measure_exact` call capped at `limit` 1:4 cells: `(area blocks^2, width, height)`.
+fn measure_raw(seed: u64, large: bool, dim: i32, target: i32, sample_y: i32, x: i32, z: i32, limit: u64, bounded: bool, cancel: Option<&AtomicBool>) -> (u64, i64, i64) {
+    let (mut min_x, mut max_x, mut min_z, mut max_z) = (0i32, 0i32, 0i32, 0i32);
+    let cancel_ptr = cancel.map_or(std::ptr::null(), |b| b as *const AtomicBool as *const u8);
+    // SAFETY: plain values plus out-params that live for the call; `cancel` outlives it.
     let area = unsafe {
-        mc_measure_exact(
-            seed,
-            large as c_int,
-            dim,
-            target,
-            sample_y,
-            start_bx,
-            start_bz,
-            limit,
-            bounded as c_int,
-            std::ptr::null(),
-            &mut min_x,
-            &mut max_x,
-            &mut min_z,
-            &mut max_z,
-        )
+        mc_measure_exact(seed, large as c_int, dim, target, sample_y, x, z, limit, bounded as c_int, cancel_ptr, &mut min_x, &mut max_x, &mut min_z, &mut max_z)
     };
-    if area == 0 {
-        return None;
-    }
-    Some((
-        ExactBiomeHit {
-            seed,
-            sample_y,
-            block_x: start_bx as i64,
-            block_z: start_bz as i64,
-            area_blocks: area,
-            width_blocks: (max_x as i64 - min_x as i64 + 4),
-            height_blocks: (max_z as i64 - min_z as i64 + 4),
-        },
-        area / 16 >= limit,
-    ))
+    (area, max_x as i64 - min_x as i64 + 4, max_z as i64 - min_z as i64 + 4)
 }
 
-pub fn measure_exact_bounded(
-    seed: u64,
-    large: bool,
-    dim: i32,
-    target: i32,
-    sample_y: i32,
-    start_bx: i32,
-    start_bz: i32,
-    max_cells: u64,
-    bounded: bool,
-) -> Option<ExactBiomeHit> {
-    measure_exact_abortable(
-        seed,
-        large,
-        dim,
-        target,
-        sample_y,
-        start_bx,
-        start_bz,
-        max_cells,
-        bounded,
-        None,
-    )
+fn hit(seed: u64, sample_y: i32, x: i32, z: i32, (area, width, height): (u64, i64, i64)) -> ExactBiomeHit {
+    ExactBiomeHit { seed, sample_y, block_x: x as i64, block_z: z as i64, area_blocks: area, width_blocks: width, height_blocks: height }
 }
 
-pub fn measure_exact_abortable(
-    seed: u64,
-    large: bool,
-    dim: i32,
-    target: i32,
-    sample_y: i32,
-    start_bx: i32,
-    start_bz: i32,
-    max_cells: u64,
-    bounded: bool,
-    cancel: Option<&std::sync::atomic::AtomicBool>,
-) -> Option<ExactBiomeHit> {
-    let mut min_x = 0i32;
-    let mut max_x = 0i32;
-    let mut min_z = 0i32;
-    let mut max_z = 0i32;
+/// Exact MC-Measure flood fill of the `target` component containing `(x, z)`. The cell limit
+/// doubles until the fill completes (known biomes); `cancel` aborts it (returns `None`).
+pub fn measure_exact(seed: u64, large: bool, dim: i32, target: i32, sample_y: i32, x: i32, z: i32, max_cells: u64, bounded: bool, cancel: Option<&AtomicBool>) -> Option<ExactBiomeHit> {
     let mut limit = max_cells.max(1);
-    let cancel_ptr = cancel.map_or(std::ptr::null(), |b| b as *const std::sync::atomic::AtomicBool as *const u8);
-    let area = loop {
-        if cancel.map_or(false, |b| b.load(std::sync::atomic::Ordering::Relaxed)) {
+    loop {
+        if cancel.map_or(false, |b| b.load(Ordering::Relaxed)) {
             return None;
         }
-        let measured = unsafe {
-            mc_measure_exact(
-                seed,
-                large as c_int,
-                dim,
-                target,
-                sample_y,
-                start_bx,
-                start_bz,
-                limit,
-                bounded as c_int,
-                cancel_ptr,
-                &mut min_x,
-                &mut max_x,
-                &mut min_z,
-                &mut max_z,
-            )
-        };
-        if measured == 0 || measured / 16 < limit || crate::biomes::find_biome_by_id(target).is_none() {
-            break measured;
+        let m = measure_raw(seed, large, dim, target, sample_y, x, z, limit, bounded, cancel);
+        if m.0 == 0 {
+            return None;
+        }
+        if m.0 / 16 < limit || crate::biomes::find_biome_by_id(target).is_none() {
+            return Some(hit(seed, sample_y, x, z, m));
         }
         limit = limit.checked_mul(2)?;
-    };
-    if area == 0 {
-        return None;
     }
-    Some(ExactBiomeHit {
-        seed,
-        sample_y,
-        block_x: start_bx as i64,
-        block_z: start_bz as i64,
-        area_blocks: area,
-        width_blocks: (max_x as i64 - min_x as i64 + 4),
-        height_blocks: (max_z as i64 - min_z as i64 + 4),
-    })
+}
+
+/// Like [`measure_exact`] but stops at `max_cells`; the flag reports whether it was capped.
+pub fn measure_exact_capped(seed: u64, large: bool, dim: i32, target: i32, sample_y: i32, x: i32, z: i32, max_cells: u64, bounded: bool) -> Option<(ExactBiomeHit, bool)> {
+    let limit = max_cells.max(1);
+    let m = measure_raw(seed, large, dim, target, sample_y, x, z, limit, bounded, None);
+    (m.0 > 0).then(|| (hit(seed, sample_y, x, z, m), m.0 / 16 >= limit))
 }

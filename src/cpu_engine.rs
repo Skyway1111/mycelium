@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::engine_control::lock;
 use crate::crt::{dedup_candidates, process_crunchy_seed, CrtCandidate, SearchConfig, SeedScratch, StageCounters};
 use crate::noise::ExactClimate;
 use crate::rng::{check_seed_l2_scalar, filter_seeds_l2_avx512_golden, XRSR_GOLDEN_RATIO, XRSR_SILVER_RATIO};
@@ -46,21 +47,16 @@ pub fn run_cpu_hunt(
     num_threads: usize,
     max_seconds: Option<f64>,
     output_path: Option<String>,
-) -> Vec<VerifiedIsland> {
+) -> Result<Vec<VerifiedIsland>, String> {
     let next_idx = Arc::new(AtomicU64::new(0));
     let s0_base = start_seed ^ XRSR_SILVER_RATIO;
     let stop = Arc::new(AtomicBool::new(false));
     let stats = Arc::new(CpuRunStats::new());
     let finds: Arc<Mutex<Vec<VerifiedIsland>>> = Arc::new(Mutex::new(Vec::new()));
-    let out_file = output_path.map(|p| {
-        Arc::new(Mutex::new(
-            std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(p)
-                .expect("failed to open output file"),
-        ))
-    });
+    let out_file = match output_path {
+        Some(p) => Some(Arc::new(Mutex::new(std::fs::OpenOptions::new().create(true).append(true).open(&p).map_err(|e| format!("failed to open {}: {}", p, e))?))),
+        None => None,
+    };
 
     let t0 = Instant::now();
     let chunk_size: u64 = 1 << 19; // 524,288 raw seeds per atomic grab
@@ -138,13 +134,10 @@ pub fn run_cpu_hunt(
                 // Share ExactClimate across nearby candidates of the same seed
                 let mut cached_climate: Option<(u64, ExactClimate)> = None;
                 for cand in &candidates {
-                    let climate = match cached_climate {
-                        Some((s, ref c)) if s == cand.seed => c,
-                        _ => {
-                            cached_climate = Some((cand.seed, ExactClimate::from_seed(cand.seed, cfg.large_biomes)));
-                            &cached_climate.as_ref().unwrap().1
-                        }
-                    };
+                    if cached_climate.as_ref().map_or(true, |c| c.0 != cand.seed) {
+                        cached_climate = Some((cand.seed, ExactClimate::from_seed(cand.seed, cfg.large_biomes)));
+                    }
+                    let Some((_, climate)) = cached_climate.as_ref() else { continue };
                     if let Some(isl) = verify_exact_island_with_climate(
                         cand.seed,
                         climate,
@@ -190,7 +183,7 @@ pub fn run_cpu_hunt(
                                     );
                                 }
                             }
-                            finds.lock().unwrap().push(isl);
+                            lock(&finds).push(isl);
                         }
                     }
                 }
@@ -239,5 +232,6 @@ pub fn run_cpu_hunt(
         let _ = h.join();
     }
 
-    Arc::try_unwrap(finds).unwrap().into_inner().unwrap()
+    let out = lock(&finds).clone();
+    Ok(out)
 }

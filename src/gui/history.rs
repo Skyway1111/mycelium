@@ -9,8 +9,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::biomes::find_biome;
+use crate::biomes::{find_biome, BiomeSpec, ALL_BIOMES};
+use crate::fleet::parse_log_line;
+use crate::gpu_ulb::parse_hit_line;
 use crate::engine_control::{
+    Fnv,
     merge_intervals, next_unsearched_offset, overlap_seeds, subtract_intervals, total_covered_seeds,
     BiomeRule, ChannelTuning, LiveSearchSnapshot, SearchPhase, SearchScope,
 };
@@ -509,42 +512,7 @@ impl SessionConfig {
     /// distinct fingerprint so prior coverage from different settings is never wrongly skipped.
     /// Hardware settings (`gpu_indices`, `cpu_threads`, `slice_secs`) and range bounds are excluded.
     pub fn search_fingerprint(&self) -> u64 {
-        struct Fnv(u64);
-        impl Fnv {
-            fn bytes(&mut self, bytes: &[u8]) {
-                for &b in bytes {
-                    self.0 ^= b as u64;
-                    self.0 = self.0.wrapping_mul(0x00000100000001b3);
-                }
-            }
-            fn u64(&mut self, v: u64) {
-                self.bytes(&v.to_le_bytes());
-            }
-            fn str(&mut self, s: &str) {
-                self.u64(s.len() as u64);
-                self.bytes(s.as_bytes());
-            }
-            fn opt_f32(&mut self, v: Option<f32>) {
-                match v {
-                    None => self.u64(0),
-                    Some(x) => {
-                        self.u64(1);
-                        self.u64((x as f64 * 1_000_000.0).round() as i64 as u64);
-                    }
-                }
-            }
-            fn opt_u64(&mut self, v: Option<u64>) {
-                match v {
-                    None => self.u64(0),
-                    Some(x) => {
-                        self.u64(1);
-                        self.u64(x);
-                    }
-                }
-            }
-        }
-
-        let mut h = Fnv(0xcbf29ce484222325);
+        let mut h = Fnv::new();
         h.u64(match self.engine {
             EngineMode::Fleet => 1,
             EngineMode::UlbMushroom => 2,
@@ -557,6 +525,11 @@ impl SessionConfig {
             ScopeKind::OriginOnlyExact => 4,
         });
         h.u64(self.base_seed);
+        // Kernel sources and default gates: coverage from an older engine build is re-searched.
+        h.u64(match self.engine {
+            EngineMode::Fleet => crate::gpu_crt::engine_fingerprint(self.large_biomes),
+            EngineMode::UlbMushroom => crate::gpu_ulb::engine_fingerprint(),
+        });
 
         match self.engine {
             EngineMode::UlbMushroom => {
@@ -1119,122 +1092,36 @@ impl SearchHistory {
         let mut best_map: HashMap<(String, bool, bool), RecordedFind> = HashMap::new();
         let mut detected_large = true;
         let mut is_ulb = false;
-
+        let mut keep = |spec: &BiomeSpec, lb: bool, origin: bool, area: u64, seed: i64, (x, z, y): (i64, i64, i32), (width, height): (i64, i64), t: f64| {
+            let wr = spec.wr_target(lb, origin);
+            let key = (spec.slug.to_string(), lb, origin);
+            if best_map.get(&key).map_or(true, |old| area > old.area) {
+                best_map.insert(key, RecordedFind {
+                    biome_slug: spec.slug.to_string(),
+                    biome_name: spec.name.to_string(),
+                    large_biomes: lb,
+                    is_origin: origin,
+                    is_wr: area > wr,
+                    area,
+                    wr_target: wr,
+                    pct: 100.0 * area as f64 / wr.max(1) as f64,
+                    seed,
+                    x,
+                    z,
+                    y,
+                    width,
+                    height,
+                    found_at_secs: t,
+                });
+            }
+        };
         for line in content.lines() {
-            let trimmed = line.trim();
-            if trimmed.starts_with("NEW_BEST ")
-                || trimmed.starts_with("NEW_WR ")
-                || trimmed.starts_with("NEW_ORIG_BEST ")
-                || trimmed.starts_with("NEW_ORIG_WR ")
-            {
-                let is_orig = trimmed.starts_with("NEW_ORIG_");
-                let mut slug = "";
-                let mut lb = true;
-                let mut y = 256i32;
-                let mut seed = 0i64;
-                let mut x = 0i64;
-                let mut z = 0i64;
-                let mut area = 0u64;
-                let mut w = 0i64;
-                let mut h = 0i64;
-                let mut t = 0.0f64;
-                for tok in trimmed.split_whitespace().skip(1) {
-                    if let Some((k, v)) = tok.split_once('=') {
-                        match k {
-                            "biome" => slug = v,
-                            "lb" => lb = v == "true",
-                            "y" => y = v.parse().unwrap_or(256),
-                            "seed" => seed = v.parse().unwrap_or(0),
-                            "x" => x = v.parse().unwrap_or(0),
-                            "z" => z = v.parse().unwrap_or(0),
-                            "area" => area = v.parse().unwrap_or(0),
-                            "dims" => {
-                                if let Some((ws, hs)) = v.split_once('x') {
-                                    w = ws.parse().unwrap_or(0);
-                                    h = hs.parse().unwrap_or(0);
-                                }
-                            }
-                            "t" => t = v.trim_end_matches('s').parse().unwrap_or(0.0),
-                            _ => {}
-                        }
-                    }
-                }
-                if area == 0 {
-                    continue;
-                }
-                detected_large = lb;
-                if let Some(spec) = find_biome(slug) {
-                    let wr = spec.wr_target(lb, is_orig);
-                    let key = (spec.slug.to_string(), lb, is_orig);
-                    let replace = best_map.get(&key).map_or(true, |old| area > old.area);
-                    if replace {
-                        best_map.insert(
-                            key,
-                            RecordedFind {
-                                biome_slug: spec.slug.to_string(),
-                                biome_name: spec.name.to_string(),
-                                large_biomes: lb,
-                                is_origin: is_orig,
-                                is_wr: area > wr,
-                                area,
-                                wr_target: wr,
-                                pct: 100.0 * (area as f64) / (wr.max(1) as f64),
-                                seed,
-                                x,
-                                z,
-                                y,
-                                width: w,
-                                height: h,
-                                found_at_secs: t,
-                            },
-                        );
-                    }
-                }
-            } else if trimmed.contains("seed=") && trimmed.contains("area=") {
-                // ULB log line format
+            if let Some(f) = parse_log_line(line) {
+                detected_large = f.large;
+                keep(&ALL_BIOMES[f.bidx], f.large, f.origin, f.area, f.seed, (f.x, f.z, f.y), (f.width, f.height), f.t);
+            } else if let (Some((seed, x, z, area, w, h)), Some(spec)) = (parse_hit_line(line), find_biome("mushroom_fields")) {
                 is_ulb = true;
-                let mut seed = 0i64;
-                let mut x = 0i64;
-                let mut z = 0i64;
-                let mut area = 0u64;
-                for tok in trimmed.split_whitespace() {
-                    if let Some((k, v)) = tok.split_once('=') {
-                        match k {
-                            "seed" => seed = v.parse().unwrap_or(0),
-                            "x" => x = v.parse().unwrap_or(0),
-                            "z" => z = v.parse().unwrap_or(0),
-                            "area" => area = v.parse().unwrap_or(0),
-                            _ => {}
-                        }
-                    }
-                }
-                if area > 0 {
-                    let spec = find_biome("mushroom_fields").unwrap();
-                    let wr = spec.wr_lb;
-                    let key = ("mushroom_fields".to_string(), true, false);
-                    if best_map.get(&key).map_or(true, |old| area > old.area) {
-                        best_map.insert(
-                            key,
-                            RecordedFind {
-                                biome_slug: "mushroom_fields".to_string(),
-                                biome_name: "Mushroom Fields".to_string(),
-                                large_biomes: true,
-                                is_origin: false,
-                                is_wr: area > wr,
-                                area,
-                                wr_target: wr,
-                                pct: 100.0 * (area as f64) / (wr.max(1) as f64),
-                                seed,
-                                x,
-                                z,
-                                y: 256,
-                                width: 0,
-                                height: 0,
-                                found_at_secs: 0.0,
-                            },
-                        );
-                    }
-                }
+                keep(spec, true, false, area, seed, (x, z, 256), (w, h), 0.0);
             }
         }
 

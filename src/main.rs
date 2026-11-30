@@ -31,7 +31,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use crate::biomes::{find_biome, print_biome_catalog, BiomeSpec};
 use crate::crt::{dedup_candidates, process_crunchy_seed, process_gpu_a_hits, SearchConfig, SeedScratch, StageCounters};
 use crate::engine_control::SearchScope;
-use crate::mc_verify::{biome_at_quart, init_mc_lut, measure_exact, measure_exact_bounded, DIM_NETHER, DIM_OVERWORLD};
+use crate::mc_verify::{biome_at_quart, init_mc_lut, measure_exact, DIM_NETHER, DIM_OVERWORLD};
 use crate::rng::{check_seed_l2_scalar, seed_l2_score};
 use crate::ulb_crt::UlbConfig;
 use crate::verifier::{load_ulb_records, measure_exact_ulb, verify_exact_island, EXTENDED_WRS, KNOWN_WRS};
@@ -110,7 +110,7 @@ USAGE:
   mycelium ulb profile [OPTIONS]   Hardware-timed per-kernel GPU breakdown & funnel pass rates
   mycelium ulb measure <seed> <x> <z>
                                    Exact 1:4 ULB flood-fill measurement (cubiomes/MC 1.18-26.3 parity)
-  mycelium ulb audit [tsv]         Print 40-record ULB anatomy table (default: ulb_records.tsv)
+  mycelium ulb audit [tsv]         Print 40-record ULB anatomy table (default: built-in ulb_records.tsv)
 
 OPTIONS:
   --gpus <all|0,1,...>         OpenCL GPU indices to use (default: all)
@@ -281,7 +281,7 @@ fn cmd_verify() -> Result<(), String> {
     for &(slug, seed, x, z, expected) in multi_checks {
         let spec = biome_or_die(slug);
         let t0 = Instant::now();
-        let area = measure_exact(seed as u64, false, spec.dim, spec.id, spec.sample_y, x, z, 20_000_000).map_or(0, |h| h.area_blocks);
+        let area = measure_exact(seed as u64, false, spec.dim, spec.id, spec.sample_y, x, z, 20_000_000, false, None).map_or(0, |h| h.area_blocks);
         let pct_err = (area as f64 - expected as f64).abs() / expected as f64 * 100.0;
         all_pass &= pct_err <= 0.1;
         println!(
@@ -313,7 +313,7 @@ fn cmd_measure(args: &[String]) -> Result<(), String> {
     let bid = biome_at_quart(seed, large, dim, x >> 2, y >> 2, z >> 2);
     let bname = biomes::find_biome_by_id(bid).map_or("unknown", |b| b.name);
     let max_cells = if large { 250_000_000 } else { 30_000_000 };
-    match measure_exact_bounded(seed, large, dim, bid, y, x, z, max_cells, bounded) {
+    match measure_exact(seed, large, dim, bid, y, x, z, max_cells, bounded, None) {
         Some(hit) => println!(
             "Biome: {} (id={}) {} | Y={} | Seed={} | Pos=({},{}) | 1:4 Size: {} | Blocks^2: {} ({:.3}m) | Dims={}x{} | {:.2}s",
             bname, bid, if large { "LB" } else { "SB" }, y, seed as i64, hit.block_x, hit.block_z, hit.area_blocks / 16,
@@ -354,7 +354,7 @@ fn cmd_audit_sites(args: &[String]) -> Result<(), String> {
         let minimum = wr.div_ceil(7);
         let accepted = area >= minimum;
         let measured = if exact && accepted {
-            measure_exact(seed as u64, large, spec.dim, spec.id, y, bx, bz, 200_000_000).map_or("0".into(), |h| h.area_blocks.to_string())
+            measure_exact(seed as u64, large, spec.dim, spec.id, y, bx, bz, 200_000_000, false, None).map_or("0".into(), |h| h.area_blocks.to_string())
         } else {
             "-".into()
         };
@@ -404,7 +404,7 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
     let mut cfg = SearchConfig::wr_default(large, true);
     cfg.q_max = q_max.unwrap_or(cfg.q_max);
     println!("=== BENCH 1: Pure Rust + GOLDEN AVX-512 CPU ({} threads, {:.1}s, q_max={}) ===", threads, secs, cfg.q_max);
-    cpu_engine::run_cpu_hunt(cfg.clone(), 123456789, threads, Some(secs), None);
+    cpu_engine::run_cpu_hunt(cfg, 123456789, threads, Some(secs), None)?;
     match cl::first_gpu() {
         Ok(dev) => {
             println!("\n=== BENCH 2: RTX OpenCL GPU + AVX-512 Hybrid ({}, {:.1}s, q_max={}) ===", dev, secs, cfg.q_max);
@@ -582,7 +582,7 @@ fn cmd_hunt(args: &[String]) -> Result<(), String> {
         if use_gpu {
             gpu_mushroom::run_gpu_hunt(cfg, start, threads, secs, out).map_err(|e| format!("GPU error: {e}"))?;
         } else {
-            let finds = cpu_engine::run_cpu_hunt(cfg, start, threads, secs, out);
+            let finds = cpu_engine::run_cpu_hunt(cfg, start, threads, secs, out)?;
             println!("CPU hunt finished. Verified finds: {}", finds.len());
         }
         return Ok(());
@@ -695,10 +695,7 @@ fn cmd_ulb(args: &[String]) -> Result<(), String> {
             }
             return Ok(());
         }
-        "audit" => {
-            ulb_audit::run_ulb_audit(rest.first().map_or("ulb_records.tsv", String::as_str));
-            return Ok(());
-        }
+        "audit" => return ulb_audit::run_ulb_audit(rest.first().map(String::as_str)),
         "hunt" | "verify" | "profile" => {}
         other => {
             println!("{ULB_USAGE}");

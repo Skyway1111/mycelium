@@ -216,8 +216,13 @@ pub struct UlbRecord {
 pub const ULB_RECORDS_TSV: &str = include_str!("../ulb_records.tsv");
 
 pub fn load_ulb_records() -> Vec<UlbRecord> {
+    parse_ulb_records(ULB_RECORDS_TSV)
+}
+
+/// `rank seed x z area` rows (malformed lines skipped).
+pub fn parse_ulb_records(tsv: &str) -> Vec<UlbRecord> {
     let mut out = Vec::with_capacity(40);
-    for line in ULB_RECORDS_TSV.lines() {
+    for line in tsv.lines() {
         let p: Vec<&str> = line.split_whitespace().collect();
         if p.len() < 5 {
             continue;
