@@ -1,0 +1,89 @@
+{
+  "stable_six": 18432,
+  "stable_seven": 411648,
+  "native_top_flat": {
+    "bits": 7,
+    "good": 512000,
+    "triples": 2097152,
+    "energy": "125/512"
+  },
+  "stable_ten": 414418944,
+  "total_ten": 1073741824,
+  "failure_per_block": "202353/524288",
+  "energy_exponent": 0.07035900938811149,
+  "phase_identities": 13116,
+  "matrices": [
+    {
+      "n": 64,
+      "singles": 0,
+      "old_low_max": 0,
+      "old_high_max": 6,
+      "balanced_cut": "9",
+      "log_time": "55"
+    },
+    {
+      "n": 64,
+      "singles": 2,
+      "old_low_max": 4,
+      "old_high_max": 6,
+      "balanced_cut": "17/2",
+      "log_time": "107/2"
+    },
+    {
+      "n": 64,
+      "interior": 2,
+      "old_low_max": 0,
+      "old_high_max": 0,
+      "balanced_cut": "7",
+      "log_time": "55"
+    },
+    {
+      "n": 128,
+      "singles": 0,
+      "old_low_max": 0,
+      "old_high_max": 12,
+      "balanced_cut": "18",
+      "log_time": "110"
+    },
+    {
+      "n": 128,
+      "singles": 4,
+      "old_low_max": 8,
+      "old_high_max": 12,
+      "balanced_cut": "17",
+      "log_time": "107"
+    },
+    {
+      "n": 128,
+      "interior": 4,
+      "old_low_max": 0,
+      "old_high_max": 0,
+      "balanced_cut": "14",
+      "log_time": "110"
+    },
+    {
+      "n": 256,
+      "singles": 0,
+      "old_low_max": 0,
+      "old_high_max": 24,
+      "balanced_cut": "36",
+      "log_time": "220"
+    },
+    {
+      "n": 256,
+      "singles": 8,
+      "old_low_max": 16,
+      "old_high_max": 24,
+      "balanced_cut": "34",
+      "log_time": "214"
+    },
+    {
+      "n": 256,
+      "interior": 8,
+      "old_low_max": 0,
+      "old_high_max": 0,
+      "balanced_cut": "28",
+      "log_time": "220"
+    }
+  ]
+}

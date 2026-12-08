@@ -1,0 +1,15 @@
+left,right,previous_catalogue_hit
+001,010,None
+0001,0010,None
+01,001,None
+01,010,None
+01,100,None
+01,011,None
+01,101,None
+01,110,None
+10,001,None
+10,010,None
+10,100,None
+10,011,None
+10,101,None
+10,110,None

@@ -1,0 +1,8 @@
+{"monomials": 84, "positive": 80, "maximum": 2430}
+{"r": 2, "rotation_tests": 64, "tensor_pairs": 16, "tensor_edges": 12, "trie_answers": 5}
+{"r": 3, "rotation_tests": 512, "tensor_pairs": 256, "tensor_edges": 144, "trie_answers": 12}
+{"r": 4, "rotation_tests": 4096, "tensor_pairs": 4096, "tensor_edges": 1728, "trie_answers": 58}
+{"r": 5, "rotation_tests": 1000, "tensor_pairs": 6400, "tensor_edges": 2018}
+{"r": 6, "rotation_tests": 1000, "tensor_pairs": 6400, "tensor_edges": 1566}
+{"r": 7, "rotation_tests": 1000, "tensor_pairs": 6400, "tensor_edges": 1198}
+{"r": 8, "rotation_tests": 1000, "tensor_pairs": 6400, "tensor_edges": 940}

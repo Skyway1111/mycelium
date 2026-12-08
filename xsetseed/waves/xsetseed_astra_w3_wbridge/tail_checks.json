@@ -1,0 +1,210 @@
+[
+ {
+  "n": 12,
+  "left": 3,
+  "right": 7,
+  "rows": [
+   6,
+   9
+  ],
+  "free": "0xfff",
+  "base": "0x0",
+  "actual": 1132,
+  "upper": 1248
+ },
+ {
+  "n": 13,
+  "left": 4,
+  "right": 7,
+  "rows": [
+   6,
+   9
+  ],
+  "free": "0x1fff",
+  "base": "0x0",
+  "actual": 3015,
+  "upper": 3028
+ },
+ {
+  "n": 14,
+  "left": 4,
+  "right": 8,
+  "rows": [
+   6,
+   9
+  ],
+  "free": "0x3fff",
+  "base": "0x0",
+  "actual": 3560,
+  "upper": 3788
+ },
+ {
+  "n": 15,
+  "left": 4,
+  "right": 9,
+  "rows": [
+   6,
+   9
+  ],
+  "free": "0x7fff",
+  "base": "0x0",
+  "actual": 7851,
+  "upper": 8344
+ },
+ {
+  "n": 16,
+  "left": 4,
+  "right": 10,
+  "rows": [
+   6,
+   9
+  ],
+  "free": "0xffff",
+  "base": "0x0",
+  "actual": 7346,
+  "upper": 8328
+ },
+ {
+  "n": 17,
+  "left": 5,
+  "right": 10,
+  "rows": [
+   6,
+   9
+  ],
+  "free": "0x1ffff",
+  "base": "0x0",
+  "actual": 20559,
+  "upper": 21488
+ },
+ {
+  "n": 18,
+  "left": 5,
+  "right": 11,
+  "rows": [
+   6,
+   9
+  ],
+  "free": "0x3ffff",
+  "base": "0x0",
+  "actual": 40132,
+  "upper": 42880
+ },
+ {
+  "n": 19,
+  "left": 5,
+  "right": 12,
+  "rows": [
+   6,
+   9
+  ],
+  "free": "0x7ffff",
+  "base": "0x0",
+  "actual": 55897,
+  "upper": 59200
+ },
+ {
+  "n": 20,
+  "left": 5,
+  "right": 13,
+  "rows": [
+   6,
+   9
+  ],
+  "free": "0xfffff",
+  "base": "0x0",
+  "actual": 115562,
+  "upper": 124864
+ },
+ {
+  "n": 21,
+  "left": 6,
+  "right": 13,
+  "rows": [
+   6,
+   9
+  ],
+  "free": "0x1fffff",
+  "base": "0x0",
+  "actual": 145658,
+  "upper": 149360
+ },
+ {
+  "n": 22,
+  "left": 6,
+  "right": 14,
+  "rows": [
+   6,
+   9
+  ],
+  "free": "0x3fffff",
+  "base": "0x0",
+  "actual": 243280,
+  "upper": 247808
+ },
+ {
+  "n": 23,
+  "left": 6,
+  "right": 15,
+  "rows": [
+   6,
+   9
+  ],
+  "free": "0x7fffff",
+  "base": "0x0",
+  "actual": 480994,
+  "upper": 521984
+ },
+ {
+  "n": 24,
+  "left": 6,
+  "right": 16,
+  "rows": [
+   6,
+   9
+  ],
+  "free": "0xffffff",
+  "base": "0x0",
+  "actual": 1063628,
+  "upper": 1181632
+ },
+ {
+  "n": 28,
+  "left": 7,
+  "right": 19,
+  "rows": [
+   6,
+   9
+  ],
+  "free": "0xfffffff",
+  "base": "0x0",
+  "actual": 8516950,
+  "upper": 9422208
+ },
+ {
+  "n": 64,
+  "left": 16,
+  "right": 46,
+  "rows": [
+   6,
+   9
+  ],
+  "free": "0xc01ec1012410e60",
+  "base": "0xf398034d01a0519d",
+  "actual": 127989,
+  "upper": 131072
+ },
+ {
+  "n": 64,
+  "left": 16,
+  "right": 46,
+  "rows": [
+   6,
+   9
+  ],
+  "free": "0x3018290b08104453",
+  "base": "0x4a4d6d0766f212c",
+  "actual": 262144,
+  "upper": 262144
+ }
+]

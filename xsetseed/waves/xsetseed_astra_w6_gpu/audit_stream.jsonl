@@ -1,0 +1,5 @@
+{"k":5,"plantings":2097152,"misses":0,"scalar_pair_masks":0,"mask_errors":0}
+{"k":6,"plantings":2097152,"misses":0,"scalar_pair_masks":67108864,"mask_errors":0}
+{"k":7,"plantings":2097152,"misses":0,"scalar_pair_masks":0,"mask_errors":0}
+{"k":8,"plantings":2097152,"misses":0,"scalar_pair_masks":0,"mask_errors":0}
+{"permuted_hits_expected":64,"permuted_set_mismatch":0,"dense_queue_expected":131072,"dense_queue_hits":131072}

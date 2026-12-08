@@ -1,0 +1,10 @@
+L,patterns,identity_hits,surviving_strides,one_dimensional_kernels_priced,kernel_hits,min_projected_incidence
+1,4,0,0,0,0,0
+2,16,0,0,0,0,0
+3,64,0,0,0,0,0
+4,256,0,0,0,0,0
+5,1024,0,0,0,0,0
+6,4096,0,0,0,0,0
+7,16384,0,0,0,0,0
+8,65536,0,0,0,0,0
+9,262144,0,32,16352,0,6146

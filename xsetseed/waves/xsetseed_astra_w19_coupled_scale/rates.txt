@@ -1,0 +1,22 @@
+upper strip slopes alpha0, alpha1, beta1 0.3062688941 0.2557261886 0.4885476227
+previous fixed 3 and strict gain 0.3067437799 0.0004748857
+cyclic j/n where upper boundary takes over 0.2170878542
+fold upper half K1, top 8T K2 0.5501263940 cutoff 8.1598837349
+saddle dimension/T 20.0949419654
+chain e eta z E/d 129/4 9/4 541/125 0.5427236375
+chain e eta z E/d 34 3/2 549/125 0.5487684911
+chain e eta z E/d 35 1 549/125 0.5487684911
+chain e eta z E/d 36 1/2 549/125 0.5487684911
+chain e eta z E/d 37 0 549/125 0.5487684911
+chain e eta z E/d 371/10 0 4403/1000 0.5526251830
+chain arbitrary top-bit cutoff 37.1619672629
+two and three lane discounts 0.2793513730 0.0585263850
+three-run witness bound and sufficient index overhead 56.3368027367 0.0931171243
+limiting hB,hA,r,w 1.2876816767 10.2522952895 5.5193071864 29.2403464067
+w=29.2T first, second, total 56.4897862219 56.4268420187 56.4897862219
+global digit w h extra E 30 16 0 56.4136779839
+global digit w h extra E 301/10 33/2 0 56.4740022974
+global digit w h extra E 61/2 39/2 51/10 56.4359481784
+global digit w h extra E 3053/100 98/5 26/5 56.4680130411
+simple global cutoff h,w 16.6313444819 30.1313444819
+coupled global cutoff h,extra,w 19.8758972085 5.5827351942 30.5845296114

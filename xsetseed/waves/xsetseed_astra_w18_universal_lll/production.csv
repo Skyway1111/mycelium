@@ -1,0 +1,5 @@
+method,matrix,target,n,span,raw_bits,shared_bits,reference_points,records,physical_checks,solutions
+baseline,dense,plant,64,17,8,0,131072,1024,89428,1
+prod-rational,singular,plant,64,17,8,0,131072,14473,131072,1
+prod-three,shared,plant,64,15,5,5,32768,32768,96,1
+prod-four,dense,plant,64,15,5,0,32768,32768,21,1

@@ -1,0 +1,66 @@
+[
+ {
+  "order": "lsb",
+  "n": 12,
+  "mask": 63,
+  "prefixes": 4096,
+  "states": 4096,
+  "seconds": 1.5471e-05
+ },
+ {
+  "order": "ends",
+  "n": 12,
+  "mask": 3591,
+  "prefixes": 2048,
+  "states": 1024,
+  "seconds": 1.036e-05
+ },
+ {
+  "order": "lsb",
+  "n": 16,
+  "mask": 255,
+  "prefixes": 32768,
+  "states": 16384,
+  "seconds": 0.000168374
+ },
+ {
+  "order": "ends",
+  "n": 16,
+  "mask": 61455,
+  "prefixes": 65536,
+  "states": 32768,
+  "seconds": 0.000159253
+ },
+ {
+  "order": "lsb",
+  "n": 20,
+  "mask": 1023,
+  "prefixes": 524288,
+  "states": 262144,
+  "seconds": 0.00243628
+ },
+ {
+  "order": "ends",
+  "n": 20,
+  "mask": 1015839,
+  "prefixes": 1048576,
+  "states": 262144,
+  "seconds": 0.00221144
+ },
+ {
+  "order": "lsb",
+  "n": 24,
+  "mask": 4095,
+  "prefixes": 8388608,
+  "states": 4194304,
+  "seconds": 0.0473244
+ },
+ {
+  "order": "ends",
+  "n": 24,
+  "mask": 16515135,
+  "prefixes": 4194304,
+  "states": 4194304,
+  "seconds": 0.0423158
+ }
+]

@@ -1,0 +1,5 @@
+1 3 optimum=1
+2 6 optimum=1
+3 20 optimum=1
+4 168 optimum=1
+5 7581 optimum=1

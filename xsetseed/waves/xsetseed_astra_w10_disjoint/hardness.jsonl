@@ -1,0 +1,16 @@
+{"test": "joint", "n": 64, "k": 10, "d": 1, "pairs": 4, "positive": 3, "raw_completion_sweep": true}
+{"test": "joint", "n": 128, "k": 20, "d": 2, "pairs": 16, "positive": 9, "raw_completion_sweep": false}
+{"test": "joint", "n": 192, "k": 30, "d": 3, "pairs": 64, "positive": 27, "raw_completion_sweep": false}
+{"test": "joint", "n": 256, "k": 40, "d": 4, "pairs": 256, "positive": 81, "raw_completion_sweep": false}
+{"test": "joint", "n": 384, "k": 60, "d": 6, "pairs": 4096, "positive": 729, "raw_completion_sweep": false}
+{"test": "joint", "n": 512, "k": 80, "d": 8, "pairs": 65536, "positive": 6561, "raw_completion_sweep": false}
+{"test": "native_separation", "family": "production", "n": 64, "k": 10, "d": 3, "ell": "9473516644/17179869183", "bounds": [0, 0, 0], "pairs": 64, "positive": 27}
+{"test": "native_separation", "family": "denominator", "n": 64, "k": 10, "d": 3, "ell": "65/1023", "bounds": [0, 0, 0], "pairs": 64, "positive": 27}
+{"test": "carry_rank", "n": 64, "k": 10, "blocks": 3, "raw_bits": 54, "cleared_bits": 34, "certified_rank": 21, "local": [0, 6, 27, 33, 63, 69, 84, 90]}
+{"test": "carry_rank", "n": 128, "k": 20, "blocks": 6, "raw_bits": 108, "cleared_bits": 68, "certified_rank": 42, "local": [0, 6, 27, 33, 63, 69, 84, 90]}
+{"test": "carry_rank", "n": 192, "k": 30, "blocks": 10, "raw_bits": 162, "cleared_bits": 102, "certified_rank": 70, "local": [0, 6, 27, 33, 63, 69, 84, 90]}
+{"test": "carry_rank", "n": 384, "k": 60, "blocks": 20, "raw_bits": 324, "cleared_bits": 204, "certified_rank": 140, "local": [0, 6, 27, 33, 63, 69, 84, 90]}
+{"test": "carry_rank", "n": 768, "k": 120, "blocks": 40, "raw_bits": 648, "cleared_bits": 408, "certified_rank": 280, "local": [0, 6, 27, 33, 63, 69, 84, 90]}
+{"test": "capacity", "n": 64, "k": 9, "d": 19, "N": 512, "description_bits": [1292, 2624], "deficit": [3657, 2325]}
+{"test": "capacity", "n": 64, "k": 10, "d": 21, "N": 1024, "description_bits": [1380, 2880], "deficit": [9674, 8174]}
+{"test": "capacity", "n": 64, "k": 11, "d": 23, "N": 2048, "description_bits": [1464, 3136], "deficit": [22859, 21187]}

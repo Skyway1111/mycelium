@@ -1,0 +1,26 @@
+{
+ "n": 12,
+ "distinct": 744,
+ "mask": "0x17",
+ "one_branch_sum": 0,
+ "one_branch_seconds": 0.0008250470127677545,
+ "top_asymmetric_example": "0x21",
+ "raw_widths": [
+  1,
+  4,
+  7,
+  13,
+  19,
+  8
+ ],
+ "min_widths": [
+  1,
+  3,
+  4,
+  5,
+  5,
+  3
+ ],
+ "build_seconds": 0.004815310996491462,
+ "slice_sum": 744
+}

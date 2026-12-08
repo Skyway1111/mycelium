@@ -1,0 +1,13 @@
+{"n":12,"k":8,"cut":3,"dictionary_rows":5,"row_words":1,"index_slots":32,"prefix_support":[1,2,4,8,16,32,64,127,127]}
+{"n":13,"k":9,"cut":3,"dictionary_rows":5,"row_words":1,"index_slots":64,"prefix_support":[1,2,4,8,16,32,64,128,239,287]}
+{"n":14,"k":9,"cut":3,"dictionary_rows":5,"row_words":1,"index_slots":64,"prefix_support":[1,2,4,8,16,32,64,128,255,255]}
+{"n":15,"k":10,"cut":4,"dictionary_rows":6,"row_words":1,"index_slots":64,"prefix_support":[1,2,4,8,16,32,64,128,256,495,591]}
+{"n":16,"k":10,"cut":4,"dictionary_rows":6,"row_words":1,"index_slots":64,"prefix_support":[1,2,4,8,16,32,64,128,256,407,407]}
+{"n":17,"k":11,"cut":4,"dictionary_rows":8,"row_words":1,"index_slots":128,"prefix_support":[1,2,4,8,16,32,64,128,256,512,998,1110]}
+{"n":18,"k":12,"cut":5,"dictionary_rows":10,"row_words":1,"index_slots":128,"prefix_support":[1,2,4,8,16,32,64,128,256,512,896,1779,1978]}
+{"n":19,"k":12,"cut":5,"dictionary_rows":7,"row_words":1,"index_slots":128,"prefix_support":[1,2,4,8,16,32,64,128,256,512,1024,1973,2125]}
+{"n":20,"k":13,"cut":5,"dictionary_rows":13,"row_words":1,"index_slots":256,"prefix_support":[1,2,4,8,16,32,64,128,256,512,1024,1792,3495,4428]}
+{"n":21,"k":13,"cut":5,"dictionary_rows":6,"row_words":1,"index_slots":256,"prefix_support":[1,2,4,8,16,32,64,128,256,512,1024,2048,3743,4511]}
+{"n":22,"k":14,"cut":6,"dictionary_rows":18,"row_words":1,"index_slots":256,"prefix_support":[1,2,4,8,16,32,64,128,256,512,1024,2048,3072,5791,7582]}
+{"n":23,"k":14,"cut":6,"dictionary_rows":6,"row_words":1,"index_slots":256,"prefix_support":[1,2,4,8,16,32,64,128,256,512,1024,2048,4096,7935,8703]}
+{"n":24,"k":15,"cut":6,"dictionary_rows":15,"row_words":1,"index_slots":512,"prefix_support":[1,2,4,8,16,32,64,128,256,512,1024,2048,4096,6832,13407,15582]}

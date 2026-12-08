@@ -1,0 +1,25 @@
+{"test": "mod15", "n": 12, "k": 5, "d": 1, "pairs": 4, "positives": 3, "positive_weight_at_least_15": 0, "certified_pairs": 4}
+{"test": "mod15", "n": 13, "k": 5, "d": 1, "pairs": 4, "positives": 3, "positive_weight_at_least_15": 0, "certified_pairs": 4}
+{"test": "mod15", "n": 14, "k": 6, "d": 1, "pairs": 4, "positives": 3, "positive_weight_at_least_15": 0, "certified_pairs": 4}
+{"test": "mod15", "n": 15, "k": 6, "d": 1, "pairs": 4, "positives": 3, "positive_weight_at_least_15": 0, "certified_pairs": 4}
+{"test": "mod15", "n": 16, "k": 7, "d": 2, "pairs": 16, "positives": 9, "positive_weight_at_least_15": 0, "certified_pairs": 16}
+{"test": "mod15", "n": 17, "k": 7, "d": 2, "pairs": 16, "positives": 9, "positive_weight_at_least_15": 0, "certified_pairs": 16}
+{"test": "mod15", "n": 18, "k": 8, "d": 2, "pairs": 16, "positives": 9, "positive_weight_at_least_15": 0, "certified_pairs": 16}
+{"test": "mod15", "n": 19, "k": 8, "d": 2, "pairs": 16, "positives": 9, "positive_weight_at_least_15": 0, "certified_pairs": 16}
+{"test": "mod15", "n": 20, "k": 8, "d": 2, "pairs": 16, "positives": 9, "positive_weight_at_least_15": 0, "certified_pairs": 16}
+{"test": "mod15", "n": 21, "k": 9, "d": 2, "pairs": 16, "positives": 9, "positive_weight_at_least_15": 0, "certified_pairs": 16}
+{"test": "mod15", "n": 22, "k": 9, "d": 2, "pairs": 16, "positives": 9, "positive_weight_at_least_15": 0, "certified_pairs": 16}
+{"test": "mod15", "n": 23, "k": 10, "d": 2, "pairs": 16, "positives": 9, "positive_weight_at_least_15": 0, "certified_pairs": 16}
+{"test": "mod15", "n": 24, "k": 10, "d": 2, "pairs": 16, "positives": 9, "positive_weight_at_least_15": 0, "certified_pairs": 16}
+{"test": "mod15", "n": 64, "k": 27, "d": 7, "pairs": 16384, "positives": 2187, "positive_weight_at_least_15": 0, "certified_pairs": 16384}
+{"test": "mod15", "n": 96, "k": 41, "d": 10, "pairs": 8544, "positives": 504, "positive_weight_at_least_15": 0, "certified_pairs": 1048576}
+{"test": "mod15", "n": 128, "k": 54, "d": 13, "pairs": 8640, "positives": 241, "positive_weight_at_least_15": 0, "certified_pairs": 67108864}
+{"test": "mod15", "n": 160, "k": 68, "d": 16, "pairs": 8736, "positives": 142, "positive_weight_at_least_15": 32, "certified_pairs": 4294967296}
+{"test": "mod15", "n": 320, "k": 135, "d": 31, "pairs": 9216, "positives": 117, "positive_weight_at_least_15": 84, "certified_pairs": 4611686018427387904}
+{"test": "field_ranks", "d": 16, "ranks": {"2": 65520, "3": 65519, "5": 65519}}
+{"test": "square", "n": 64, "k": 9, "h": 9, "d": 3, "inv1": 31489458901606399, "stride": 6755238909942169599, "min_false_distance_bound": 4380833083392, "min_same_side_gap": 48384549240566, "W": 34359738366, "completions_per_side": 32768, "tested": 4096, "positives": 1728}
+{"test": "alternating", "n": 64, "k": 9, "points_per_side": 262144, "minimum_cross_distance": 35047201569794, "W": 34359738366, "pairs": 0, "empty_intervals_required": 262144}
+{"test": "square", "n": 64, "k": 10, "h": 10, "d": 3, "inv1": 31489458901606399, "stride": 12600991500415795199, "min_false_distance_bound": 2181541359612, "min_same_side_gap": 13196146818342, "W": 34359738366, "completions_per_side": 65536, "tested": 4096, "positives": 1728}
+{"test": "alternating", "n": 64, "k": 10, "points_per_side": 1048576, "minimum_cross_distance": 8658788285441, "W": 34359738366, "pairs": 0, "empty_intervals_required": 1048576}
+{"test": "square", "n": 64, "k": 11, "h": 10, "d": 3, "inv1": 31489458901606399, "stride": 12600991500415795199, "min_false_distance_bound": 1081895497722, "min_same_side_gap": 5498427555474, "W": 34359738366, "completions_per_side": 131072, "tested": 4096, "positives": 1728}
+{"test": "alternating", "n": 64, "k": 11, "points_per_side": 4194304, "minimum_cross_distance": 2061651409921, "W": 34359738366, "pairs": 0, "empty_intervals_required": 4194304}

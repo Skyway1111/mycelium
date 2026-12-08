@@ -1,0 +1,63 @@
+[
+  {
+    "n": 16,
+    "rank_L": 16,
+    "rank_H": 6,
+    "rank_M": 16,
+    "target": "0xeb82",
+    "side": "L",
+    "candidate_count": 64,
+    "all_seeds": [
+      "0xb777"
+    ],
+    "seconds_projected": 0.00011906299914699048,
+    "seconds_brute": 0.0029320800094865263,
+    "speed_ratio": 24.626290539403396
+  },
+  {
+    "n": 20,
+    "rank_L": 20,
+    "rank_H": 8,
+    "rank_M": 20,
+    "target": "0xc53d7",
+    "side": "L",
+    "candidate_count": 256,
+    "all_seeds": [
+      "0x3fe1c",
+      "0x92c43",
+      "0x948de"
+    ],
+    "seconds_projected": 0.00015006298781372607,
+    "seconds_brute": 0.03530150699953083,
+    "speed_ratio": 235.244596378094
+  },
+  {
+    "n": 24,
+    "rank_L": 24,
+    "rank_H": 10,
+    "rank_M": 24,
+    "target": "0xfdfb47",
+    "side": "L",
+    "candidate_count": 1024,
+    "all_seeds": [
+      "0xdb7835",
+      "0xfe23f3"
+    ],
+    "seconds_projected": 0.00021237500186543912,
+    "seconds_brute": 0.554567038998357,
+    "speed_ratio": 2611.2632566319216
+  },
+  {
+    "n": 64,
+    "rank_L": 64,
+    "rank_H": 14,
+    "rank_M": 64,
+    "target": "0x127b87d3de7df40e",
+    "side": "L",
+    "candidate_count": 16384,
+    "all_seeds": [
+      "0x85a4b44ee1a8da96"
+    ],
+    "seconds_projected": 0.0015801319968886673
+  }
+]

@@ -1,0 +1,7 @@
+{"n":64,"beta":1,"R_count":2,"interval_axes":4098,"joined_axes":1310,"nodes":853068,"setup_s":0.0502559,"query_s":0.367028,"brute_s":0,"u":[]}
+{"n":64,"beta":2,"R_count":2,"interval_axes":4096,"joined_axes":1026,"nodes":771018,"setup_s":0.0502559,"query_s":0.33545,"brute_s":0,"u":[]}
+{"n":64,"beta":4,"R_count":2,"interval_axes":4096,"joined_axes":1103,"nodes":1131352,"setup_s":0.0502559,"query_s":0.482858,"brute_s":0,"u":[]}
+{"n":64,"beta":8,"R_count":2,"interval_axes":4097,"joined_axes":967,"nodes":1162918,"setup_s":0.0502559,"query_s":0.487207,"brute_s":0,"u":[6276206748780084574,10990541274954494963]}
+{"n":64,"beta":16,"R_count":2,"interval_axes":4095,"joined_axes":1127,"nodes":1173740,"setup_s":0.0502559,"query_s":0.495398,"brute_s":0,"u":[5155638479493117378,5164891969343862210,12747363657056084209]}
+{"n":64,"beta":3,"R_count":4,"interval_axes":8196,"joined_axes":2492,"nodes":1332958,"setup_s":0.0502559,"query_s":0.644117,"brute_s":0,"u":[]}
+{"n":64,"beta":5,"R_count":4,"interval_axes":8193,"joined_axes":2531,"nodes":1000788,"setup_s":0.0502559,"query_s":0.445697,"brute_s":0,"u":[]}

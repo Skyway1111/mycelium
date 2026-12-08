@@ -1,0 +1,26 @@
+{
+ "n": 20,
+ "fixed": 0,
+ "shape": [
+  1024,
+  1024
+ ],
+ "distinct_row_col": [
+  228,
+  202
+ ],
+ "ranks": {
+  "3": 177,
+  "65521": 177
+ },
+ "real_upper": 177,
+ "integer_nullvectors": 4,
+ "approx": {
+  "0.5": 29,
+  "0.1": 119,
+  "0.01": 166
+ },
+ "gaussian_dimension": 59,
+ "gaussian_error": 0.47369839765491056,
+ "rank_seconds": 1.0680199970083777
+}

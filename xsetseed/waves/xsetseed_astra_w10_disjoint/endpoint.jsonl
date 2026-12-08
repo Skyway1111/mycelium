@@ -1,0 +1,9 @@
+{"test": "exact mean bound", "n": 64, "k": 15, "lower_numerator": 8876621127410787276879463713, "lower_denominator": 73014444029}
+{"test": "sparse full-word sweep", "n": 64, "k": 15, "trial": 0, "I": 8186433506447056013, "G": 1485881872823628876, "pairs": 256, "positive": 104}
+{"test": "sparse full-word sweep", "n": 64, "k": 15, "trial": 1, "I": 4903203223637991305, "G": 10588442725061195621, "pairs": 256, "positive": 92}
+{"test": "sparse full-word sweep", "n": 64, "k": 15, "trial": 2, "I": 15080991113393266687, "G": 10295467077905652188, "pairs": 256, "positive": 99}
+{"test": "sparse full-word sweep", "n": 64, "k": 15, "trial": 3, "I": 7444457128319333423, "G": 8444244841106954850, "pairs": 256, "positive": 100}
+{"test": "sparse full-word sweep", "n": 64, "k": 15, "trial": 4, "I": 15482072976764541495, "G": 10155820833444596701, "pairs": 256, "positive": 105}
+{"test": "sparse full-word sweep", "n": 64, "k": 15, "trial": 5, "I": 7269887872976865435, "G": 15768712433616035685, "pairs": 256, "positive": 91}
+{"test": "sparse full-word sweep", "n": 64, "k": 15, "trial": 6, "I": 2445335444547703887, "G": 6206623191433547452, "pairs": 256, "positive": 100}
+{"test": "sparse full-word sweep", "n": 64, "k": 15, "trial": 7, "I": 16109673629988072551, "G": 3212181531957158038, "pairs": 256, "positive": 114}

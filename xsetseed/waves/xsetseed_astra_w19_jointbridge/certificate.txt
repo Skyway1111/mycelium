@@ -1,0 +1,18 @@
+scalar dual weights 5 3 1 1 2, cliff 5/2+4x+3g
+independent digits g<=45/4, 2g+tau<=49/2, measure deficit>=59/2
+joint normalized entropy<=93/2, gap>=15/2
+scalar build 1129/20 candidates 282/5 deficit 8
+rank-conditioned build 2259/40 candidates 1129/20 deficit 7/4
+free upper tail build 1412/25 candidates 1412/25 measure deficit 148/5
+four-coefficient tilt build 1412/25 candidates 1412/25 entropy 185/4
+indexed sum at nullity >= 2q build 5647/100 candidates 5647/100 entropy 2307/50
+two dyadic remainders, arbitrary M, geometric 152/3, augmented quotient 50
+growing spill denominator build 282/5 candidates 281/5 height 18
+two independent upper pivots build 282/5 candidates 1121/20 height 18
+two scalar certificates build 1129/20 candidates 1127/20 K2 deficit 2
+scalar mask sides 776 asymmetric pairs 110144
+exact local carry projections 44256
+injective scalar reduced fractions 213 low two-digit residues 128 distinct joint E,H choices 512
+public row-mask controls 4096 0 3 two scalar searches, nonzero H and composite moduli 6,12 passed
+large range bucket, 128 equal-hole assignments, full seed list 262144
+exact lists 140 reference points 336814080 empty lists 9 solutions 222

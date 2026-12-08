@@ -1,0 +1,5 @@
+physical block and seam assertions 26448
+dense ordinary half-window checks 139
+64 cyclic half-windows; all four quadrants full; both 5 by 9 partial minors rank 1
+physical two-lane tag checks 25600
+maximal-prefix alternative pin orientations and bases 252

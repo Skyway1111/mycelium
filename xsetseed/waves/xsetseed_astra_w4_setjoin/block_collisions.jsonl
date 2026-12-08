@@ -1,0 +1,5 @@
+{"bits":2,"two_numerator":192,"two_denominator":192,"two_deltas":[1,2],"three_numerator":768,"three_denominator":768,"three_deltas":[0,1,2]}
+{"bits":3,"two_numerator":45360,"two_denominator":53760,"two_deltas":[2,3],"three_numerator":430080,"three_denominator":430080,"three_deltas":[1,2,4]}
+{"bits":4,"two_numerator":128288160,"two_denominator":184504320,"two_deltas":[5,6],"three_numerator":2888645760,"three_denominator":2952069120,"three_deltas":[4,6,7]}
+{"bits":5,"two_numerator":84042867784075200,"two_denominator":147869238163046400,"two_deltas":[10,13],"three_numerator":4453405571238624000,"three_denominator":4731815621217484800,"three_deltas":[9,12,14]}
+{"bits":6,"two_numerator":2267587883709213109086791548800,"two_denominator":4842565157285160007726537113600,"two_deltas":[19,26],"three_numerator":280102670181640651618791790272000,"three_denominator":309924170066250240494498375270400,"three_deltas":[18,23,28]}

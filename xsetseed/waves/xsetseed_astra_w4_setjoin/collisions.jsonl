@@ -1,0 +1,7 @@
+{"bits":4,"two_numerator":4000,"two_denominator":4096,"two_masks":[4,6],"three_numerator":65536,"three_denominator":65536,"three_masks":[2,4,8]}
+{"bits":5,"two_numerator":30592,"two_denominator":32768,"two_masks":[12,22],"three_numerator":1045888,"three_denominator":1048576,"three_masks":[8,12,14]}
+{"bits":6,"two_numerator":231936,"two_denominator":262144,"two_masks":[22,44],"three_numerator":16519168,"three_denominator":16777216,"three_masks":[28,40,46]}
+{"bits":7,"two_numerator":1759744,"two_denominator":2097152,"two_masks":[44,86],"three_numerator":259776512,"three_denominator":268435456,"three_masks":[46,72,92]}
+{"bits":8,"two_numerator":13312000,"two_denominator":16777216,"two_masks":[86,172],"three_numerator":4082442240,"three_denominator":4294967296,"three_masks":[78,92,168]}
+{"bits":9,"two_numerator":100694016,"two_denominator":134217728,"two_masks":[172,342],"three_numerator":64130072576,"three_denominator":68719476736,"three_masks":[168,334,348]}
+{"bits":10,"two_numerator":761192448,"two_denominator":1073741824,"two_masks":[342,684],"three_numerator":1007848816640,"three_denominator":1099511627776,"three_masks":[334,348,680]}

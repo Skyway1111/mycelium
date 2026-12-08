@@ -1,0 +1,35 @@
+[
+  {
+    "n": 13,
+    "k": 2,
+    "q": 4,
+    "t": 1,
+    "prefix_edges": 4,
+    "selected": 2048,
+    "short_keys": 4,
+    "maximum_incoming": 512,
+    "allowed_upper": 512
+  },
+  {
+    "n": 20,
+    "k": 2,
+    "q": 7,
+    "t": 2,
+    "prefix_edges": 12,
+    "selected": 196608,
+    "short_keys": 32,
+    "maximum_incoming": 6144,
+    "allowed_upper": 8192
+  },
+  {
+    "n": 24,
+    "k": 2,
+    "q": 8,
+    "t": 2,
+    "prefix_edges": 12,
+    "selected": 1572864,
+    "short_keys": 64,
+    "maximum_incoming": 24576,
+    "allowed_upper": 32768
+  }
+]

@@ -1,0 +1,1150 @@
+                                         Improved Algorithms for Solving Polynomial Systems over GF(2)
+                                                          by Multiple Parity-Counting
+
+                                                                                           Itai Dinur
+                                                                Department of Computer Science, Ben-Gurion University, Israel
+
+
+
+                                            Abstract. We consider the problem of finding a solution to a multivariate polynomial equation system
+
+
+
+
+arXiv:2005.04800v2 [cs.DS] 15 Jul 2020
+                                            of degree d in n variables over F2 . For d = 2, the best-known algorithm for the problem is by Bardet
+                                            et al. [J. Complexity, 2013] and was shown to run in time O(20.792n ) under assumptions that were
+                                            experimentally found to hold for random equation systems. The best-known worst-case algorithm for the
+                                            problem is due to Björklund et al. [ICALP’19]. It runs in time O(20.804n ) for d = 2 and O(2(1−1/(2.7d))n )
+                                            for d > 2.
+                                            In this paper, we devise a worst-case algorithm that improves the one by Björklund et al. It runs in time
+                                            O(20.6943n ) (or O(1.6181n )) for d = 2 and O(2(1−1/(2d))n ) for d > 2. Our algorithm thus outperforms
+                                            all known worst-case algorithms, as well as ones analyzed for random equation systems. We also devise
+                                            a second algorithm that outputs all solutions to a polynomial system and has similar complexity to the
+                                            first (provided that the number of solutions is not too large).
+                                            A central idea in the work of Björklund et al. was to reduce the problem of finding a solution to a
+                                            polynomial system over F2 to the problem of counting the parity of all solutions. A parity-counting
+                                            instance was then reduced to many smaller parity-counting instances. Our main observation is that
+                                            these smaller instances are related and can be solved more efficiently by a new algorithm to a problem
+                                            which we call multiple parity-counting.
+
+                                            Keywords: Multivariate equation systems, polynomial method.
+1     Introduction
+
+We study the problem of solving a system of multivariate polynomial equations over the field F2 ,
+which is a fundamental problem in computer science. The input to this problem consists of a system
+of m polynomials E = {P1 , . . . , Pm } such that for each j = 1, . . . , m, Pj ∈ F2 [x1 , . . . , xn ] is given by
+its algebraic normal form (ANF) as a sum of monomials. The goal is to find a satisfying assignment
+to the system, namely x̂ = (x̂1 , . . . , x̂n ) ∈ {0, 1}n such that Pj (x̂) = 0 for every j ∈ {1, . . . , m},
+or to determine that such an assignment does not exist. An additional important parameter of a
+polynomial system is its degree d which bounds the algebraic degree of its polynomials. Typically,
+d is assumed to be a small constant.
+    If all polynomials in E are linear (i.e., d = 1), then the system can be efficiently solved (e.g.,
+by Gaussian elimination). However, the problem is known to be NP-hard already for quadratic
+systems (namely, d = 2). Moreover, assuming the exponential time hypothesis [10], there exists no
+subexponential time (worst-case) algorithm for this problem. Yet, devising the most efficient expo-
+nential time algorithm for solving polynomial systems over F2 (and quadratic systems over F2 in
+particular) is an interesting and active research problem. It is particularly relevant to the domain of
+cryptography, as the security of various cryptosystems (known as multivariate cryptosystems) is di-
+rectly based on the conjectured hardness of solving these systems. Examples of such ciphers include
+HFE by Patarin [16], UOV by Kipnis, Patarin and Goubin [13], and more recent cryptosystems
+such as GeMSS [6] which is a second round candidate signature scheme in NIST’s post-quantum
+standardization project [15].
+
+1.1    Previous Work
+
+Several restricted classes of non-linear equation systems over F2 are known to have polynomial time
+algorithms. Examples include extremely under-determined (n > m(m + 1)/2) or over-determined
+(m > n(n + 1)/2) quadratic systems (in the latter case an efficient algorithm – based on Gaussian
+elimination – exists for most instances). Various works investigate algorithms that interpolate be-
+tween one of these extreme cases and the case of m = n (e.g., [19] focuses on under-determined
+systems).
+
+Algebraic techniques. A common approach to the general problem of solving polynomial systems
+over finite fields, is to use algebraic techniques in order to find a convenient representation of
+the ideal generated by the polynomials in the form of a reduced Gröbner basis. Well-known algo-
+rithms for computing Gröbner bases include Buchbergers algorithm [5], F4 [8] and F5 [9], but the
+asymptotic complexity of these algorithms is not well-understood. At a high level, Gröbner basis
+algorithms and their variants represent the polynomials in the input system, along with many of
+their multiples, using a matrix and then attempt to reduce it via elimination techniques. Another
+algorithm that employs related methods is the XL algorithm [7] which was developed for cryptan-
+alytic purposes and has led to several variants. In particular, in [22] Yang and Chen developed an
+XL variant whose complexity for solving quadratic equations over F2 with m = n was shown to be
+O(20.875n ) under some algebraic assumptions.
+    In [1], Bardet et al. devised an algorithm for solving quadratic polynomial systems over F2 based
+on a hybrid approach that combines exhaustive search over a subset of the variables with elimination
+techniques. Under some algebraic assumptions on the input system which were experimentally found
+to hold for random systems, the authors bounded the complexity of the deterministic variant of
+their algorithm by O(20.841n ), while the expected complexity of the Las Vegas variant was bounded
+by O(20.792n ). More recently, Joux and Vitse developed a new algorithm based on a different
+
+                                                        1
+hybrid approach and showed that it outperforms in practice previous algorithms for a wide range
+of parameters [11]. However, analyzing the asymptotic complexity of this algorithm seems difficult
+and is a very interesting open problem.
+
+The polynomial method. In [14] Lokshtanov et al. presented the first worst-case algorithms for
+solving polynomial equations over finite fields with exponential speedup over exhaustive search.
+In particular, their randomized algorithm for solving equations over F2 has runtime of O(20.8765n )
+for quadratic systems and O(2(1−1/(5d))n ) in general. In more recent work, Björklund, Kaski and
+Williams [4] revisited the algorithms of Lokshtanov et al. for polynomial systems over F2 and
+improved their complexity to O(20.804n ) for d = 2 and O(2(1−1/(2.7d))n ) in general.
+    These new algorithms are based on the so-called polynomial method in circuit complexity [2]
+that has been recently applied in algorithm design [21]. At a high level, the new algorithms represent
+the system E by the single polynomial over F2 ,
+
+                           F (x) = (1 + P1 (x))(1 + P2 (x)) . . . (1 + Pm (x))
+
+that evaluates to 1 (only) on solutions to E. However, the ANF of F (x) generally has a huge
+number of terms and hence is replaced with a probabilistic polynomial which agrees with it on
+most assignments, but its ANF has a smaller number of terms. The probabilistic polynomial is
+then evaluated efficiently on many carefully chosen assignments (using fast multipoint evaluation
+techniques), leading to an exponential advantage over exhaustive search.
+
+
+1.2   Our Results
+
+In this paper we present a randomized worst-case algorithm for solving polynomial systems of
+degree d over F2 with better asymptotic complexity than all previously published algorithms.
+
+Theorem 1.1. There is a randomized algorithm that given a system E of polynomial equations
+over F2 with degree at most d in n variables, finds a solution to E or correctly decides that a
+solution does not exist with high probability. The runtime of the algorithm is bounded by O(20.6943n )
+for d = 2 and by O(2(1−1/(2d))n ) for d > 2.
+
+We note that for d√= 2, the complexity of our algorithm can be made arbitrarily close to O(ϕn ),
+where ϕ = 21 (1 + 5) is the golden ratio. Furthermore, the stated complexity bound for d > 2
+is somewhat loose. A more precise (but rather unwieldy) complexity bound for our algorithm is
+given in Theorem 3.1. For example, using the precise formula, we bound the complexities of our
+algorithm for d = 3 and d = 4 by O(20.8114n ) and O(20.8633n ), respectively.
+    In addition, we consider the problem of outputting all the solutions to a given system.
+
+Theorem 1.2. There is a randomized algorithm that given a system E of polynomial equations
+over F2 with degree at most d in n variables, outputs all K solutions to E or correctly decides that
+a solution does not exist with high probability. For an arbitrarily small ǫ > 0, the runtime of the
+algorithm is bounded by
+                                                                               
+      O max 20.6943n , K · 2ǫn for d = 2, and by O max 2(1−1/(2d))n , K · 2ǫn
+                              
+                                                                                     for d > 2.
+
+When K ≥ 20.6943n for d = 2 and K ≥ 2(1−1/(2d))n for d > 2, then our algorithm is close to
+the best possible (assuming the goal is to explicitly output solutions, rather than some compact
+representation of them).
+
+                                                   2
+    The algorithm may be useful in various scenarios. For example, suppose the system E contains
+several polynomials of degree d = 2 and additional ones with higher degrees. Then, one may
+attempt to find a solution to E by enumerating all solutions to the system E ′ which contains only
+the quadratic polynomials, and testing them on the remaining polynomials. Denoting the number
+of solutions to E ′ by K ′ , the approach is generally preferable compared to analyzing the entire
+system at once if K ′ ≤ 20.6943n (this may depend on additional parameters otherwise). Moreover,
+by random sampling, one can obtain a sufficiently good estimate of K ′ in order to determine the
+complexity in advance.
+    The improvement of our algorithms compared to the state-of-the-art is significant and surprising
+to a certain extent. To demonstrate this, we consider the work of Björklund and Husfeldt [3] which
+presented an algorithm for counting the parity of the number of Hamiltonian cycles in a directed
+graph on n vertices.1 Their algorithm related the problem of Hamiltonian cycle parity-counting to
+the problem of listing all solutions to a structured quadratic system over F2 with n variables. The
+system is succinctly expressed as x ◦ Ax = x, where A is the adjacency matrix of the graph and
+the operator ◦ denotes the coordinate-wise product. Björklund and Husfeldt bounded the number
+of solutions to this system by 1.5n and devised an algorithm for listing all of them in time O(ϕn ),
+which gives the total runtime of the Hamiltonian cycle parity-counting algorithm. Interestingly, the
+asymptotic complexity of our algorithm for d = 2 in Theorem 1.2 comes arbitrarily close to the
+complexity of the algorithm of [3] which was tailored to list solutions to equation systems of a very
+specific form. This also implies that any further (exponential) improvement to our algorithm would
+improve the algorithm for Hamiltonian cycle parity-counting as well.
+
+
+
+1.3     Techniques
+
+
+We continue the line of work on polynomial method-based algorithms for solving equation systems,
+initiated by Lokshtanov et al. [14] and Björklund et al. [4]. In particular, we revisit the algorithm
+of Björklund et al. which reduced the problem of finding a solution to a polynomial  P     system over
+F2 to a parity-counting problem of computing the overall parity of solutions x̂∈{0,1}n F (x̂) for
+F (x) = (1 + P1 (x)) . . . (1 + Pm (x)). By exploiting probabilistic polynomials that approximate F (x),
+Björklund et al. reduced a parity-counting instance to many smaller instances of the same problem,
+where each smaller instance was obtained by fixing a variable subset to a particular value.
+    Our main observation is that all of these smaller parity-counting instances are related and
+solving them independently is suboptimal. In order to exploit this observation, we define a new
+problem of multiple parity-counting which solves many small parity-counting instances at once.
+Making use of probabilistic polynomials, we reduce an instance of multiple parity-counting to only
+a few instances of the same problem.
+    Interestingly, we further use our multiple parity-counting algorithm in a natural way as a sub-
+procedure in an algorithm that enumerates over all solutions to a polynomial system (Theorem 1.2)
+with overhead that is essentially optimal. On the other hand, it is not obvious how to output an
+exponential number of solutions using the related algorithms of [4,14] without increasing their
+complexity proportionally.
+    We describe some preliminaries (including the Björklund et al. algorithm [4]) next, while the
+proofs of theorems 1.1 and 1.2 are given in sections 3 and 4, respectively.
+
+1
+    We thank Andreas Björklund for pointing out the connection between this work and [3].
+
+
+                                                         3
+2     Preliminaries
+Given a finite set S, denote by |S| its size. Given a vector x ∈ {0, 1}n , let HW(x) denote
+                                                                                        P its nHamming
+weight. We denote by Wwn the set{x P     ∈ {0, 1}n | HW(x) ≤ w}. Note that |Wwn | = w
+                                                                                               
+                                                                                          i=0 i and we
+simplify notation by denoting ↓w  n
+                                      = w        n                    n                              n
+                                            i=0 i . We denote by Ww [i] the i’th element of the set Ww
+(according to some fixed ordering of its elements). We further denote by [n] the set {1, . . . , n}.
+    For 0 ≤ q ≤ 1, let H(q) = −q log q − (1 − q) log(1 − q) be the binary entropy function. We will
+use the following well-known property of this function.
+Fact 1. For positive integers u, v such that v ≤ u2 ,
+                                                 v                v
+                                            uH ( u )
+                                      1
+                                                     ≤ uv ≤ 2uH ( u ) .
+                                                         
+                                     u+1 · 2
+                                                         
+                                                 (d−1)p
+Definition 2.1. Let fd (p) = (1 − p) · H           1−p        , and denote by τ (d) the maximal value of this
+                        h        i
+                              1
+function in the interval 0, 2d−1   .
+
+We need the following fact.
+Fact 2 (Analysis of τ (d)). τ (d) satisfies the following properties:
+                                               √
+1. τ (2) = log(ϕ) < 0.6943, where ϕ = 12 (1 + 5) is the golden ratio.
+                        1                  1
+2. For any d > 1, 1 − 2d−1  ≤ τ (d) < 1 − 2d .
+    One can also generalize the first property and show that for all integers d ≥ 2, τ (d) = (d−1) log r,
+where r is the real positive root of the polynomial xd − x − 1 = 0.
+Proof. The computation of τ (2) can be done by standard analysis of the function f2 (p). Alterna-
+tively, it can be deduced from Fact 1 applied with u = n − i and v = i (where n → ∞), combined
+                   P⌊(n−1)/2⌋ n−i−1
+with the equality i=0              i    = Fn , where Fn is the n’th Fibonacci number.
+                                                                                    1            1
+    The lower bound on τ (d) for arbitrary d > 1 is obtained by noting that fd ( 2d−1   ) = 1− 2d−1 . For
+                                                  p                                 p
+the upper bound, we use the inequality H(q) ≤ 2 qq(q − 1) and deduce fd (p) ≤ 2 (d − 1)p(1q        − dp).
+                                                                        1
+As the maximal value of the right hand side is d−1 d , obtained at p = 2d , we get τ (d) ≤
+                                                                                             d−1
+                                                                                              d .
+                    √    √                                                     √   √
+Using the inequality d − d − 1 > 2√ 1
+                                      d
+                                        (for any d > 1), we obtain 1 − τ (d) ≥ d−√dd−1 > 2d1
+                                                                                             . 
+
+2.1    Boolean Algebra
+Any function F : Fn2 → F2 can be described as a multilinear
+                                                        P        polynomial, whose algebraic normal
+form (ANF) is unique and given by F (x1 , . . . , xn ) = u∈{0,1}n αu (F )Mu (x), where αu (F ) ∈ {0, 1}
+is the coefficient of the monomial Mu (x) = ni=1 xui i (the sum and multiplication are over F2 ).
+                                                 Q
+We differentiate between formal (vectors of) variables and assignments to these variables using the
+following notation: an assignment to the formal variable vector x in F (x) is denoted by x̂ and the
+value of F on this assignment is F (x̂).
+    The algebraic degree of the function F is defined as max{HW(u) | αu (F ) 6= 0}. Therefore, a
+                                                                         n
+function F with a degree bounded by d ≤ n can be described using ↓d         coefficients.
+
+Interpolation. Any ANF coefficient αu (F ) can be interpolated by summing (over F2 ) over 2HW(u)
+evaluations of F : for u ∈ {0, 1}n , define Iu = {i ∈ [n] | ui = 1} and let Su = {x ∈ {0, 1}n | Ix ⊆ Iu }.
+Then,
+                                                      X
+                                            αu (F ) =      F (x̂).                                    (1)
+                                                          x̂∈Su
+
+
+
+                                                      4
+Indeed, among all monomials only Mu (x̂) attains a value of 1 an odd number of times in the
+expression                 X            X X
+                               F (x̂) =             αv (F )Mv (x̂).
+                                  x̂∈Su          x̂∈Su v∈{0,1}n
+
+Therefore, a function F of degree bounded by d ≤ n can be fully interpolated from its evaluations
+on the set Wdn .
+
+Fact 3 (Symbolic interpolation). Let F : Fn2 → F2 . For some 1 ≤ n1 ≤ n, partition its n
+variables into two sets y1 , . . . , yn−n1 , z1 , . . . , zn1 . Given the ANF of F , factor out all the monomials
+that are multiplied with z1 . . . zn1 , and write it as F (y, z) = (z1 . . . zn1 )F1 (y) + F2 (y, z), where each
+monomial in F2 (y, z) misses at least one variable from {z1 , . . . , zn1 }. Then,
+                                                               X
+                                             F1 (y) =                F (y, ẑ).
+                                                    ẑ∈{0,1}n1
+
+The fact follows from (1) by considering the polynomial F1 (y) as the symbolic coefficient of the
+monomial z1 . . . zn1 . Note that if F (y, z) is of degree d then F1 (y) is of degree at most max(d−n1 , 0).
+
+The Möbius transform. Given the truth table of an arbitrary function F : Fn2 → F2 (as a bit vector
+of 2n entries), the ANF of F can be represented as a bit vector of 2n entries, corresponding to its 2n
+coefficients. It follows from (1) that the ANF representation can be computed from the truth table
+of F via a linear transformation over F2 . This linear transformation is known as (a specific type of)
+the Möbius transform and it can be computed in O(n · 2n ) bit operations. The Möbius transform
+over Fn2 coincides with its inverse which corresponds to evaluating the ANF representation of F
+(i.e., computing its truth table).
+     When dealing with a function F of low degree d, the Möbius transform allows to convert the
+                                 n
+evaluations of F on  the set Wd to its ANF representation (and vise-verse) and it can be computed
+                 n 
+in time O n ↓d        . Even more generally, given the ANF representation of a function F of degree
+d such that its variables are partitioned into 2 sets, (y, z) = (y1 , . . . , yn−n1 , z1 , . . . , zn1 ), we can
+evaluate this polynomial on the set of points (y, z) ∈ Wdn−n
+                                                           1
+                                                              1
+                                                                × {0, 1}n1 (for d1 ≥ d) in time
+                                                                           
+                             O(n · |Wdn−n
+                                       1
+                                          1
+                                            × {0, 1}n1
+                                                       |) = O  n · 2n1 n−n1
+                                                                        ↓d1    .
+
+This evaluation is performed by composing the Möbius transforms on Wdn−n
+                                                                       1
+                                                                          1
+                                                                            and {0, 1}n1 . For
+more details on this transform, refer to [12].
+
+2.2   Solving Polynomial Systems over F2
+In this paper we deal with the following problem.
+Definition 2.2 (Solving a polynomial system over F2 ). The input to the problem of solving
+a polynomial system over F2 consists of a system of m polynomial equations of degree d in the n
+Boolean variables x1 , . . . , xn , denoted by E = {Pj (x)}m
+                                                           j=1 , where each Pj ∈ F2 [x1 , . . . , xn ] is given
+by its ANF. A vector x̂ ∈ {0, 1}n is solution to E if Pj (x̂) = 0 for all j ∈ {1, . . . , m}. The problem
+has three variants:
+1. Decision: the output is Boolean and defined to be 1 if and only if E has a solution.
+2. Search: the output is any (single) solution if E is solvable, and NULL otherwise.
+3. Exhaustive: the output consists of all solutions to E.
+
+                                                        5
+In this paper we only consider randomized (Monte Carlo) algorithms for these         problems. We will
+                      n                                                        n
+assume that m ≤ ↓d (and thus is polynomial in n). Note that if m > ↓d then E must contain
+linearly dependent equations that can be removed by Gaussian elimination (or if the equations are
+inconsistent, the system is unsolvable).
+    As noted by Björklund et al. in [4], the search variant reduces to the decisional variant: assuming
+the system has a solution, we first solve the decisional problem with x̂1 = 0 and with x̂1 = 1 and
+fix x1 to a value for which a solution exists (with sufficiently high probability). Iteratively fixing all
+the variables gives a solution after at most 2n calls to the decision algorithm.
+
+2.3   Probabilistic Polynomials
+Given m polynomial equations of degree d in the n Boolean variables x1 , . . . , xn , E = {Pj (x)}m
+                                                                                                  j=1 ,
+consider the polynomial
+
+                            F (x) = (1 + P1 (x))(1 + P2 (x)) . . . (1 + Pm (x)).                        (2)
+
+Note that x̂ is a solution to E if and only if F (x̂) = 1. However, the degree of F (x) is d · m in
+general, and its ANF may be too large to manipulate.
+    A key idea in the algorithm of Lokshtanov et al. [14], and then in the followup work of Björklund
+et al. [4] is the use of probabilistic polynomials that approximate F (x) and have a smaller degree.
+In particular, these works use the following construction (generally credited to Razborov [17] and
+Smolensky [18]). Let ℓ < m be a parameter. For i ∈ {1, . . . , ℓ}, j ∈ {1, . . . , m}, pick αij ∈ {0, 1}
+uniformly at random and define ℓ degree d polynomials as
+                                                     m
+                                                     X
+                                          Ri (x) =         αij Pj (x).
+                                                     j=1
+
+For any x̂ ∈ {0, 1}n , if F (x̂) = 1, then Ri (x̂) = 0, whereas if F (x̂) = 0, then there exists j such that
+Pj (x̂) = 1 and therefore Pr[Ri (x̂) = 1] = 21 (the probability is over {αij }m  j=1 ). Let
+
+                            F̃ (x) = (1 + R1 (x))(1 + R2 (x)) . . . (1 + Rℓ (x)).                       (3)
+
+By the above property, we get the following fact.
+Fact 4. Let F (x̂) and F̃ (x̂) be defined as in (2) and (3), respectively. For any x̂ ∈ {0, 1}n , if
+F (x̂) = 1 (equivalently, x̂ is a solution to E) then F̃ (x̂) = 1, whereas if F (x̂) = 0 (equivalently, x̂
+is not a solution to E) then
+
+                                        Pr[F̃ (x̂) = 0] = 1 − 2−ℓ .
+
+Note that the degree of F̃ (x) is at most d · ℓ, which may be much lower than the degree of F (x).
+   Next, we describe how such polynomials are used in the algorithm of Björklund et al.
+
+2.4   The Björklund et al. Algorithm for Solving Polynomial Systems [4]
+The Björklund et al. algorithm is based on a reduction to the parity-counting problem, as defined
+below.
+
+Definition 2.3 (Parity-counting problem). The input to the parity-counting problem consists
+of a system of m polynomial equations of degree d in the n Boolean variables x1 , . . . , xn , denoted by
+
+                                                      6
+E = {Pj (x)}m
+            j=1 , where each Pj ∈ F2 [x1 , . . . , xn ] is given
+                                                              P by its ANF. Let F (x) = (1+ P1 (x)) . . . (1+
+Pm (x)). The output is the overall parity of solutions x̂∈{0,1}n F (x̂).
+
+
+Reduction from decisional polynomial system solving to parity-counting. The algorithm
+of [18] uses the Valiant-Vazirani affine hashing [20] in order to reduce the decisional problem of
+solving a polynomial system to several calls (whose number is polynomial in n) to an algorithm for
+the parity-counting problem. We briefly sketch this reduction below.
+                  P
+    Obviously, if x̂∈{0,1}n F (x̂) = 1, then the system represented by E has a solution, but the
+opposite direction does not hold in general. The main idea (borrowed from [20]) is to add several
+random affine equations to the system with the goal of isolating some solution x̂ (namely, x̂ will be
+the only solution to the extended system), ensuring that the value of the parity-counting problem
+on this instance is 1. The number of equations that we need to add in order to guarantee success
+with high probability depends on the (base 2) logarithm of the number of solutions to E, denoted
+by k, which is generally unknown. Yet, we can exhaust all n + 1 possibilities of k = 0, 1, . . . , n.
+
+
+The Björklund et al. parity-counting algorithm. We summarize the Björklund et al. parity-
+counting algorithm. For more details and analysis, refer to [4].
+     Define the probabilistic polynomial F̃ as in (3). To exploit its properties, partition the n variables
+into 2 sets y = y1 , . . . , yn−n1 and z = z1 , . . . zn1 , where n1 < n is a parameter. Let G(y) =
+P
+   ẑ∈{0,1}n1 F̃ (y, ẑ). Writing F̃ (y, z) = (z1 . . . zn1 ) · F̃1 (y) + F̃2 (y, z), by Fact 3, G(y) = F̃1 (y) and its
+degree is at most d · ℓ − n1 .2 Then, interpolate G(y) (as described at the end of this section) and
+evaluate it on all ŷ ∈ {0, 1}n−n1 . For each such ŷ, by Fact 4 and a union bound over all ẑ ∈ {0, 1}n1 ,
+                                                                                                
+                           X                             X                         X
+         Pr G(ŷ) =              F (ŷ, ẑ) = Pr                F̃ (ŷ, ẑ) =         F (ŷ, ẑ) ≥ 1 − 2n1 −ℓ .
+                          ẑ∈{0,1}n1                      ẑ∈{0,1}n1                   ẑ∈{0,1}n1
+
+                                                       P
+Choose ℓ = n1 + 2, so the computed partial parity ẑ∈{0,1}n1 F̃ (ŷ, ẑ) is correct with probability at
+least 34 . For each ŷ ∈ {0, 1}n−n1 the error is reduced similarly to [14]: compute t = Θ(n) indepen-
+dent probabilistic polynomials {G(k) (y)}tk=1 to obtain t approximations of each partial parity and
+maintain a scoreboard of “votes” for it. Then, take a majority vote for each ŷ ∈ {0, 1}n−n1 across
+all t approximations to obtain the true partial parity, except with exponentially small probability.
+                                          P
+    Assuming all true partial parities ẑ∈{0,1}n1 F (ŷ, ẑ) are correctly computed, output the total
+parity                           X                 X         X
+                                       F (x̂) =                    F (ŷ, ẑ).
+                                       x̂∈{0,1}n           ŷ∈{0,1}n−n1 ẑ∈{0,1}n1
+
+
+Interpolating G(y). We have
+                                                                                                       X
+                                                                                         G(ŷ) =                 F̃ (ŷ, ẑ) =
+                                                                                                    ẑ∈{0,1}n1
+               X                                                          X
+                         (1 + R1 (ŷ, ẑ)) . . . (1 + Rℓ (ŷ, ẑ)) =                (1 + R1|ŷ (ẑ)) . . . (1 + Rℓ|ŷ (ẑ)),
+            ẑ∈{0,1}n1                                                 ẑ∈{0,1}n1
+
+2
+    In the previous algorithm of Lokshtanov et al. [14], a similar polynomial to G was defined, but it had a higher
+    degree which resulted in a less efficient algorithm.
+
+
+                                                                 7
+where Ri|ŷ (ẑ) = Ri (ŷ, ẑ). Therefore, each evaluation G(ŷ) reduces to solving a parity-counting
+instance for the system {Ri|ŷ (z)}ℓj=1 , which has ℓ equations of degree d over n1 variables. Since
+                                                                                      n−n1
+its degree is d · ℓ − n1 , G(y) can be interpolated from its evaluations on {ŷ ∈ Wd·ℓ−n  1
+                                                                                            }. Overall,
+                                  n−n1 
+interpolating G(y) requires ↓d·ℓ−n1 recursive calls for solving (smaller) parity-counting instances.
+
+
+3     Improved Algorithm for Solving Polynomial Equation Systems over F2
+
+In this section we prove the following stronger variant of Theorem 1.1 which gives a tighter bound
+on the runtime in terms of τ (d) (recalling Definition 2.1).
+
+Theorem 3.1. There is a randomized algorithm that given a system E of polynomial equations
+over F2 with degree at most d in n variables, finds a solution to E or correctly decides that a
+solution does not exist with high probability. For an arbitrarily small ǫ > 0, the runtime of the
+algorithm is bounded by O(2(τ (d)+ǫ)n ).
+Proof (of Theorem 1.1). By Theorem 3.1 for d = 2, the complexity of the algorithm is O(2(τ (2)+ǫ)n ).
+                                                          ′
+Using Fact 2, we bound the complexity by O(ϕ(1+ǫ )n ) = O(20.6943n ) for sufficiently small ǫ′ .
+                                         1
+                                           . Therefore, we can bound the complexity by O 2(1−1/(2d))n
+                                                                                                          
+    For d > 2, by Fact 2, τ (d) < 1 − 2d
+                                   1
+(since the inequality τ (d) < 1− 2d   is strict for any d, we eliminate the addition of ǫ in the exponent).
+
+    In the following we describe the algorithm of Theorem 3.1, and bound its complexity by
+O (2(τ (d)+ǫ)n ) for an arbitrarily small ǫ > 0, where the O ∗ notation suppresses polynomial fac-
+  ∗
+
+tors in n. This is the same asymptotic bound claimed in Theorem 3.1 (as ǫ > 0 is arbitrarily small).
+By the reductions outlined in sections 2.2 and 2.4, a parity-counting algorithm gives rise to an
+algorithm for finding a solution to polynomial systems of degree d over F2 (with a multiplicative
+polynomial overhead). Hence, we proceed to describe a parity-counting algorithm with complexity
+O∗ (2(τ (d)+ǫ)n ). This algorithm is based on solving a somewhat more involved problem of multiple
+parity-counting, defined below.
+
+
+3.1    The Multiple Parity-Counting Problem
+
+Definition 3.1 (Multiple parity-counting problem). The input to the multiple parity-counting
+problem consists of a system of m polynomial equations of degree d in the n Boolean variables
+x1 , . . . , xn , along with non-negative integers n1 ≤ n and w ≤ n − n1 . The n variables are partitioned
+into two sets according to n1 and denoted as y1 , . . . , yn−n1 , z1 , . . . , zn1 , while the system is denoted
+by E = {Pj (y, z)}m       j=1 , where each Pj (y, z) ∈ F2 [y1 , . . . , yn−n1 , z1 , . . . , zn1 ] is given by its ANF.
+Let F (y, z) = (1        +  P1 (y, z))(1 + P2 (y, z)) . . . (1 + Pm (y, z)). The output is a vector of parities
+             n−n1     
+V ∈ {0, 1}    ↓w     such that                       X
+                                        V [i] =                F (Wwn−n1 [i], ẑ).
+                                                  ẑ∈{0,1}n1
+
+   We will devise an algorithm for this problem and refer to it as MultParityCount({Pj (y, z)}m
+                                                                                              j=1 , n1 , w).
+In Algorithm 1 we solve the parity-counting problem using our algorithm for the multiple parity-
+counting problem.
+
+
+Details of the multiple parity-counting algorithm. We describe our algorithm for the multiple
+parity-counting problem and give its pseudo-code in Algorithm 2.
+
+                                                               8
+      The algorithm begins in a similar way to the previous related algorithms [4,14] by choosing a
+parameter ℓ and defining the probabilistic polynomial F̃ (y, z) = (1 + R1 (y, z)) . . . (1 + Rℓ (y, z)) as
+in (3). Yet, we work with an additional partition of the variables.
+      We continue in a similar manner to the Björklund et al. algorithm by partitioning the n1
+variables z1 , . . . , zn1 into 2 sets. Let n2 < n1 be a parameter. Let u = u1 , . . . , un1 −n2 and v =
+v1 , . . . vn2 . Define                             X
+                                         G(y, u) =       F̃ (y, u, v̂).
+                                                         v̂∈{0,1}n2
+
+Fix any ŷ ∈ {0, 1}n−n1 and û ∈ {0, 1}n1 −n2 . By Fact 4 and a union bound over all v̂ ∈ {0, 1}n2 ,
+                                                                 
+                                             X
+                          Pr G(ŷ, û) =           F (ŷ, û, v̂) ≥ 1 − 2n2 −ℓ .                   (4)
+                                                 v̂∈{0,1}n2
+
+                                                                                P
+We choose ℓ = n2 + 2 as before, so each partial parity G(ŷ, û) = v̂∈{0,1}n2 F̃ (ŷ, û, v̂) is correct
+with probability at least 43 .
+    Writing F̃ (y, u, v) = (v1 . . . vn2 ) · F̃1 (y, u) + F̃2 (y, u, v), by Fact 3, G(y, u) = F̃1 (y, u) and its
+degree is upper bounded by d · ℓ − n2 . Therefore, in order to interpolate G(y, u), it is sufficient
+                                            n−n2                                 n−n2
+to compute its values on the set Wd·ℓ−n          2
+                                                   . Thus, for each (ŷ, û) ∈ Wd·ℓ−n 2
+                                                                                        , we compute G(ŷ, û) =
+P
+  v̂∈{0,1}n2 F̃ (ŷ, û, v̂) and use these values to interpolate G(y, u).
+
+
+Interpolating G(y, u). The main difference from the Björklund et al. parity-counting algorithm is
+                         n−n2
+in the way that the |Wd·ℓ−n     2
+                                  | evaluations of G(y, u) are computed. In [4], (y, u) was treated as a
+single vector of variables y and each evaluation G(ŷ ′ ) = v̂∈{0,1}n2 F̃ (ŷ ′ , v̂) was computed by a
+                              ′
+                                                                     P
+separate recursive call to the parity-counting algorithm.
+                                                                              n−n2          n−n2 
+    On the other hand, observe that the computation of all |Wd·ℓ−n                 2
+                                                                                     | = ↓d·ℓ−n    2
+                                                                                                       parity-counting
+instances (per probabilistic polynomial)
+                  X                         X
+                         F̃ (ŷ, û, v̂) =        (1 + R1 ((ŷ, û), v̂)) . . . (1 + Rℓ ((ŷ, û), v̂))
+                  v̂∈{0,1}n2                v̂∈{0,1}n2
+
+                n−n2
+for (ŷ, û) ∈ Wd·ℓ−n 2
+                        reduce to a single recursive call of the multiple parity-counting algorithm
+
+                               MultParityCount({Ri ((y, u), v)}ℓi=1 , n2 , d · ℓ − n2 ).
+
+We use the vector of evaluations returned from this recursive call to interpolate G(y, u).
+
+                                                                             n−n2
+Remark 3.1. G(y, u) is interpolated using its evaluations on the set Wd·ℓ−n       2
+                                                                                    = Wnn−n    2
+                                                                                          2 (d−1)+2d
+                                                                                                      (as
+ℓ = n2 + 2) via a call to MultParityCount with parameters (n2 , n2 (d − 1) + 2d), which itself
+calls MultParityCount with parameters (n′2 , n′2 (d − 1) + 2d) for some n′2 < n2 . Thus, the number of
+variables over which the polynomials are defined increases with the recursion depth, but their degree
+                                                                             n−n2
+                                                                                               n−n′2  
+decreases (Since d − 1 ≥ 1). Our choice of parameters will ensure that ↓n2 (d−1)+2d    > ↓n′ (d−1)+2d    ,
+                                                                                              2
+so the new instance is not harder than the original one.
+
+Finalizing the algorithm. After  interpolating G(y, u), we evaluate it on all ŷ ∈ Wwn−n1 and û ∈
+                          n−n
+{0, 1}n1 −n2 , and obtain ↓w 1 · 2n1 −n2 evaluations.
+                              
+
+
+                                                              9
+  Parameter: κ0
+  Initialization: n1 ← ⌊κ0 n⌋
+ 1: V [0 . . . 2n−n1 − 1] ← MultParityCount({Pj (y, z)}m
+                                                       j=1 , n1 , n − n1 )
+ 2: P arity ← 0
+ 3: for all ŷ ∈ {0, 1}n−n1 do
+ 4:    P arity ← P arity + V [ŷ]
+                                                                                            ⊲sum is over F2
+ 5: return   P arity
+
+
+
+                                 Algorithm 1: ParityCount({Pj (x)}m
+                                                                  j=1 )
+
+
+
+   Recall that our goal is to return the true parities ẑ∈{0,1}n1 F (ŷ, ẑ) for each ŷ ∈ Wwn−n1 . As
+                                                       P
+noted above, we choose ℓ = n2 + 2 and (4) implies that for every (ŷ, û) we have
+                                                                  
+                                              X
+                             Pr G(ŷ, û) =         F (ŷ, û, v̂) ≥ 43 .                         (5)
+                                                v̂∈{0,1}n2
+
+
+Namely, we obtain the correct partial parity with probability at least 43 .
+   This allows to perform error correction using scoreboards similarly to [4]. Specifically, for a
+parameter t, we compute probabilistic polynomials {G(k) (y, u)}tk=1 and obtain t approximations
+per (ŷ,P
+        û). We then perform a majority vote across all t approximations to obtain the true partial
+parity v̂∈{0,1}n2 F (ŷ, û, v̂) for each (ŷ, û) ∈ Wwn−n1 × {0, 1}n1 −n2 (except with exponentially small
+probability).
+   Assuming we obtain the true partial parities, we can compute the required output vector of
+parities, as for each ŷ ∈ Wwn−n1 ,
+                                X                      X          X
+                                       F (ŷ, ẑ) =                     F (ŷ, û, v̂).
+                           ẑ∈{0,1}n1          û∈{0,1}n1 −n2 v̂∈{0,1}n2
+
+
+
+
+3.2   Analysis
+
+In this section we analyze Algorithm 1, completing the proof of Theorem 3.1. Specifically, we prove
+the following two lemmas.
+Lemma 3.1 (Success probability of Algorithm 1). For t = 48n + 1, Algorithm 1 is correct
+with probability at least 1 − 2−n .
+The proof is similar to that of Björklund et al. [4] and is given in Appendix A.
+
+Lemma 3.2 (Runtime     of Algorithm 1). For λ = ǫ, and κ0 = 1 − τ (d), Algorithm 1 runs in
+time O ∗ 2(τ (d)+ǫ)n .
+                    
+
+
+Runtime analysis. We prove Lemma 3.2.
+
+                                                    10
+  Parameter: λ
+  Initialization: n2 ← ⌊n1 − λn⌋, ℓ ← n2 + 2, t ← 48n + 1
+                 n−n1 |] ← ~
+ 1: V [1 . . . |Ww         0
+                                                                                         ⊲initialize result array
+ 2: if n2 ≤ 0 then
+ 3:  V [1 . . . |Wwn−n1 |] ← BruteForceMultParity({Pj (y, z)}m
+                                                             j=1 , n1 , w)
+ 4:  return V
+ 5: SB[1 . . . |Wwn−n1 | · 2n1 −n2 ] ← ~
+                                       0
+                                                                                         ⊲initialize scoreboards
+ 6: for all k ∈ {1, . . . , t} do
+                   (k)                                                                      (k)
+ 7:   Pick [α]ij      ∈      F2ℓ×m    uniformly     at     random       and   compute   {Ri (y, z)}ℓi=1        =
+              (k)
+      { m                  ℓ
+       P
+         j=1 αij Pj (y, z)}i=1
+         (k)        n−n2                                 (k)
+ 8:   V1 [1 . . . |Wd·ℓ−n 2
+                            |] ← MultParityCount({Ri ((y, u), v)}ℓi=1 , n2 , d · ℓ − n2 )
+                                                                  (k)          n−n2
+ 9:   Interpolate G(k) (y, u): apply Möbius transform to V1 [1 . . . |Wd·ℓ−n      2
+                                                                                     |]
+10:                  (k)
+      Evaluate G (y, u) on Ww             n−n 1 × {0, 1}n 1 −n 2 by Möbius transform and store result in
+      Evals(k) [1 . . . |Wwn−n1 | · 2n1 −n2 ]
+11:   Update scoreboards SB[1 . . . |Wwn−n1 | · 2n1 −n2 ] with Evals(k)
+12: for all i ∈ {1, . . . , |Ww  n−n1 |} do
+
+13:   for all û ∈ {0, 1}    n 1 −n 2 do
+
+14:     vote ← Majority(SB[Wwn−n1 [i], û])
+15:     V [i] ← V [i] + vote
+                                                                                                  ⊲sum is over F2
+16: return     V
+
+
+
+                          Algorithm 2: MultParityCount({Pj (y, z)}m
+                                                                  j=1 , n1 , w)
+
+
+
+
+Proof. Denote by T (n1 , w) the runtime of MultParityCount({Pj (y, z)}m          j=1 , n1 , w) (we omit the pa-
+rameters n and d that remain unchanged in the recursive calls). Assuming that n2 > 0 and the
+recursive version (rather than brute force) is called,
+                                                                                                
+               T (n1 , w) = O t · T (n2 , d · ℓ − n2 ) + n · n−n                           n−n2 
+                                                                     1
+                                                                        n1 −n2
+                                                                  ↓w    · 2      +  n ·   ↓d·ℓ−n2      =
+                                                                                                        (6)
+                                                                                            n−n2
+          O(n · T (n2 , n2 (d − 1) + 2d)) + O n2 · n−n           n1 −n2           2
+                                                          1
+                                                                                                    
+                                                       ↓w     · 2          + O  n   ·   ↓n2 (d−1)+2d     ,
+
+recalling that ℓ = n2 + 2, t = 48n + 1.
+    The first term corresponds to the recursive calls. The second term corresponds to the evaluations
+of G(k) (y, u) on the set Wwn−n1 ×{0, 1}n1 −n2 using the Möbius transform, as described in Section 2.1.
+                                                                                              n−n2
+The third term corresponds to the interpolation of G(k) (y, u) from its values on the set Wd·ℓ−n   2
+                                                                                                     via
+the Möbius transform.
+    Finally, the second term dominates the runtime complexity of the remaining steps as the com-
+plexity of updating the scoreboards (and the final majority votes) is O(|Wwn−n1 |·2n1 −n2 ). Moreover,
+
+                                                      11
+                    n−n1 | · 2n1 ] ← ~
+ 1: Evals[1 . . . |Ww                1
+                                                                                                              ⊲initialize evaluation array
+ 2: for all j ∈ {1, . . . , m} do
+ 3:     Evaluate Pj (y, z) on Wwn−n1 × {0, 1}n1 by Möbius transform and store result in
+        P olyEvals(j) [1, . . . , |Wwn−n1 | · 2n1 ]
+ 4:     Evals[1 . . . |Wwn−n1 | · 2n1 ] ←
+        Evals[1 . . . |Wwn−n1 | · 2n1 ] ∧ P olyEvals(j) [1 . . . |Wwn−n1 | · 2n1 ]
+                                                                                                      ⊲bitwise AND the evaluations
+                 n−n1 |] ← ~
+ 5: V [1 . . . |Ww         0
+                                                                                                                   ⊲initialize result array
+ 6: for all i ∈ {1, . . . , |Wwn−n1 |} do
+
+ 7:                          n
+      for all ẑ ∈ {0, 1} 1 do
+ 8:       V [i] ← V [i] + Evals[Wwn−n1 [i], ẑ]
+                                                                                                                               ⊲sum is over F2
+ 9: return     V
+
+
+
+                                  Algorithm 3: BruteForceMultParity({Pj (y, z)}m
+                                                                               j=1 , n1 , w)
+
+
+
+                                                                
+                                                              n
+the ANF computation of {Ri (y, z)}ℓi=1 requires O t · ℓ · m · ↓d   = O∗ (1) time (assuming m is
+polynomial in n).
+
+
+
+Runtime analysis by recursion level. We will select the parameters such that the recursion runs for
+a constant number of D + 1 levels (where D = D(d)) and the last level applies brute force. Note
+that the i’th level of the recursion tree (starting from the top level, where i = 0) contains O(ni )
+nodes. We will now start indexing the recursion variables by their level of recursion i.
+                     1
+      Let 0 < κ0 ≤ 2d−1 and 0 < λ < 1 be the parameters of algorithms 1 and 2, respectively. We
+                                                                       (0)                            (i+1)           (i)           (i)
+denote the initial value of n1 in Algorithm 1 by n1 = ⌊κ0 n⌋. Similarly, n1                                      = n2 = ⌊n1 − λn⌋.
+                                      (0)                                      (i−1)
+      We have w(0) = n − n1 , while for i ≥ 1, w(i) = n2                               (d − 1) + 2d. Focusing on i ≥ 1,
+                            (i)                 (i−1)                             (i−1)                       (i−1)
+                       n−n1          n−n2                  n−n                    n−n
+                                                     ≤ n2d (i−1)2         ≤ n2d+1 (i−1)2
+                                                                                           
+                        ↓w (i)  =   (i−1)                                                      ,
+                                  ↓n2     (d−1)+2d        ↓n2     (d−1)           n2   (d−1)
+
+                                                                       (i−1)                      (i−1)
+where for the final inequality we assume that 2(n2      (d − 1)) ≤ n − n2     . Since d − 1 ≥ 1 and the
+           (i−1)
+sequence n2      is decreasing as a function of i, it is sufficient to ensure this condition for i = 1,
+                                                                                       1
+where it holds if 2κ0 (d − 1) ≤ 1 − κ0 , which is guaranteed since we choose κ0 ≤ 2d−1    .
+      Using Fact 1 we obtain
+                                                              (i−1)
+                                                                              !
+                                                (i−1)        n2       (d−1)                               
+                                                                                                              ρi−1 (d−1)
+                                                                                                                           
+                        (i)                 (n−n2       )H       (i−1)                      n(1−ρi−1 )H
+                   n−n1                                                                                        1−ρi−1
+                                  ≤ n2d+1 2                   n−n2
+                                                                                  = n2d+1 2
+                              
+                    ↓w (i)
+                                                                                                                               ,
+
+
+                                                                      12
+                       (i)                                                       
+                      n2                                                 (d−1)p
+where we set ρi =      n     . Recalling that fd (p) = (1 − p) · H         1−p        we deduce
+
+                                                       (i)
+                                             n−n1 
+                                              ↓w (i)
+                                                     ≤ n2d+1 2fd (ρi−1 )n .
+
+                (i)        (i)     (i)     (i)
+We also have n1 − n2 = n1 − ⌊n1 − λn⌋ ≤ λn + 1. Plugging these into the second term of (6),
+we bound it by                                                  
+                                      O n2d+3 · 2(λ+fd (ρi−1 ))n .
+
+Similarly, the third term of (6) is bounded by O n2d+3 · 2fd (ρi )n . Since there are O(ni ) nodes in
+                                                                     
+
+the i’th level of the recursion, for 1 ≤ i < D the total runtime for all nodes at the i’th level is
+bounded by
+                                                                                          
+              O ni+2d+3 · (2(λ+fd (ρi−1 ))n + 2fd (ρi )n ) = O∗ 2(λ+fd (ρi−1 ))n + 2fd (ρi )n ,   (7)
+
+as i < D = O(1). For the root node we have
+                                   (0)           (0)    (0)
+                              n−n1       n−n1 
+                               ↓w (0)  =      (0) = 2
+                                                     n−n1
+                                                            = 2n−⌊κ0 n⌋ ≤ 21+(1−κ0 )n .
+                                         ↓n−n1
+
+Plugging this into (6), its runtime is bounded by
+                                                                                  
+                 O n2 · 2(1−κ0 +λ)n + n2d+3 2fd (ρ0 )n = O ∗ 2(1−κ0 +λ)n + 2fd (ρ0 )n .               (8)
+
+   Fori = D, we solve      the problem by brute force. By similar analysis, the runtime is bounded
+                       (D)                                      (D)                 (D)
+    ∗
+by O 2  f d (ρD−1 )n+n 1    . Using the brute force condition n2 ≤ 0, we obtain n1 ≤ λn + 1 and
+bound the runtime of each node of level D by
+                                                            
+                                          O∗ 2(λ+fd (ρD−1 ))n ,                                  (9)
+
+and as there are O(nD ) = nO(1) nodes at this level, the asymptotic total runtime at this level is
+bounded similarly.
+
+
+
+Parameter selection. The total runtime is determined by the runtime expressions at all levels,
+namely (7), (8) and (9). Fix a value of d > 1 and a sufficiently small ǫ > 0. We will select the
+parameters κ0 , λ such that D = O(1) and the runtime is
+                                                      
+                                        O ∗ 2(τ (d)+ǫ)n ,
+                                                                 h        i
+                                                                       1                       1
+where τ (d) is the maximum of the function fd (p) in the interval 0, 2d−1   . Note that fd ( 2d−1 )=
+      1                     1
+1 − 2d−1 , so τ (d) ≥ 1 − 2d−1 .
+   If we take λ to be sufficiently small, then optimizing the parameters amounts to balancing the
+exponent terms 1 − κ0 in (8) and the remaining terms of the form fd (ρi ).
+                                                                                              (D)   (i)
+    We choose λ = ǫ, κ0 = 1 − τ (d). Recall that we run brute force once n2 ≤ 0. Since n2 ≤
+                        (D)
+(κ0 − (i + 1)λ)n, then n2 ≤ (κ0 − (D + 1)ǫ)n and therefore D ≤ κǫ0 − 1 = O(1) as required.
+
+                                                             13
+                                                                                                              (i)
+                   (0)      (0)                  (D−1)                         1                          n    1
+    As κ0 n ≥ n1 ≥ n2 ≥ . . . ≥ n2            > 0 and κ0 = 1 − τ (d) ≤ 2d−1          , then ρi = n2 ∈ [0, 2d−1    ]
+for all i ∈ {0, . . . , D − 1}, and therefore (by the definition of τ (d)), 2  f d (ρ i )n ≤2τ (d)n . Since λ = ǫ,
+each of the expressions (7), (8) and (9) is bounded by O∗ 2(τ (d)+ǫ)n as claimed.
+                                                          ∗    (τ (d)+o(1))n . For example, by choosing λ =
+                                                                            
+  Finally,
+          it is possible to reduce the complexity to O 2
+      1
+Θ   log n   , D will no longer be constant, but the total number of recursive calls is still subexponential.
+
+
+4    Exhaustively Solving Polynomial Equation Systems
+
+In this section we prove the following stronger variant of Theorem 1.2 which gives a tighter bound
+on the runtime.
+Theorem 4.1. There is a randomized algorithm that given a system E of polynomial equations
+over F2 with degree at most d in n variables, outputs all K solutions to E or correctly decides that
+a solution does not exist with high probability. For an arbitrarily small ǫ > 0, the runtime of the
+algorithm is bounded by                                     
+                                  O max 2(τ (d)+ǫ)n , K · 2ǫn .
+
+Proof (of Theorem 1.2). Theorem 1.2 is obtained from Theorem 4.1 in a similar way that Theo-
+rem 1.1 is obtained from Theorem 3.1.                                                                       
+    The algorithm’s pseudo-code is given in Algorithm 4. We proceed with           a detailed description
+and analysis that bounds the complexity by O∗ max 2(τ (d)+ǫ)n , K · 2ǫn (which is sufficient for
+establishing the bound of Theorem 4.1).
+    Our approach isolates solutions similarly to the Valiant-Vazirani affine hashing [20]. However,
+the affine hashing generally isolates only one solution at a time, and applying it to exhaust all
+solutions will be inefficient unless their number is very small. Thus, we apply a variant of the affine
+hashing that isolates and outputs many solutions in parallel.
+    Recall that Algorithm 1 partitions the variables into two sets (y, z) according to a parameter n1
+and calls MultParityCount({Pj (y, z)}m    j=1 , n1 , w). If the returned parity for a specific ŷ ∈ {0, 1}
+                                                                                                          n−n1
+
+is 1 and the output is correct, then there exists a solution x̂ = (ŷ, ẑ) to E for some unknown
+ẑ ∈ {0, 1}n1 . We will be particularly interested in the case where there exists only one such solution.
+
+
+Definition 4.1 (Isolated solutions). A solution x̂ = (ŷ, ẑ) to E = {Pj (y, z)}m            j=1 is called isolated
+(with respect to the variable partition (y, z)), if for any ẑ ′ 6= ẑ, (ŷ, ẑ ′ ) is not to a solution to E.
+    We first describe how to output all isolated solutions with respect to (y, z) using a total of n1 +1
+calls to MultParityCount. We will assume that all returned parities by MultParityCount calls are
+correct (by our parameter selection, this will hold except with negligible probability).
+
+Outputting isolated solutions. After running MultParityCount once,                P let us momentarily assume that
+all ŷ ∈ {0, 1}n−n1 for which the returned parity is 1 (namely, ẑ∈{0,1}n1 F (ŷ, ẑ) = 1) correspond
+to isolated solutions. The remaining n1 bits of these solutions can be recovered one-by-one using
+n1 additional calls to MultParityCount, where in call i, we fix variable zi to 0 in {Pj (y, z)}m                     j=1 (all
+calls are with respect to the same partition (y, z), but zi is fixed to 0 in call i).
+    For ŷ ∈ {0, 1}n−n1 , i ∈ {1, . . . , n1 }, b ∈ {0, 1}, let us denote
+                                              X
+                U (ŷ, i, b) =                                F (ŷ, ẑ1 , . . . , ẑi−1 , b, ẑi+1 , . . . , ẑn ).
+                                  ẑ1 ,...,ẑi−1 ,ẑi+1 ,...,ẑn ∈{0,1}n1 −1
+
+
+
+                                                                      14
+By running MultParityCount with zi = 0 we derive U (ŷ, i, 0) for all ŷ ∈ {0, 1}n−n1 . Since
+                                                        X
+                          U (ŷ, i, 0) + U (ŷ, i, 1) =      F (ŷ, ẑ),
+                                                        ẑ∈{0,1}n1
+                P
+then assuming ẑ∈{0,1}n1 F (ŷ, ẑ) = 1, exactly one of the expressions U (ŷ, i, 0) and U (ŷ, i, 1) has
+a value of 1, and the assignment of zi in this expression is the value of zi in the isolated solution
+whose prefix is ŷ.
+    Some of the 1 parities returned by the first MultParityCount call may not correspond to an
+isolated solution, but rather to an odd number of solutions which is larger than 1. In this case, the
+procedure for such a ŷ may result in a “false positive”. Thus, we need to test that each output is
+indeed a solution to E.
+
+Isolating solutions. It remains to describe how to isolate solutions. For this purpose, we perform a
+                                                                                 n×n
+change of variables by first selecting a uniform n × n invertible matrix B ∈ F   2    (e.g., by rejection
+                                                                                 P n
+sampling). We replace xi in all its occurrences in E by the linear expression j=1 B[i][j]vj over the
+new variables (v1 , . . . , vn ). Note that we have xi = (Bv)i and so x = Bv as vectors of variables.
+    Since the change of variables is linear, the result is a system E ′ of the same algebraic degree as
+E over the new variables. E ′ is equivalent to E is the sense that any solution v̂ to E ′ corresponds to
+a solution x̂ = Bv̂ to E which can be computed efficiently from v̂ by linear algebra (and vise-versa).
+Thus, when we find an isolated solution v̂ to E ′ (with respect to some variable partition), we output
+Bv̂ as a solution to E.
+    For a parameter r, we will run the above procedure for r iterations, each time performing a new
+and independent change of variables and outputting the isolated solutions with respect to the new
+variable set. Below we select the parameters and complete the analysis.
+
+
+4.1   Analysis
+
+The following lemma completes the proof of Theorem 4.1.
+
+Lemma 4.1 (Analysis of Algorithm 4). Let K be the number of solutions to E = {Pj (x)}m
+                                                                                     j=1 .
+For r = 2n, there exist parameters for Algorithm 1 such that:
+
+1. It runs in time O∗ max 2(τ (d)+ǫ)n , K · 2ǫn .
+                                               
+
+2. It is correct with probability 1 − 2−Ω(n) .
+3. Such parameters can be computed in time O ∗ (2(1−τ (d))n ) with probability 1 − 2−Ω(n) .
+
+Note that for any d ≥ 2, τ (d) > 1−τ (d), so the total complexity remains O ∗ max 2(τ (d)+ǫ)n , K · 2ǫn .
+                                                                                                       
+
+Proof.
+
+Preliminary runtime analysis. The change of variables requires recomputing the ANF of all poly-
+nomials. Each polynomial in E has at most nd monomials, while the substitution and ANF compu-
+tation for each monomial of degree d requires O(nd ) time. Therefore, the total runtime of this step
+is O(m · n2d ) = O∗ (1). Additional linear algebra computations also have complexity O∗ (1). Thus,
+the runtime of each of the r iterations is dominated by the calls to MultParityCount.
+    Next, we analyze the success probability as a function of the parameters n1 , r.
+
+                                                   15
+  Parameters: n1
+  Initialization: r ← 2n
+ 1: for all k ∈ {1, . . . , r} do
+ 2:   Sample uniform invertible matrix B (k) ∈ F2n×n
+          (k)
+ 3:   {Qj (v)}m   j=1 ← ChangeVariables(B
+                                                   (k) , {P (x)}m )
+                                                           j    j=1
+ 4:   ZV (k) [0 . . . n1 ][0 . . . 2n−n1 − 1] ← ~0
+                                                                                           ⊲init mult parity array per zi
+                                                         (k)
+ 5:    ZV (k) [0][0 . . . 2n−n1 − 1] ← MultParityCount({Qj (y, z)}m
+                                                                  j=1 , n1 , n − n1 )
+ 6:    for all i ∈ {1, . . . , n1 } do
+ 7:      ZV (k) [i][0 . . . 2n−n1 − 1] ←
+                                     (k)
+         MultParityCount({Qj (y, z1 , .., zi−1 , 0, zi+1 , .., zn1 )}m
+                                                                     j=1 , n1 − 1, n − n1 )
+ 8:    for all ŷ ∈ {0, 1}   n−n 1  do
+ 9:      if ZV (k) [0][ŷ] = 1 then
+10:         sol ← ŷ
+11:         for all i ∈ {1, . . . , n1 } do
+12:           p0 ← ZV (k) [i][ŷ]
+13:           if p0 = 1 then
+14:               sol ← solk0
+                                                                                            ⊲concatenate bit to solution
+15:             else
+16:               sol ← solk1
+17:          if B (k) · sol is a solution to {Pj (x)}m
+                                                     j=1 then
+18:                          (k)
+                output B · sol
+
+
+
+                                  Algorithm 4: ExhaustSolutions({Pj (x)}m
+                                                                        j=1 )
+
+
+
+Success probability analysis. Fix a solution x̂ to E. Under a change of variables B, it is transformed
+into a solution (ŷ, ẑ) = v̂ = B −1 x̂ to E ′ . We will lower bound the probability that v̂ is isolated by
+the change of variables, namely, for any ẑ ′ 6= ẑ, we require that (ŷ, ẑ ′ ) is not to a solution to E ′ . Let
+x̂′ be another solution to E. Then B −1 x̂′ = (ŷ, ẑ ′ ) for ẑ ′ 6= ẑ if and only if B −1 (x̂ + x̂′ ) = (~0, ẑ + ẑ ′ )
+and ẑ + ẑ ′ 6= ~0, namely, B −1 (x̂ + x̂′ ) is a vector in a specific n1 –dimensional subspace. Since B −1 is
+itself a uniform invertible linear transformation, any non-zero vector is mapped to this space with
+probability at most 2n1 −n . Taking a union bound over all K solutions to E,
+
+             Pr[B −1 x̂ is an isolated solution to E ′ with respect to (y, z)] ≥ 1 − K · 2n1 −n .
+
+Parameter selection. We choose n1 so the isolation probability above is at least 12 (except with
+exponentially small probability). Then, setting r = 2n, each solution is isolated at least once with
+probability at least 1 − 2−2n . Consequently, by a union bound over all K solutions to E, all of them
+will be output with probability at least 1 − 2−n .
+    The choice of n1 for which the isolation probability is 21 depends on K which is unknown.
+However, by random sampling (using a standard Chernoff bound), the       fraction of solutions 2Kn can
+                                                                  2n
+be estimated up to a multiplicative factor of 2 in complexity O ∗ K and exponentially small error
+
+                                                            16
+probably. For K = Ω(2τ (d)n ) this requires O ∗ (2(1−τ (d))n ) time. In particular, we calculate in time
+O∗ (2(1−τ (d))n ) a value K̃ such that if K̃ ≤ 2τ (d)n−2 then K ≤ 2τ (d)n−1 , while if K̃ > 2τ (d)n−2 , then
+K
+ 2 ≤ K̃ ≤ 2K (except with exponentially small probably).
+    Therefore, if K̃ ≤ 2τ (d)n−2 , we set n1 = ⌊(1 − τ (d))n⌋ (as chosen in Section 3.2 for Algorithm 1)
+and the complexity remains O ∗ (2(τ (d)+ǫ)n ). Otherwise, K̃ > 2τ (d)n−2 and we set n1 = ⌊n−log K̃ −2⌋.
+The complexity becomes O∗ (2n−n1 +ǫn ) = O ∗ (K̃·2ǫn ) = O∗ (K·2ǫn ) (due to the factor O ∗ (2(1−κ0 +λ)n )
+in the runtime expression for the root node (8)).                                                          
+
+Acknowledgements. The author would like to thank Andreas Björklund for pointing out the
+connection between our algorithms for solving quadratic polynomial systems and the algorithm of
+Björklund and Husfeldt [3] for counting the parity of the number of Hamiltonian cycles in a directed
+graph.
+
+References
+ 1. Bardet, M., Faugère, J., Salvy, B., Spaenlehauer, P.: On the complexity of solving quadratic Boolean systems. J.
+    Complex. 29(1), 53–75 (2013)
+ 2. Beigel, R.: The Polynomial Method in Circuit Complexity. In: Proceedings of the Eigth Annual Structure in
+    Complexity Theory Conference, San Diego, CA, USA, May 18-21, 1993. pp. 82–95. IEEE Computer Society
+    (1993)
+ 3. Björklund, A., Husfeldt, T.: The Parity of Directed Hamiltonian Cycles. In: 54th Annual IEEE Symposium on
+    Foundations of Computer Science, FOCS 2013, 26-29 October, 2013, Berkeley, CA, USA. pp. 727–735. IEEE
+    Computer Society (2013)
+ 4. Björklund, A., Kaski, P., Williams, R.: Solving Systems of Polynomial Equations over GF(2) by a Parity-Counting
+    Self-Reduction. In: Baier, C., Chatzigiannakis, I., Flocchini, P., Leonardi, S. (eds.) 46th International Colloquium
+    on Automata, Languages, and Programming, ICALP 2019, July 9-12, 2019, Patras, Greece. LIPIcs, vol. 132, pp.
+    26:1–26:13. Schloss Dagstuhl - Leibniz-Zentrum für Informatik (2019)
+ 5. Buchberger, B.: Ein Algorithmus zum Auffinden der Basiselemente des Restklassenringes nach einem nulldimen-
+    sionalen Polynomideal. PhD thesis, Department of Mathematics, University of Innsbruck (1965)
+ 6. Casanova, A., Faugère, J.C., Macario-Rat, G., Patarin, J., Perret, L., Ryckeghem, J.: GeMSS: A Great Multi-
+    variate Short Signature. Submission to NIST (2017), https://www-polsys.lip6.fr/Links/NIST/GeMSS.html
+ 7. Courtois, N., Klimov, A., Patarin, J., Shamir, A.: Efficient Algorithms for Solving Overdefined Systems of Multi-
+    variate Polynomial Equations. In: Preneel, B. (ed.) Advances in Cryptology - EUROCRYPT 2000, International
+    Conference on the Theory and Application of Cryptographic Techniques, Bruges, Belgium, May 14-18, 2000,
+    Proceeding. Lecture Notes in Computer Science, vol. 1807, pp. 392–407. Springer (2000)
+ 8. Faugère, J.C.: A new efficient algorithm for computing Gröbner bases (F4). Journal of Pure and Applied Algebra
+    139(1-3), 61–88 (Jun 1999)
+ 9. Faugère, J.C.: A New Efficient Algorithm for Computing Gröbner Bases without Reduction to Zero (F5). In:
+    Proceedings of the 2002 International Symposium on Symbolic and Algebraic Computation. pp. 75–83. ISSAC
+    02, Association for Computing Machinery, New York, NY, USA (2002)
+10. Impagliazzo, R., Paturi, R.: On the Complexity of k-SAT. J. Comput. Syst. Sci. 62(2), 367–375 (2001)
+11. Joux, A., Vitse, V.: A Crossbred Algorithm for Solving Boolean Polynomial Systems. In: Kaczorowski, J.,
+    Pieprzyk, J., Pomykala, J. (eds.) Number-Theoretic Methods in Cryptology - First International Conference,
+    NuTMiC 2017, Warsaw, Poland, September 11-13, 2017, Revised Selected Papers. Lecture Notes in Computer
+    Science, vol. 10737, pp. 3–21. Springer (2017)
+12. Kaski, P., Kohonen, J., Westerbäck, T.: Fast Möbius Inversion in Semimodular Lattices and ER-labelable Posets.
+    Electr. J. Comb. 23(3), P3.26 (2016)
+13. Kipnis, A., Patarin, J., Goubin, L.: Unbalanced Oil and Vinegar Signature Schemes. In: Stern, J. (ed.) Advances
+    in Cryptology - EUROCRYPT ’99, International Conference on the Theory and Application of Cryptographic
+    Techniques, Prague, Czech Republic, May 2-6, 1999, Proceeding. Lecture Notes in Computer Science, vol. 1592,
+    pp. 206–222. Springer (1999)
+14. Lokshtanov, D., Paturi, R., Tamaki, S., Williams, R.R., Yu, H.: Beating Brute Force for Systems of Polynomial
+    Equations over Finite Fields. In: Klein, P.N. (ed.) Proceedings of the Twenty-Eighth Annual ACM-SIAM Sym-
+    posium on Discrete Algorithms, SODA 2017, Barcelona, Spain, Hotel Porta Fira, January 16-19. pp. 2190–2202.
+    SIAM (2017)
+
+
+                                                          17
+15. NIST’s Post-Quantum Cryptography Project, https://csrc.nist.gov/Projects/Post-Quantum-Cryptography
+16. Patarin, J.: Hidden Fields Equations (HFE) and Isomorphisms of Polynomials (IP): Two New Families of Asym-
+    metric Algorithms. In: Maurer, U.M. (ed.) Advances in Cryptology - EUROCRYPT ’96, International Conference
+    on the Theory and Application of Cryptographic Techniques, Saragossa, Spain, May 12-16, 1996, Proceeding.
+    Lecture Notes in Computer Science, vol. 1070, pp. 33–48. Springer (1996)
+17. Razborov, A.A.: Lower bounds on the size of bounded-depth networks over a complete basis with logical addition.
+    Mathematical Notes of the Academy of Sciences of the USSR 41(4), 333–338 (1987)
+18. Smolensky, R.: Algebraic Methods in the Theory of Lower Bounds for Boolean Circuit Complexity. In: Aho, A.V.
+    (ed.) Proceedings of the 19th Annual ACM Symposium on Theory of Computing, 1987, New York, New York,
+    USA. pp. 77–82. ACM (1987)
+19. Thomae, E., Wolf, C.: Solving Underdetermined Systems of Multivariate Quadratic Equations Revisited. In:
+    Fischlin, M., Buchmann, J.A., Manulis, M. (eds.) Public Key Cryptography - PKC 2012 - 15th International
+    Conference on Practice and Theory in Public Key Cryptography, Darmstadt, Germany, May 21-23, 2012. Pro-
+    ceedings. Lecture Notes in Computer Science, vol. 7293, pp. 156–171. Springer (2012)
+20. Valiant, L.G., Vazirani, V.V.: NP is as Easy as Detecting Unique Solutions. Theor. Comput. Sci. 47(3), 85–93
+    (1986)
+21. Williams, R.R.: The Polynomial Method in Circuit Complexity Applied to Algorithm Design (Invited Talk).
+    In: Raman, V., Suresh, S.P. (eds.) 34th International Conference on Foundation of Software Technology and
+    Theoretical Computer Science, FSTTCS 2014, December 15-17, 2014, New Delhi, India. LIPIcs, vol. 29, pp.
+    47–60. Schloss Dagstuhl - Leibniz-Zentrum für Informatik (2014)
+22. Yang, B., Chen, J.: Theoretical Analysis of XL over Small Fields. In: Wang, H., Pieprzyk, J., Varadharajan,
+    V. (eds.) Information Security and Privacy: 9th Australasian Conference, ACISP 2004, Sydney, Australia, July
+    13-15, 2004. Proceedings. Lecture Notes in Computer Science, vol. 3108, pp. 277–288. Springer (2004)
+
+
+A    Success Probability Analysis of Algorithm 1
+
+Proof (of Lemma 3.1). The algorithm is guaranteed to be correct if the scoreboard majority votes
+are equal to the corresponding parities in the top level multiple parity-counting instance and in
+all the recursive calls. We choose t such that each scoreboard majority is correct, except with
+exponentially small probability.
+    For (ŷ, û) ∈ Wwn−n1 × {0, 1}n1 −n2 , denote F ′ (ŷ, û) = v̂∈{0,1}n2 F (ŷ, û, v̂). Also, denote SB[ŷ, û]
+                                                                P
+the scoreboard entry for (ŷ, û) and by M [ŷ, û] the majority for this entry. Recall from (5) that
+
+                                        Pr[G(k) (ŷ, û) = F ′ (ŷ, û)] ≥ 34
+
+holds independently for each k ∈ {1, . . . , t}. Since SB[ŷ, û] is the sum of the t random variables
+G(k) (ŷ, û),
+
+                                    E[SB[ŷ, û] | F ′ (ŷ, û) = 1] ≥ 34 t, and
+                                    E[t − SB[ŷ, û] | F ′ (ŷ, û) = 0] ≥ 43 t.
+
+A standard Chernoff bound for a random variable X that is a sum of independent and identically
+distributed random variables states that for every 0 < δ < 1,
+                                                          2     
+                             Pr[X ≤ (1 − δ) E[X]] ≤ exp − δ E[X]
+                                                              2    .
+
+Since all random variables {G(k) (ŷ, û)}tk=1 are independent and identically distributed, we apply
+this bound with δ = 1/3 and obtain
+
+                     Pr SB[ŷ, û] > 2t | F ′ (ŷ, û) = 1 ≥ 1 − exp − 24
+                                                                        t
+                                                                        
+                                                                            , and
+                                             t     ′                         t
+                                                                             
+                     Pr t − SB[ŷ, û] > 2 | F (ŷ, û) = 0 ≥ 1 − exp − 24       ,
+
+given that t is odd.
+
+                                                         18
+   For t = 48n + 1, we obtain
+
+                                Pr[M [ŷ, û] = F ′ (ŷ, û)] ≥ 1 − 2−2n .
+
+Taking a union bound over all scoreboard entries computed by the algorithm (whose number is
+smaller than 2n ), we bound its error probability by 2−n .                               
+
+
+
+
+                                                   19
+

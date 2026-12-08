@@ -1,0 +1,16 @@
+1 4 a0002100
+2 8 1b900500
+3 11 bb902500
+4 13 bb942502
+5 16 e78b2718
+6 18 e78b7718
+7 20 ef8bf718
+8 21 fbbe2597
+9 23 faaf79f6
+10 25 fffdefa8
+11 26 fffdefaa
+12 27 fbbf7df7
+13 29 fffffff8
+14 30 fffffffc
+15 31 fffffffe
+16 32 ffffffff

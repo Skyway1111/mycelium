@@ -1,0 +1,62 @@
+{
+ "n": 12,
+ "sample": 4096,
+ "fields": {
+  "dy": {
+   "support": 127,
+   "max_frequency": 201,
+   "entropy": 6.262968973690393,
+   "ordered_distinct_collisions": 305078
+  },
+  "xy": {
+   "support": 1156,
+   "max_frequency": 32,
+   "entropy": 9.725396532253871,
+   "ordered_distinct_collisions": 22494
+  },
+  "dw": {
+   "support": 1894,
+   "max_frequency": 14,
+   "entropy": 10.54677601515714,
+   "ordered_distinct_collisions": 10172
+  },
+  "xx": {
+   "support": 2518,
+   "max_frequency": 8,
+   "entropy": 11.113368762523425,
+   "ordered_distinct_collisions": 4582
+  }
+ },
+ "joins": {
+  "dw": {
+   "support": 2598,
+   "max_frequency": 11,
+   "entropy": 11.070103143342145,
+   "ordered_distinct_collisions": 5880
+  },
+  "xx": {
+   "support": 3826,
+   "max_frequency": 4,
+   "entropy": 11.861419171128846,
+   "ordered_distinct_collisions": 616
+  },
+  "syndrome": {
+   "support": 4060,
+   "max_frequency": 3,
+   "entropy": 11.982237576293418,
+   "ordered_distinct_collisions": 74
+  }
+ },
+ "answers": [
+  77,
+  429
+ ],
+ "dw_low_support": [
+  128,
+  256,
+  512,
+  966,
+  1544,
+  1894
+ ]
+}

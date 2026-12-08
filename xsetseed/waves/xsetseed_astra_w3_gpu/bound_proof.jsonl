@@ -1,0 +1,4 @@
+{"test": "below", "result": "unsat", "witness": null}
+{"test": "above", "result": "unsat", "witness": null}
+{"test": "minimum", "result": "sat", "witness": 6975392641622586726}
+{"test": "maximum", "result": "sat", "witness": 17364459180792729213}

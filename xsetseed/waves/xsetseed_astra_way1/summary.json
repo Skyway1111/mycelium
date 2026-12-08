@@ -1,0 +1,400 @@
+{
+  "solvers": {
+    "lift": {
+      "medians": [
+        {
+          "n": 12,
+          "leaves": 1104,
+          "visits": 1669,
+          "seconds": 9.71e-06,
+          "verified": 1124
+        },
+        {
+          "n": 16,
+          "leaves": 12498,
+          "visits": 18189,
+          "seconds": 8.4472e-05,
+          "verified": 12512
+        },
+        {
+          "n": 20,
+          "leaves": 103734,
+          "visits": 149735,
+          "seconds": 0.00102109,
+          "verified": 103796
+        },
+        {
+          "n": 24,
+          "leaves": 1234736,
+          "visits": 1814447,
+          "seconds": 0.00916034,
+          "verified": 1231072
+        },
+        {
+          "n": 28,
+          "leaves": 11862060,
+          "visits": 16847651,
+          "seconds": 0.0848784,
+          "verified": 11862060
+        },
+        {
+          "n": 32,
+          "leaves": 109445376,
+          "visits": 159334505,
+          "seconds": 0.934507,
+          "verified": 109445376
+        },
+        {
+          "n": 64,
+          "leaves": 14104595912535968,
+          "visits": 21023617134741945
+        }
+      ],
+      "slopes": {
+        "leaves": 0.8302151660091819,
+        "seconds": 0.8275377855039064
+      }
+    },
+    "physical": {
+      "medians": [
+        {
+          "n": 12,
+          "leaves": 864,
+          "visits": 1460,
+          "seconds": 1.9011e-05,
+          "verified": 880,
+          "largest_slice": 368
+        },
+        {
+          "n": 16,
+          "leaves": 10344,
+          "visits": 16326,
+          "seconds": 0.000112063,
+          "verified": 10348,
+          "largest_slice": 2978
+        },
+        {
+          "n": 20,
+          "leaves": 70904,
+          "visits": 126592,
+          "seconds": 0.000743445,
+          "verified": 71204,
+          "largest_slice": 15072
+        },
+        {
+          "n": 24,
+          "leaves": 822400,
+          "visits": 1497096,
+          "seconds": 0.00700667,
+          "verified": 819904,
+          "largest_slice": 152480
+        },
+        {
+          "n": 28,
+          "leaves": 8131664,
+          "visits": 14504314,
+          "seconds": 0.0649183,
+          "verified": 8131664,
+          "largest_slice": 1699560
+        },
+        {
+          "n": 32,
+          "leaves": 64398336,
+          "visits": 120224328,
+          "seconds": 0.644246,
+          "verified": 64398336,
+          "largest_slice": 10147328
+        },
+        {
+          "n": 64,
+          "leaves": 3902980312983904,
+          "visits": 7732274410512864,
+          "largest_slice": 101782106438624
+        }
+      ],
+      "slopes": {
+        "leaves": 0.8094278717614315,
+        "seconds": 0.7572385240356798
+      }
+    },
+    "scan": {
+      "medians": [
+        {
+          "n": 12,
+          "leaves": 4096,
+          "visits": 4096,
+          "seconds": 8.31e-06
+        },
+        {
+          "n": 16,
+          "leaves": 65536,
+          "visits": 65536,
+          "seconds": 0.000124213
+        },
+        {
+          "n": 20,
+          "leaves": 1048576,
+          "visits": 1048576,
+          "seconds": 0.001789888
+        },
+        {
+          "n": 24,
+          "leaves": 16777216,
+          "visits": 16777216,
+          "seconds": 0.025592523
+        },
+        {
+          "n": 28,
+          "leaves": 268435456,
+          "visits": 268435456,
+          "seconds": 0.40488064
+        },
+        {
+          "n": 32,
+          "leaves": 4294967296,
+          "visits": 4294967296,
+          "seconds": 6.522473747
+        }
+      ],
+      "slopes": {
+        "leaves": 1.0,
+        "seconds": 0.9768562292786039
+      }
+    }
+  },
+  "sat": {
+    "z3": {
+      "medians": [
+        {
+          "n": 12,
+          "complete": 3,
+          "trials": 3,
+          "seconds": 0.06673134099401068,
+          "conflicts": 3262,
+          "first_conflicts": 1373
+        },
+        {
+          "n": 16,
+          "complete": 3,
+          "trials": 3,
+          "seconds": 0.5737318100000266,
+          "conflicts": 15739,
+          "first_conflicts": 7348
+        },
+        {
+          "n": 20,
+          "complete": 3,
+          "trials": 3,
+          "seconds": 9.073923773001297,
+          "conflicts": 115597,
+          "first_conflicts": 42423
+        },
+        {
+          "n": 24,
+          "complete": 1,
+          "trials": 3,
+          "seconds": 179.99972242600052,
+          "conflicts": 1144783,
+          "first_conflicts": 511375
+        }
+      ],
+      "first_conflicts_slope": 0.7038035426065065,
+      "complete_time_slope": 0.8859022792771942,
+      "complete_last_counter_slope": 0.643400420611872
+    },
+    "cadical": {
+      "medians": [
+        {
+          "n": 12,
+          "complete": 3,
+          "trials": 3,
+          "seconds": 0.03423633299826179,
+          "conflicts": 2246,
+          "first_conflicts": 501
+        },
+        {
+          "n": 16,
+          "complete": 3,
+          "trials": 3,
+          "seconds": 0.33776072999171447,
+          "conflicts": 20225,
+          "first_conflicts": 3935
+        },
+        {
+          "n": 20,
+          "complete": 3,
+          "trials": 3,
+          "seconds": 3.2315978850092506,
+          "conflicts": 120047,
+          "first_conflicts": 44454
+        },
+        {
+          "n": 24,
+          "complete": 3,
+          "trials": 3,
+          "seconds": 152.7163345910085,
+          "conflicts": 2575501,
+          "first_conflicts": 851747
+        }
+      ],
+      "first_conflicts_slope": 0.8923018406286836,
+      "complete_time_slope": 0.9906822478091794,
+      "complete_last_counter_slope": 0.8264806528608301
+    },
+    "cms": {
+      "medians": [
+        {
+          "n": 12,
+          "complete": 3,
+          "trials": 3,
+          "seconds": 0.025014151,
+          "conflicts": 1567,
+          "first_conflicts": 961
+        },
+        {
+          "n": 16,
+          "complete": 3,
+          "trials": 3,
+          "seconds": 0.190717206,
+          "conflicts": 12761,
+          "first_conflicts": 3888
+        },
+        {
+          "n": 20,
+          "complete": 3,
+          "trials": 3,
+          "seconds": 1.091452242,
+          "conflicts": 61560,
+          "first_conflicts": 25790
+        },
+        {
+          "n": 24,
+          "complete": 3,
+          "trials": 3,
+          "seconds": 17.992061389,
+          "conflicts": 625866,
+          "first_conflicts": 89789
+        }
+      ],
+      "first_conflicts_slope": 0.5591821765373559,
+      "complete_time_slope": 0.7746985738281043,
+      "complete_last_counter_slope": 0.7048841571549394
+    }
+  },
+  "union": {
+    "n": 64,
+    "seed": 889,
+    "D_base": "9e3779b900000000",
+    "block_bits": 30,
+    "languages": 8192,
+    "sum_sizes": 467480631616024256,
+    "sum_ordered_intersections": 506668177500346076,
+    "small_width_exact_union": 0,
+    "certified_lower_bound": 431323991994677239,
+    "log2": 58.58154957995531
+  },
+  "global_pruning": {
+    "12": [
+      8,
+      8,
+      8,
+      8,
+      7,
+      8,
+      8,
+      8
+    ],
+    "16": [
+      12,
+      12,
+      10,
+      12,
+      11,
+      12,
+      12,
+      12
+    ],
+    "20": [
+      14,
+      15,
+      13,
+      15,
+      13,
+      15,
+      15,
+      15
+    ],
+    "24": [
+      18,
+      19,
+      17,
+      19,
+      16,
+      19,
+      19,
+      19
+    ]
+  },
+  "bottom_support": [
+    {
+      "k": 28,
+      "higher_column_rank": 64,
+      "equations": 0,
+      "y_bits": 55
+    },
+    {
+      "k": 29,
+      "higher_column_rank": 64,
+      "equations": 0,
+      "y_bits": 56
+    },
+    {
+      "k": 30,
+      "higher_column_rank": 64,
+      "equations": 0,
+      "y_bits": 57
+    },
+    {
+      "k": 31,
+      "higher_column_rank": 64,
+      "equations": 0,
+      "y_bits": 58
+    },
+    {
+      "k": 32,
+      "higher_column_rank": 64,
+      "equations": 0,
+      "y_bits": 59
+    },
+    {
+      "k": 33,
+      "higher_column_rank": 62,
+      "equations": 2,
+      "y_bits": 60
+    },
+    {
+      "k": 34,
+      "higher_column_rank": 60,
+      "equations": 4,
+      "y_bits": 61
+    },
+    {
+      "k": 35,
+      "higher_column_rank": 58,
+      "equations": 6,
+      "y_bits": 62
+    },
+    {
+      "k": 36,
+      "higher_column_rank": 56,
+      "equations": 8,
+      "y_bits": 63
+    },
+    {
+      "k": 37,
+      "higher_column_rank": 54,
+      "equations": 10,
+      "y_bits": 64
+    }
+  ]
+}

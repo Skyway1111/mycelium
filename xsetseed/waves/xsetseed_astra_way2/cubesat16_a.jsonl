@@ -1,0 +1,2 @@
+{"n": 16, "k": 1, "cubes": 512, "calls": 33460, "solutions": 32948, "seconds": 15.73893074200896, "decisions": 248827, "conflicts": 79058}
+{"n": 16, "k": 10, "cubes": 512, "calls": 578, "solutions": 66, "seconds": 13.067008643003646, "decisions": 211422, "conflicts": 195619}

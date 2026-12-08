@@ -1,0 +1,17 @@
+{"n": 12, "k": 2, "dense": 12, "sparse": 0, "emissions": 3072, "unique_audited": 3072, "free": "0xfff", "base": "0x0", "mode": "audit"}
+{"n": 13, "k": 2, "dense": 12, "sparse": 0, "emissions": 6144, "unique_audited": 6144, "free": "0x1fff", "base": "0x0", "mode": "audit"}
+{"n": 14, "k": 2, "dense": 8, "sparse": 4, "emissions": 10880, "unique_audited": 9993, "free": "0x3fff", "base": "0x0", "mode": "audit"}
+{"n": 15, "k": 2, "dense": 8, "sparse": 4, "emissions": 21760, "unique_audited": 20067, "free": "0x7fff", "base": "0x0", "mode": "audit"}
+{"n": 16, "k": 3, "dense": 24, "sparse": 14, "emissions": 29952, "unique_audited": 28657, "free": "0xffff", "base": "0x0", "mode": "audit"}
+{"n": 17, "k": 2, "dense": 8, "sparse": 4, "emissions": 76288, "unique_audited": 74819, "free": "0x1ffff", "base": "0x0", "mode": "audit"}
+{"n": 18, "k": 3, "dense": 24, "sparse": 14, "emissions": 119808, "unique_audited": 114338, "free": "0x3ffff", "base": "0x0", "mode": "audit"}
+{"n": 19, "k": 3, "dense": 24, "sparse": 14, "emissions": 218112, "unique_audited": 215681, "free": "0x7ffff", "base": "0x0", "mode": "audit"}
+{"n": 20, "k": 3, "dense": 24, "sparse": 14, "emissions": 436224, "unique_audited": 427429, "free": "0xfffff", "base": "0x0", "mode": "audit"}
+{"n": 21, "k": 3, "dense": 14, "sparse": 24, "emissions": 501760, "unique_audited": 500869, "free": "0x1fffff", "base": "0x0", "mode": "audit"}
+{"n": 22, "k": 3, "dense": 14, "sparse": 24, "emissions": 1003520, "unique_audited": 1001507, "free": "0x3fffff", "base": "0x0", "mode": "audit"}
+{"n": 23, "k": 4, "dense": 130, "sparse": 0, "emissions": 4259840, "unique_audited": 4259840, "free": "0x7fffff", "base": "0x0", "mode": "audit"}
+{"n": 24, "k": 4, "dense": 130, "sparse": 0, "emissions": 8519680, "unique_audited": 8519680, "free": "0xffffff", "base": "0x0", "mode": "audit"}
+{"n": 28, "k": 5, "dense": 228, "sparse": 128, "emissions": 82358272, "unique_audited": 0, "free": "0xfffffff", "base": "0x0", "mode": "count"}
+{"n": 64, "k": 11, "dense": 251946, "sparse": 135270, "emissions": 1268881866740465664, "unique_audited": 0, "free": "0xffffffffffffffff", "base": "0x0", "mode": "count"}
+{"n": 64, "k": 11, "dense": 0, "sparse": 128, "emissions": 524288, "unique_audited": 524288, "free": "0x860110f0e46a81", "base": "0xe2ab6ad287e4ca82", "mode": "audit"}
+{"n": 64, "k": 11, "dense": 0, "sparse": 256, "emissions": 524288, "unique_audited": 524288, "free": "0xe823000c00160b8e", "base": "0x16e97d508c5d71a", "mode": "audit"}

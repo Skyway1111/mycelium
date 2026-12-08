@@ -1,0 +1,58 @@
+[
+ {
+  "n": 640,
+  "free_sizes": [
+   64,
+   64,
+   64,
+   64
+  ],
+  "outer": 384,
+  "digit_boundaries": 319,
+  "shift_a_wires_per_branch": 0,
+  "shift_b_wires_per_branch": 0,
+  "guessed_bits_upper": 81983
+ },
+ {
+  "n": 4096,
+  "free_sizes": [
+   448,
+   448,
+   448,
+   448
+  ],
+  "outer": 2304,
+  "digit_boundaries": 319,
+  "shift_a_wires_per_branch": 0,
+  "shift_b_wires_per_branch": 0,
+  "guessed_bits_upper": 81983
+ },
+ {
+  "n": 65536,
+  "free_sizes": [
+   7680,
+   7680,
+   7680,
+   7680
+  ],
+  "outer": 34816,
+  "digit_boundaries": 319,
+  "shift_a_wires_per_branch": 0,
+  "shift_b_wires_per_branch": 0,
+  "guessed_bits_upper": 81983
+ },
+ {
+  "n": 65599,
+  "free_sizes": [
+   7680,
+   7680,
+   7680,
+   7680
+  ],
+  "outer": 34879,
+  "digit_boundaries": 319,
+  "shift_a_wires_per_branch": 5103,
+  "shift_b_wires_per_branch": 5004,
+  "guessed_bits_upper": 102197
+ }
+]

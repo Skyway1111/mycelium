@@ -1,0 +1,15 @@
+method,matrix,target,n,span,raw_bits,shared_bits,reference_points,records,physical_checks,solutions
+jointdigits,dense,plant,12,12,5,0,4096,256,4096,2
+jointdigits,singular,uniform,13,13,5,0,8192,512,8192,2
+jointdigits,shared,plant,14,14,5,5,16384,1024,16384,3
+jointdigits,dense,plant,15,15,5,0,32768,2048,32768,2
+jointdigits,dense,plant,16,16,5,0,65536,8192,65536,3
+jointdigits,singular,uniform,17,17,5,0,131072,16384,131072,1
+jointdigits,shared,plant,18,18,5,5,262144,65536,262144,1
+jointdigits,dense,plant,19,19,5,0,524288,131072,524288,4
+jointdigits,dense,plant,20,20,5,0,1048576,262144,1048576,2
+jointdigits,singular,uniform,21,21,5,0,2097152,720896,2097152,1
+jointdigits,shared,plant,22,22,5,5,4194304,1441792,4194304,1
+jointdigits,dense,plant,23,23,5,0,8388608,2883584,8388608,1
+jointdigits,dense,plant,24,24,6,0,16777216,2883584,16777216,3
+jointdigits,dense,plant,64,19,9,0,524288,12230,488320,1

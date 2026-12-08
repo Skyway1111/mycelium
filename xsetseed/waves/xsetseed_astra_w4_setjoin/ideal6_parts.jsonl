@@ -1,0 +1,4 @@
+{"n": 64, "k": 6, "disjoint": true, "leaf_denominator_power": 52, "ideal_numerator": 179155118439112818330021045944, "first_top": 0, "past_top": 16, "weighted_queries": 7999984, "events": 19999984, "knots": 7019154}
+{"n": 64, "k": 6, "disjoint": true, "leaf_denominator_power": 52, "ideal_numerator": 179880776205874427777071900308, "first_top": 16, "past_top": 32, "weighted_queries": 7999984, "events": 19999984, "knots": 7019154}
+{"n": 64, "k": 6, "disjoint": true, "leaf_denominator_power": 52, "ideal_numerator": 179155118409222073156941409682, "first_top": 32, "past_top": 48, "weighted_queries": 7999984, "events": 19999984, "knots": 7019154}
+{"n": 64, "k": 6, "disjoint": true, "leaf_denominator_power": 52, "ideal_numerator": 179880776187349627252041338370, "first_top": 48, "past_top": 64, "weighted_queries": 7999984, "events": 19999984, "knots": 7019154}

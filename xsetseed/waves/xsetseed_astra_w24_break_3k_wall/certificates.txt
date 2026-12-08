@@ -1,0 +1,16 @@
+mixed word rectangles 37440
+visible digit checks 6848
+one-sided translated support [8, 54, 342, 2106]
+balanced translated automaton (31, {1: 7, 2: 55, 3: 439, 4: 3511, 5: 28087})
+Newton closures (word-modulus 64 exponent in native example) (8, 95584, '0x400000')
+quotient phase checks 31248
+dyadic slope checks 3368
+coupled mask checks 1536
+compensated multiplier windows 11808
+joint first-round cube tuples 2604
+auxiliary bit systems 3584
+head 0, prefix 113/2, time 113/2
+head 5, prefix 221/4, time 241/4
+head 10, prefix 54, time 64
+head 17, prefix 155/3, time 206/3
+head 34, prefix 46, time 80

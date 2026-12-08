@@ -1,0 +1,11 @@
+large digit physical point and seam assertions 720
+12,folded-two,16,2,2,23,8
+12,balanced-two,16,2,64,32,256
+12,spectrum-two,16,2,13,116,30
+12,affine-two,16,2,13,100,19
+12,runs-two,16,2,9,216,38
+64,folded-two,1048576,2,261,2323,475
+64,balanced-two,1048576,2,32768,8192,8088
+64,spectrum-two,1048576,2,4051,40222,7560
+64,affine-two,1048576,2,3931,42751,7681
+64,runs-two,1048576,2,315,1420288,66614

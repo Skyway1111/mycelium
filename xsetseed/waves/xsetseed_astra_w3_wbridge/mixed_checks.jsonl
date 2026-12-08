@@ -1,0 +1,16 @@
+{"n": 12, "left": 3, "right": 8, "free": "0xfff", "base": "0x0", "words": 672}
+{"n": 13, "left": 4, "right": 8, "free": "0x1fff", "base": "0x0", "words": 2424}
+{"n": 14, "left": 4, "right": 9, "free": "0x3fff", "base": "0x0", "words": 2728}
+{"n": 15, "left": 4, "right": 10, "free": "0x7fff", "base": "0x0", "words": 6000}
+{"n": 16, "left": 4, "right": 11, "free": "0xffff", "base": "0x0", "words": 6080}
+{"n": 17, "left": 5, "right": 11, "free": "0x1ffff", "base": "0x0", "words": 16496}
+{"n": 18, "left": 5, "right": 12, "free": "0x3ffff", "base": "0x0", "words": 29920}
+{"n": 19, "left": 5, "right": 13, "free": "0x7ffff", "base": "0x0", "words": 39904}
+{"n": 20, "left": 5, "right": 14, "free": "0xfffff", "base": "0x0", "words": 145152}
+{"n": 21, "left": 6, "right": 14, "free": "0x1fffff", "base": "0x0", "words": 114944}
+{"n": 22, "left": 6, "right": 15, "free": "0x3fffff", "base": "0x0", "words": 195520}
+{"n": 23, "left": 6, "right": 16, "free": "0x7fffff", "base": "0x0", "words": 359104}
+{"n": 24, "left": 6, "right": 17, "free": "0xffffff", "base": "0x0", "words": 1417216}
+{"n": 28, "left": 7, "right": 20, "free": "0xfffffff", "base": "0x0", "words": 11354112}
+{"n": 64, "left": 16, "right": 47, "free": "0x3091471602840141", "base": "0xea9c46874f1ba72e", "words": 131072}
+{"n": 64, "left": 16, "right": 47, "free": "0x37005110c1441502", "base": "0x94a459de5f01d739", "words": 262144}

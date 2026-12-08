@@ -1,0 +1,11 @@
+L,s,t,first,second,origins,kind,scale,remaining_size_tests
+8,18,36,001,010,1,strong,65536,0
+8,18,54,010,100,1,strong+rectangle,65536,0
+8,36,54,100,001,1,strong+rectangle,65536,0
+8,4,72,0001,0010,1,rectangle,65536,0
+8,4,98,0010,0100,1,rectangle,65536,0
+8,34,110,0100,1000,1,rectangle,65536,0
+8,8,110,1000,0001,1,rectangle,65536,0
+8,36,42,01,001,24,rectangle,65536,0
+8,18,42,10,010,24,rectangle,65536,0
+8,42,54,01,100,24,rectangle,65536,0

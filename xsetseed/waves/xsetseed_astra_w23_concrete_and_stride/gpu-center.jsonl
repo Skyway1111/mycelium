@@ -1,0 +1,36 @@
+{"method": "Y6635", "bits": 25, "seed": 2304, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 0.086368, "Bps": 388.50536, "hits": 1, "leaves": 59444}
+{"center_completions": 27, "final_equalities": 1}
+{"verified": "Y6635", "bits": 25, "seed": 2304, "d": 0, "hits": 1, "cpu_s": 0.03818}
+{"method": "Y6635", "bits": 25, "seed": 2305, "d": 2, "block": 256, "bp": 48, "rep": 0, "ms": 0.082368, "Bps": 407.37218, "hits": 1, "leaves": 58768}
+{"center_completions": 18, "final_equalities": 1}
+{"verified": "Y6635", "bits": 25, "seed": 2305, "d": 2, "hits": 1, "cpu_s": 0.03818}
+{"method": "Y6635", "bits": 25, "seed": 2306, "d": 4, "block": 256, "bp": 48, "rep": 0, "ms": 0.07904, "Bps": 424.52471, "hits": 1, "leaves": 58672}
+{"center_completions": 18, "final_equalities": 1}
+{"verified": "Y6635", "bits": 25, "seed": 2306, "d": 4, "hits": 1, "cpu_s": 0.03815}
+{"method": "P6635", "bits": 38, "seed": 2304, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 34.07302475, "Bps": 8067.31744, "hits": 1, "leaves": 0}
+{"method": "Q6635", "bits": 38, "seed": 2304, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 41.83308792, "Bps": 6570.82517, "hits": 1, "leaves": 0}
+{"method": "W6635", "bits": 38, "seed": 2304, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 48.95481491, "Bps": 5614.93098, "hits": 1, "leaves": 0}
+{"method": "Q6635", "bits": 38, "seed": 2305, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 41.61904144, "Bps": 6604.61888, "hits": 1, "leaves": 0}
+{"method": "W6635", "bits": 38, "seed": 2305, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 48.73273468, "Bps": 5640.51882, "hits": 1, "leaves": 0}
+{"method": "P6635", "bits": 38, "seed": 2305, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 34.15862274, "Bps": 8047.10158, "hits": 1, "leaves": 0}
+{"method": "W6635", "bits": 38, "seed": 2306, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 49.04211044, "Bps": 5604.93634, "hits": 1, "leaves": 0}
+{"method": "P6635", "bits": 38, "seed": 2306, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 34.08025742, "Bps": 8065.60536, "hits": 1, "leaves": 0}
+{"method": "Q6635", "bits": 38, "seed": 2306, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 41.97545624, "Bps": 6548.53887, "hits": 1, "leaves": 0}
+{"method": "P6635", "bits": 38, "seed": 2307, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 34.24700928, "Bps": 8026.33318, "hits": 1, "leaves": 0}
+{"method": "Q6635", "bits": 38, "seed": 2307, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 41.67311859, "Bps": 6596.04839, "hits": 1, "leaves": 0}
+{"method": "W6635", "bits": 38, "seed": 2307, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 49.04937744, "Bps": 5604.10593, "hits": 1, "leaves": 0}
+{"method": "Q6635", "bits": 38, "seed": 2308, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 41.61276627, "Bps": 6605.61485, "hits": 1, "leaves": 0}
+{"method": "W6635", "bits": 38, "seed": 2308, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 49.06147385, "Bps": 5602.7242, "hits": 1, "leaves": 0}
+{"method": "P6635", "bits": 38, "seed": 2308, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 34.35193634, "Bps": 8001.81696, "hits": 1, "leaves": 0}
+{"method": "W6635", "bits": 38, "seed": 2309, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 47.84835052, "Bps": 5744.77289, "hits": 1, "leaves": 0}
+{"method": "P6635", "bits": 38, "seed": 2309, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 34.17760086, "Bps": 8042.63319, "hits": 1, "leaves": 0}
+{"method": "Q6635", "bits": 38, "seed": 2309, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 42.6673584, "Bps": 6442.3465, "hits": 1, "leaves": 0}
+{"method": "P6635", "bits": 38, "seed": 2310, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 34.14332962, "Bps": 8050.70595, "hits": 1, "leaves": 0}
+{"method": "Q6635", "bits": 38, "seed": 2310, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 42.75417709, "Bps": 6429.26436, "hits": 1, "leaves": 0}
+{"method": "W6635", "bits": 38, "seed": 2310, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 48.12281418, "Bps": 5712.00815, "hits": 1, "leaves": 0}
+{"method": "Q6635", "bits": 38, "seed": 2311, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 42.78911972, "Bps": 6424.01407, "hits": 1, "leaves": 0}
+{"method": "W6635", "bits": 38, "seed": 2311, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 47.97331238, "Bps": 5729.80879, "hits": 1, "leaves": 0}
+{"method": "P6635", "bits": 38, "seed": 2311, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 34.06988907, "Bps": 8068.05993, "hits": 1, "leaves": 0}
+{"method": "W6635", "bits": 38, "seed": 2312, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 49.08047867, "Bps": 5600.55473, "hits": 1, "leaves": 0}
+{"method": "P6635", "bits": 38, "seed": 2312, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 34.1468811, "Bps": 8049.86863, "hits": 1, "leaves": 0}
+{"method": "Q6635", "bits": 38, "seed": 2312, "d": 0, "block": 256, "bp": 48, "rep": 0, "ms": 41.65500641, "Bps": 6598.91645, "hits": 1, "leaves": 0}

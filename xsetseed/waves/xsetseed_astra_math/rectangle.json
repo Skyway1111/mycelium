@@ -1,0 +1,246 @@
+[
+  {
+    "n": 16,
+    "parts": [
+      4,
+      4
+    ],
+    "trials": [
+      {
+        "base": "0x2300",
+        "rectangles": 64,
+        "pair_xor_rank": 32,
+        "round1_nonzero_add_rect": [
+          0,
+          0
+        ],
+        "round2_nonzero_add_rect": [
+          49,
+          48
+        ]
+      },
+      {
+        "base": "0xf500",
+        "rectangles": 64,
+        "pair_xor_rank": 32,
+        "round1_nonzero_add_rect": [
+          0,
+          0
+        ],
+        "round2_nonzero_add_rect": [
+          48,
+          49
+        ]
+      },
+      {
+        "base": "0x8200",
+        "rectangles": 64,
+        "pair_xor_rank": 32,
+        "round1_nonzero_add_rect": [
+          0,
+          0
+        ],
+        "round2_nonzero_add_rect": [
+          49,
+          49
+        ]
+      },
+      {
+        "base": "0xb200",
+        "rectangles": 64,
+        "pair_xor_rank": 32,
+        "round1_nonzero_add_rect": [
+          0,
+          0
+        ],
+        "round2_nonzero_add_rect": [
+          48,
+          49
+        ]
+      }
+    ]
+  },
+  {
+    "n": 24,
+    "parts": [
+      5,
+      6
+    ],
+    "trials": [
+      {
+        "base": "0x17c800",
+        "rectangles": 512,
+        "pair_xor_rank": 48,
+        "round1_nonzero_add_rect": [
+          0,
+          0
+        ],
+        "round2_nonzero_add_rect": [
+          464,
+          465
+        ]
+      },
+      {
+        "base": "0x992000",
+        "rectangles": 512,
+        "pair_xor_rank": 48,
+        "round1_nonzero_add_rect": [
+          0,
+          0
+        ],
+        "round2_nonzero_add_rect": [
+          464,
+          464
+        ]
+      },
+      {
+        "base": "0x286000",
+        "rectangles": 512,
+        "pair_xor_rank": 48,
+        "round1_nonzero_add_rect": [
+          0,
+          0
+        ],
+        "round2_nonzero_add_rect": [
+          465,
+          465
+        ]
+      },
+      {
+        "base": "0x2ec000",
+        "rectangles": 512,
+        "pair_xor_rank": 48,
+        "round1_nonzero_add_rect": [
+          0,
+          0
+        ],
+        "round2_nonzero_add_rect": [
+          465,
+          465
+        ]
+      }
+    ]
+  },
+  {
+    "n": 32,
+    "parts": [
+      7,
+      8
+    ],
+    "trials": [
+      {
+        "base": "0x738b8000",
+        "rectangles": 8192,
+        "pair_xor_rank": 64,
+        "round1_nonzero_add_rect": [
+          0,
+          0
+        ],
+        "round2_nonzero_add_rect": [
+          8000,
+          8000
+        ]
+      },
+      {
+        "base": "0x12490000",
+        "rectangles": 8192,
+        "pair_xor_rank": 64,
+        "round1_nonzero_add_rect": [
+          0,
+          0
+        ],
+        "round2_nonzero_add_rect": [
+          7997,
+          8001
+        ]
+      },
+      {
+        "base": "0x4e998000",
+        "rectangles": 8192,
+        "pair_xor_rank": 64,
+        "round1_nonzero_add_rect": [
+          0,
+          0
+        ],
+        "round2_nonzero_add_rect": [
+          8001,
+          7999
+        ]
+      },
+      {
+        "base": "0xf8c90000",
+        "rectangles": 8192,
+        "pair_xor_rank": 64,
+        "round1_nonzero_add_rect": [
+          0,
+          0
+        ],
+        "round2_nonzero_add_rect": [
+          8000,
+          8001
+        ]
+      }
+    ]
+  },
+  {
+    "n": 64,
+    "parts": [
+      15,
+      15
+    ],
+    "trials": [
+      {
+        "base": "0x56ccd10900000000",
+        "rectangles": 1024,
+        "pair_xor_rank": 128,
+        "round1_nonzero_add_rect": [
+          0,
+          0
+        ],
+        "round2_nonzero_add_rect": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "base": "0xb45b37bec0000000",
+        "rectangles": 1024,
+        "pair_xor_rank": 128,
+        "round1_nonzero_add_rect": [
+          0,
+          0
+        ],
+        "round2_nonzero_add_rect": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "base": "0xdf38756b00000000",
+        "rectangles": 1024,
+        "pair_xor_rank": 128,
+        "round1_nonzero_add_rect": [
+          0,
+          0
+        ],
+        "round2_nonzero_add_rect": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "base": "0xe64a122d40000000",
+        "rectangles": 1024,
+        "pair_xor_rank": 128,
+        "round1_nonzero_add_rect": [
+          0,
+          0
+        ],
+        "round2_nonzero_add_rect": [
+          1024,
+          1024
+        ]
+      }
+    ]
+  }
+]

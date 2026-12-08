@@ -1,0 +1,19 @@
+GL 2 6 joint laws 1
+GL 3 168 joint laws 2
+GL 4 20160 joint laws 3
+GL64 at (g,h)=(9,4), both ranks <=56, probability in (2^-63,2^-62]
+d/T 20.0949419654 goal/T 11.1526927908
+anchor gain, g,h, crossed defect/T 1/10 38/5 36/5 2/5
+anchor gain, g,h, crossed defect/T 1 17/2 9/2 4
+anchor gain, g,h, crossed defect/T 5/2 10 0 10
+tag with g=7.55T,e=T, zero private tag rank, rate/T <= 1129/20
+folded independent upper widths, exterior, direct rate/T, power of H 32 27 9.0949419654 9.72996132 0.48419953
+folded independent upper widths, exterior, direct rate/T, power of H 32 32 11.0949419654 11.09494197 0.55212611
+folded independent upper widths, exterior, direct rate/T, power of H 1603/50 1603/50 11.1449419654 11.14494197 0.55461429
+paired all K2, free upper K1, rate/T, power of H 31 10.07779574 0.50150908
+paired all K2, free upper K1, rate/T, power of H 65/2 11.11839240 0.55329309
+paired all K2 and approached independent upper K1/T 32.5494433570
+12-bit sum of certified weights, divisor, mean saving per bit >= 105590329495903386929 1152921504606846976 69/1000
+paired independent upper K1/K2 widths, joint, rate/T, power of H 818/25 64 2418/25 11.15233324 0.55498211
+paired all-K2 approached joint width/T 96.7205755299
+folded equal-band approached total/T 64.1471489725

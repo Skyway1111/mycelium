@@ -1,0 +1,6 @@
+{"lanes": 2, "width": 1, "increments": 4, "left_word_tuples": 16, "matched": true}
+{"lanes": 2, "width": 2, "increments": 16, "left_word_tuples": 256, "matched": true}
+{"lanes": 2, "width": 3, "increments": 64, "left_word_tuples": 4096, "matched": true}
+{"lanes": 3, "width": 1, "increments": 8, "left_word_tuples": 64, "matched": true}
+{"lanes": 3, "width": 2, "increments": 64, "left_word_tuples": 4096, "matched": true}
+{"lanes": 3, "width": 3, "increments": 512, "left_word_tuples": 262144, "matched": true}

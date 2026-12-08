@@ -1,0 +1,5 @@
+{"r": 2, "edge_density_cap": "4/3", "conditional_correlation_upper": "3146775/8388608", "max_squarings": 0, "multiplicity_optimum": "1/2", "union_optimum": "1/2"}
+{"r": 3, "edge_density_cap": "176/97", "conditional_correlation_upper": "786701/2097152", "max_squarings": 1, "multiplicity_optimum": "1/2", "union_optimum": "1/2"}
+{"r": 4, "edge_density_cap": "210080/84433", "conditional_correlation_upper": "393363/1048576", "max_squarings": 3, "multiplicity_optimum": "1/2", "union_optimum": "1/2"}
+{"r": 5, "edge_density_cap": "6991540568433130816/2045185050877367569", "conditional_correlation_upper": "196715/524288", "max_squarings": 3, "multiplicity_optimum": "1/2", "union_optimum": "1/2"}
+{"r": 6, "edge_density_cap": "1316322772149263308942915146118560687659210961664/280363590806784858033284089226946030177338274091", "conditional_correlation_upper": "98475/262144", "max_squarings": 4, "multiplicity_optimum": "1/2", "union_optimum": "1/2"}

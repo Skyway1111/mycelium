@@ -1,0 +1,27 @@
+{
+ "affine": [
+  {
+   "n": 12,
+   "affine_difference_support": 2730,
+   "total": 4096
+  },
+  {
+   "n": 16,
+   "affine_difference_support": 41002,
+   "total": 65536
+  },
+  {
+   "n": 20,
+   "affine_difference_support": 656128,
+   "total": 1048576
+  },
+  {
+   "n": 24,
+   "affine_difference_support": 10607568,
+   "total": 16777216
+  }
+ ],
+ "verified_24": [
+  5282034
+ ]
+}

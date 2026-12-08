@@ -1,0 +1,149 @@
+{
+  "exponents": {
+    "k": 8.31925878247193,
+    "q": 22.79814695617982,
+    "anchors": 55.680741217528066,
+    "cover": 55.680741217528066,
+    "coarse": 58.95777634741579,
+    "masked": 55.680741217528066,
+    "log_degree": 3.2770351298877216,
+    "cells": 52.403706087640344,
+    "long_keys": 44.47888817370789,
+    "short_keys": 14.47888817370789,
+    "product_AB": 96.88259426134823,
+    "product_AC": 66.88259426134823,
+    "real_lower_BC": 58.95777634741579,
+    "real_lower_AB": 72.31925878247193,
+    "real_lower_AC": 56.89196496464253,
+    "conditional_sparse_incidence": 56.45410854991392,
+    "masked_product_if_balanced_omega2": 74.24098829003742,
+    "BC_ABFK_omega2": 75.33333333333333,
+    "BC_ABFK_WXXZ_tile_bound": 76.35633690762604,
+    "bpwz": {
+      "2": 74.24098829003742,
+      "2.371552": 78.33174347950803
+    },
+    "rank_bits_at_balance": 20.36148243505614,
+    "mean_sparse_block_k": 7.545891450086084,
+    "clipped_k_cap": 11.371632945264698,
+    "clipped_delta": 0.3404641148637231,
+    "collision_saving": 0.024326589052939843
+  },
+  "abstract_graph": {
+    "cells": 128,
+    "long_keys": 64,
+    "short_keys": 32,
+    "side_incidences": 512,
+    "cover": 512,
+    "triangles": 512,
+    "unmasked_BC": 2048,
+    "unmasked_AB": 8192,
+    "unmasked_AC": 4096
+  },
+  "widths": [
+    {
+      "n": 12,
+      "k": 2,
+      "labels": 8,
+      "triangle_ones": 28,
+      "opposite_mask_reduced_sumset": 16,
+      "explicit_union": 16
+    },
+    {
+      "n": 13,
+      "k": 2,
+      "labels": 16,
+      "triangle_ones": 120,
+      "opposite_mask_reduced_sumset": 16,
+      "explicit_union": 16
+    },
+    {
+      "n": 14,
+      "k": 2,
+      "labels": 16,
+      "triangle_ones": 120,
+      "opposite_mask_reduced_sumset": 16,
+      "explicit_union": 16
+    },
+    {
+      "n": 15,
+      "k": 2,
+      "labels": 32,
+      "triangle_ones": 496,
+      "opposite_mask_reduced_sumset": 16,
+      "explicit_union": 16
+    },
+    {
+      "n": 16,
+      "k": 2,
+      "labels": 32,
+      "triangle_ones": 496,
+      "opposite_mask_reduced_sumset": 16,
+      "explicit_union": 16
+    },
+    {
+      "n": 17,
+      "k": 2,
+      "labels": 64,
+      "triangle_ones": 2016,
+      "opposite_mask_reduced_sumset": 16,
+      "explicit_union": 16
+    },
+    {
+      "n": 18,
+      "k": 2,
+      "labels": 64,
+      "triangle_ones": 2016,
+      "opposite_mask_reduced_sumset": 16,
+      "explicit_union": 16
+    },
+    {
+      "n": 19,
+      "k": 2,
+      "labels": 128,
+      "triangle_ones": 8128,
+      "opposite_mask_reduced_sumset": 16,
+      "explicit_union": 16
+    },
+    {
+      "n": 20,
+      "k": 3,
+      "labels": 64,
+      "triangle_ones": 2016,
+      "opposite_mask_reduced_sumset": 64,
+      "explicit_union": 64
+    },
+    {
+      "n": 21,
+      "k": 3,
+      "labels": 64,
+      "triangle_ones": 2016,
+      "opposite_mask_reduced_sumset": 64,
+      "explicit_union": 64
+    },
+    {
+      "n": 22,
+      "k": 3,
+      "labels": 128,
+      "triangle_ones": 8128,
+      "opposite_mask_reduced_sumset": 64,
+      "explicit_union": 64
+    },
+    {
+      "n": 23,
+      "k": 3,
+      "labels": 128,
+      "triangle_ones": 8128,
+      "opposite_mask_reduced_sumset": 64,
+      "explicit_union": 64
+    },
+    {
+      "n": 24,
+      "k": 3,
+      "labels": 256,
+      "triangle_ones": 32640,
+      "opposite_mask_reduced_sumset": 64,
+      "explicit_union": 64
+    }
+  ]
+}

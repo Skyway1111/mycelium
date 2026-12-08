@@ -1,0 +1,18 @@
+{"n": 12, "mode": "u", "r": 2, "planted_parameter": 3714, "raw": 16384, "tagged": 4096, "solutions": [3714], "tag_sec": 0.0013280860002851114, "direct_sec": 5.000100645702332e-05}
+{"n": 12, "mode": "y", "r": 2, "planted_parameter": 3714, "raw": 16384, "tagged": 4096, "solutions": [3448, 3714], "tag_sec": 0.001391628000419587, "direct_sec": 5.28009986737743e-05}
+{"n": 12, "mode": "xH", "r": 2, "planted_parameter": 3714, "raw": 16384, "tagged": 4096, "solutions": [1729, 3614, 3714], "tag_sec": 0.0016488029941683635, "direct_sec": 6.231100996956229e-05}
+{"n": 12, "mode": "u", "r": 4, "planted_parameter": 3714, "raw": 65536, "tagged": 4096, "solutions": [3714], "tag_sec": 0.0012516350107034668, "direct_sec": 4.853100108448416e-05}
+{"n": 12, "mode": "y", "r": 4, "planted_parameter": 3714, "raw": 65536, "tagged": 4096, "solutions": [3448, 3714], "tag_sec": 0.0013714570086449385, "direct_sec": 5.2221002988517284e-05}
+{"n": 12, "mode": "xH", "r": 4, "planted_parameter": 3714, "raw": 65536, "tagged": 4096, "solutions": [1729, 3614, 3714], "tag_sec": 0.0016942829970503226, "direct_sec": 6.388200563378632e-05}
+{"n": 16, "mode": "u", "r": 2, "planted_parameter": 64316, "raw": 262144, "tagged": 65536, "solutions": [1035, 64316], "tag_sec": 0.005622580996714532, "direct_sec": 0.0018331559986108914}
+{"n": 16, "mode": "y", "r": 2, "planted_parameter": 64316, "raw": 262144, "tagged": 65536, "solutions": [8531, 64316], "tag_sec": 0.006286143994657323, "direct_sec": 0.0015209199918899685}
+{"n": 16, "mode": "xH", "r": 2, "planted_parameter": 64316, "raw": 262144, "tagged": 65536, "solutions": [961, 63529, 64316], "tag_sec": 0.007414136009174399, "direct_sec": 0.0020402210066094995}
+{"n": 16, "mode": "u", "r": 4, "planted_parameter": 64316, "raw": 1048576, "tagged": 65536, "solutions": [1035, 64316], "tag_sec": 0.005644282005960122, "direct_sec": 0.0012690349976764992}
+{"n": 16, "mode": "y", "r": 4, "planted_parameter": 64316, "raw": 1048576, "tagged": 65536, "solutions": [8531, 64316], "tag_sec": 0.006229912993148901, "direct_sec": 0.0015119799936655909}
+{"n": 16, "mode": "xH", "r": 4, "planted_parameter": 64316, "raw": 1048576, "tagged": 65536, "solutions": [961, 63529, 64316], "tag_sec": 0.007381836010608822, "direct_sec": 0.0019761290022870526}
+{"n": 20, "mode": "u", "r": 2, "planted_parameter": 965063, "raw": 4194304, "tagged": 1048576, "solutions": [965063], "tag_sec": 0.035728835995541885, "direct_sec": 0.015224520000629127}
+{"n": 20, "mode": "y", "r": 2, "planted_parameter": 965063, "raw": 4194304, "tagged": 1048576, "solutions": [647378, 965063], "tag_sec": 0.03944300900911912, "direct_sec": 0.015255760998115875}
+{"n": 20, "mode": "xH", "r": 2, "planted_parameter": 965063, "raw": 4194304, "tagged": 1048576, "solutions": [965063], "tag_sec": 0.045944016994326375, "direct_sec": 0.018521295991376974}
+{"n": 20, "mode": "u", "r": 4, "planted_parameter": 965063, "raw": 16777216, "tagged": 1048576, "solutions": [965063], "tag_sec": 0.035288757004309446, "direct_sec": 0.013973725988762453}
+{"n": 20, "mode": "y", "r": 4, "planted_parameter": 965063, "raw": 16777216, "tagged": 1048576, "solutions": [647378, 965063], "tag_sec": 0.039806076005334035, "direct_sec": 0.015203700997517444}
+{"n": 20, "mode": "xH", "r": 4, "planted_parameter": 965063, "raw": 16777216, "tagged": 1048576, "solutions": [965063], "tag_sec": 0.04652748900116421, "direct_sec": 0.018749100010609254}

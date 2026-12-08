@@ -1,0 +1,24 @@
+three independent digits and odd denominator 1129/20 281/5 427/20
+shifted two-digit denominator full entropy 34.5-3x
+first-inverse limiting distinct-residue entropy 93/2 deficit 15/2
+shifted joint zero-lane determinant, entropy, build, candidates 53 537/10 282/5 1123/20
+pivot almost surely long: surplus, bad fraction exponent, candidates 1/20 -1/20 279/5
+dyadic-factor height and time 297/16 4517/80
+two successive copies, P, deficit, build, candidates 17/10 7/10 2259/40 451/8
+paired residual index at p=53,b=27 79
+first-residue census 9 6144 6045 99
+first-residue census 12 276480 272992 3488
+first-residue census 14 1327104 1322087 5017
+13w=-25x digit 2 distinct exits 4
+13w=-25x digit 4 distinct exits 16
+13w=-25x digit 6 distinct exits 38
+13w=-25x digit 10 distinct exits 38
+one/two-bit singleton buckets and adaptive exit comparisons 272
+public shared matrix full/empty three 4096 0
+public shared matrix full/empty denominator 4096 0
+public shared matrix full/empty first 4096 0
+public shared matrix full/empty double 4096 0
+public shared matrix full/empty joint-cover 4096 0
+public shared matrix full/empty cover 4096 0
+public shared matrix full/empty production-scalar 4096 0
+supplied JSON entry-point comparisons 14

@@ -1,0 +1,8 @@
+{"n":16,"seed":889,"D_base":"7c80","block_bits":7,"languages":1,"sum_sizes":3192,"sum_ordered_intersections":3192,"small_width_exact_union":3192}
+{"n":16,"seed":889,"D_base":"7c80","block_bits":7,"languages":2,"sum_sizes":5192,"sum_ordered_intersections":7016,"small_width_exact_union":4280}
+{"n":16,"seed":889,"D_base":"7c80","block_bits":7,"languages":4,"sum_sizes":10348,"sum_ordered_intersections":17132,"small_width_exact_union":7528}
+{"n":16,"seed":889,"D_base":"7c80","block_bits":7,"languages":8,"sum_sizes":22452,"sum_ordered_intersections":32528,"small_width_exact_union":18082}
+{"n":16,"seed":889,"D_base":"7c80","block_bits":7,"languages":16,"sum_sizes":40172,"sum_ordered_intersections":64412,"small_width_exact_union":30170}
+{"n":16,"seed":889,"D_base":"7c80","block_bits":7,"languages":32,"sum_sizes":76662,"sum_ordered_intersections":178982,"small_width_exact_union":43902}
+{"n":16,"seed":889,"D_base":"7c80","block_bits":7,"languages":64,"sum_sizes":151400,"sum_ordered_intersections":546232,"small_width_exact_union":57828}
+{"n":16,"seed":889,"D_base":"7c80","block_bits":7,"languages":128,"sum_sizes":319446,"sum_ordered_intersections":2417586,"small_width_exact_union":62486}

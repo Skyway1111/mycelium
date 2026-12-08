@@ -1,0 +1,102 @@
+[
+  {
+    "n": 16,
+    "trials": [
+      {
+        "xor_mixed_rank": 16,
+        "odd_mixed_Zmod_count": 510,
+        "LSB_essential_variables_witnessed": 16
+      },
+      {
+        "xor_mixed_rank": 16,
+        "odd_mixed_Zmod_count": 520,
+        "LSB_essential_variables_witnessed": 16
+      },
+      {
+        "xor_mixed_rank": 16,
+        "odd_mixed_Zmod_count": 493,
+        "LSB_essential_variables_witnessed": 16
+      },
+      {
+        "xor_mixed_rank": 16,
+        "odd_mixed_Zmod_count": 479,
+        "LSB_essential_variables_witnessed": 16
+      }
+    ]
+  },
+  {
+    "n": 24,
+    "trials": [
+      {
+        "xor_mixed_rank": 24,
+        "odd_mixed_Zmod_count": 524,
+        "LSB_essential_variables_witnessed": 24
+      },
+      {
+        "xor_mixed_rank": 24,
+        "odd_mixed_Zmod_count": 510,
+        "LSB_essential_variables_witnessed": 24
+      },
+      {
+        "xor_mixed_rank": 24,
+        "odd_mixed_Zmod_count": 523,
+        "LSB_essential_variables_witnessed": 24
+      },
+      {
+        "xor_mixed_rank": 24,
+        "odd_mixed_Zmod_count": 503,
+        "LSB_essential_variables_witnessed": 24
+      }
+    ]
+  },
+  {
+    "n": 32,
+    "trials": [
+      {
+        "xor_mixed_rank": 32,
+        "odd_mixed_Zmod_count": 520,
+        "LSB_essential_variables_witnessed": 32
+      },
+      {
+        "xor_mixed_rank": 32,
+        "odd_mixed_Zmod_count": 476,
+        "LSB_essential_variables_witnessed": 32
+      },
+      {
+        "xor_mixed_rank": 32,
+        "odd_mixed_Zmod_count": 508,
+        "LSB_essential_variables_witnessed": 32
+      },
+      {
+        "xor_mixed_rank": 32,
+        "odd_mixed_Zmod_count": 509,
+        "LSB_essential_variables_witnessed": 32
+      }
+    ]
+  },
+  {
+    "n": 64,
+    "trials": [
+      {
+        "xor_mixed_rank": 64,
+        "odd_mixed_Zmod_count": 520,
+        "LSB_essential_variables_witnessed": 64
+      },
+      {
+        "xor_mixed_rank": 64,
+        "odd_mixed_Zmod_count": 511,
+        "LSB_essential_variables_witnessed": 64
+      },
+      {
+        "xor_mixed_rank": 64,
+        "odd_mixed_Zmod_count": 506,
+        "LSB_essential_variables_witnessed": 64
+      },
+      {
+        "xor_mixed_rank": 64,
+        "odd_mixed_Zmod_count": 546,
+        "LSB_essential_variables_witnessed": 64
+      }
+    ]
+  }
+]

@@ -1,0 +1,3 @@
+maximum windows and zero-prefix ranks 449 442
+physical inverse anchor and reciprocal bin checks 8800
+constant-difference obstruction cases 102

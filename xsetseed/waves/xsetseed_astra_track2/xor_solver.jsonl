@@ -1,0 +1,10 @@
+{"n":12,"beta":1,"R_count":2,"interval_axes":62,"joined_axes":25,"nodes":410,"setup_s":3.251e-06,"query_s":8.2921e-05,"brute_s":7.76e-06,"u":[]}
+{"n":16,"beta":1,"R_count":2,"interval_axes":63,"joined_axes":10,"nodes":132,"setup_s":4.86e-06,"query_s":4.3881e-05,"brute_s":0.000123513,"u":[]}
+{"n":20,"beta":1,"R_count":2,"interval_axes":257,"joined_axes":59,"nodes":1162,"setup_s":1.7981e-05,"query_s":0.000327266,"brute_s":0.00169176,"u":[521653,776395]}
+{"n":24,"beta":1,"R_count":2,"interval_axes":258,"joined_axes":54,"nodes":1988,"setup_s":3.7171e-05,"query_s":0.000588632,"brute_s":0.02573,"u":[5282034]}
+{"n":28,"beta":1,"R_count":2,"interval_axes":259,"joined_axes":81,"nodes":3444,"setup_s":7.8761e-05,"query_s":0.00100185,"brute_s":0.405923,"u":[24002267,160207343]}
+{"n":32,"beta":1,"R_count":2,"interval_axes":260,"joined_axes":73,"nodes":3706,"setup_s":0.000164784,"query_s":0.00105903,"brute_s":6.5283,"u":[2665910071]}
+{"n":40,"beta":1,"R_count":2,"interval_axes":511,"joined_axes":163,"nodes":13310,"setup_s":0.000741495,"query_s":0.00399976,"brute_s":0,"u":[]}
+{"n":48,"beta":1,"R_count":2,"interval_axes":1024,"joined_axes":250,"nodes":33200,"setup_s":0.00285489,"query_s":0.0112681,"brute_s":0,"u":[]}
+{"n":56,"beta":1,"R_count":2,"interval_axes":2047,"joined_axes":507,"nodes":202996,"setup_s":0.0117518,"query_s":0.0792011,"brute_s":0,"u":[45053891987461383]}
+{"n":64,"beta":1,"R_count":2,"interval_axes":4098,"joined_axes":1310,"nodes":853068,"setup_s":0.0501053,"query_s":0.379916,"brute_s":0,"u":[]}

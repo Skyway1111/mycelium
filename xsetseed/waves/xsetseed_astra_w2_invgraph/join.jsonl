@@ -1,0 +1,15 @@
+{"n":12,"p":12,"k":1,"seed":123,"family":"dense","shared":0,"blocks":1024,"empty_blocks":0,"strips":2048,"empty_strips":8,"anchors":4096,"leaves":3908,"hits":1,"seconds":5.5901e-05}
+{"n":16,"p":16,"k":1,"seed":123,"family":"dense","shared":0,"blocks":16384,"empty_blocks":283,"strips":32768,"empty_strips":3003,"anchors":65536,"leaves":45291,"hits":3,"seconds":0.000862127}
+{"n":20,"p":20,"k":1,"seed":123,"family":"dense","shared":0,"blocks":262144,"empty_blocks":32462,"strips":524288,"empty_strips":169338,"anchors":1048576,"leaves":451081,"hits":1,"seconds":0.01014737}
+{"n":24,"p":24,"k":1,"seed":123,"family":"dense","shared":0,"blocks":4194304,"empty_blocks":1179741,"strips":8388608,"empty_strips":4383981,"anchors":16777216,"leaves":4651100,"hits":1,"seconds":0.144330992}
+{"n":28,"p":28,"k":1,"seed":123,"family":"dense","shared":0,"blocks":67108864,"empty_blocks":42358869,"strips":134217728,"empty_strips":106573568,"anchors":268435456,"leaves":29236499,"hits":2,"seconds":1.96236814}
+{"n":64,"p":24,"k":1,"seed":123,"family":"dense","shared":0,"blocks":4194304,"empty_blocks":4142089,"strips":8388608,"empty_strips":8336235,"anchors":16777216,"leaves":52447,"hits":1,"seconds":0.10627483}
+{"n":64,"p":24,"k":1,"seed":123,"family":"identity","shared":1,"blocks":8388608,"empty_blocks":8362252,"strips":8388608,"empty_strips":8362252,"anchors":16777216,"leaves":52712,"hits":1,"seconds":0.088502139}
+{"n":64,"p":24,"k":2,"seed":123,"family":"dense","shared":0,"blocks":1048576,"empty_blocks":902785,"strips":4194304,"empty_strips":4040270,"anchors":8388608,"leaves":156215,"hits":1,"seconds":0.068259119}
+{"n":64,"p":24,"k":2,"seed":123,"family":"identity","shared":2,"blocks":4194304,"empty_blocks":4155004,"strips":4194304,"empty_strips":4155004,"anchors":8388608,"leaves":157200,"hits":1,"seconds":0.045095641}
+{"n":64,"p":24,"k":3,"seed":123,"family":"dense","shared":0,"blocks":262144,"empty_blocks":64652,"strips":2097152,"empty_strips":1759666,"anchors":4194304,"leaves":363854,"hits":1,"seconds":0.045398418}
+{"n":64,"p":24,"k":3,"seed":123,"family":"identity","shared":3,"blocks":2097152,"empty_blocks":2051274,"strips":2097152,"empty_strips":2051274,"anchors":4194304,"leaves":367024,"hits":1,"seconds":0.023499644}
+{"n":64,"p":24,"k":4,"seed":123,"family":"dense","shared":0,"blocks":65536,"empty_blocks":2,"strips":1048576,"empty_strips":490638,"anchors":2097152,"leaves":778555,"hits":1,"seconds":0.03036631}
+{"n":64,"p":24,"k":4,"seed":123,"family":"identity","shared":4,"blocks":1048576,"empty_blocks":999555,"strips":1048576,"empty_strips":999555,"anchors":2097152,"leaves":784336,"hits":1,"seconds":0.013517427}
+{"n":64,"p":24,"k":5,"seed":123,"family":"dense","shared":0,"blocks":16384,"empty_blocks":0,"strips":524288,"empty_strips":20810,"anchors":1048576,"leaves":1607415,"hits":1,"seconds":0.023546286}
+{"n":64,"p":24,"k":5,"seed":123,"family":"identity","shared":5,"blocks":524288,"empty_blocks":474107,"strips":524288,"empty_strips":474107,"anchors":1048576,"leaves":1605792,"hits":1,"seconds":0.010070379}

@@ -1,0 +1,6 @@
+{"method":"C6645","bits":32,"seed":123,"d":0,"block":512,"bp":32,"rep":0,"ms":0.63766402,"Bps":6735.47066,"hits":1,"leaves":0}
+{"verified":"C6645","bits":32,"seed":123,"d":0,"hits":1,"cpu_s":1.58233}
+{"method":"C6645","bits":32,"seed":812,"d":0,"block":512,"bp":32,"rep":0,"ms":0.63948798,"Bps":6716.25960,"hits":1,"leaves":0}
+{"verified":"C6645","bits":32,"seed":812,"d":0,"hits":1,"cpu_s":1.55969}
+{"method":"C6645","bits":32,"seed":9542321,"d":0,"block":512,"bp":32,"rep":0,"ms":0.63414401,"Bps":6772.85796,"hits":1,"leaves":0}
+{"verified":"C6645","bits":32,"seed":9542321,"d":0,"hits":1,"cpu_s":1.57274}

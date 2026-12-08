@@ -1,0 +1,3 @@
+{"method": "P6635_scan", "bits": 42, "rep": 0, "wall_s": 0.861425, "Bps": 5105.545, "found": ["0x8dff79e701e087f0"]}
+{"method": "P6635_scan", "bits": 42, "rep": 1, "wall_s": 0.833421, "Bps": 5277.101, "found": ["0x8dff79e701e087f0"]}
+{"method": "P6635_scan", "bits": 42, "rep": 2, "wall_s": 0.86764, "Bps": 5068.975, "found": ["0x8dff79e701e087f0"]}

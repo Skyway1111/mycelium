@@ -1,0 +1,11 @@
+bands u=1 p=469/40 deficit=2259/200 build=2259/40 candidates=451/8
+bands u=1/4 p=769/160 deficit=3759/800 build=9039/160 candidates=1807/32
+bands u=1/64 p=6769/2560 deficit=33759/12800 build=144639/2560 candidates=28927/512
+six-site runs deficit=69/10 build=5649/100 candidates=1412/25
+full joint digit=27 build=55 candidates=55 first-inverse count exponent=21
+retained b=11 X=16 K=4 descriptions=147456 distinct=143500
+retained b=13 X=23 K=5 descriptions=1556480 distinct=1528638
+geometric energy finite boxes=27
+one-lane carry languages checked=1022
+paired digit vectors width=5 total=378944 mask pairs=1024
+dyadic Dirichlet digits checked=8190 distinct-lift witnesses=320

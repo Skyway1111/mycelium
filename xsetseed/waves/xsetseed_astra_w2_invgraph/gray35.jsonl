@@ -1,0 +1,9 @@
+{"method":"gray1","bits":35,"seed":123,"d":0,"block":128,"grid":1344,"rep":0,"ms":47.9095039,"Bps":717.180007,"hits":1}
+{"method":"gray1","bits":35,"seed":123,"d":0,"block":128,"grid":1344,"rep":1,"ms":47.8332176,"Bps":718.323794,"hits":1}
+{"method":"gray1","bits":35,"seed":123,"d":0,"block":128,"grid":1344,"rep":2,"ms":48.4327698,"Bps":709.431621,"hits":1}
+{"method":"gray2","bits":35,"seed":123,"d":0,"block":128,"grid":1344,"rep":0,"ms":51.572319,"Bps":666.243811,"hits":1}
+{"method":"gray2","bits":35,"seed":123,"d":0,"block":128,"grid":1344,"rep":1,"ms":54.8995857,"Bps":625.865167,"hits":1}
+{"method":"gray2","bits":35,"seed":123,"d":0,"block":128,"grid":1344,"rep":2,"ms":46.4856339,"Bps":739.147464,"hits":1}
+{"method":"gray4","bits":35,"seed":123,"d":0,"block":128,"grid":1344,"rep":0,"ms":44.2468491,"Bps":776.546559,"hits":1}
+{"method":"gray4","bits":35,"seed":123,"d":0,"block":128,"grid":1344,"rep":1,"ms":45.9888954,"Bps":747.131195,"hits":1}
+{"method":"gray4","bits":35,"seed":123,"d":0,"block":128,"grid":1344,"rep":2,"ms":45.7017593,"Bps":751.825288,"hits":1}

@@ -1,0 +1,1 @@
+{"wall": 0.6260327109921491, "solutions": [55, 222], "complete": true, "status": "kInfeasible", "branches": 1440, "conflicts": null, "elapsed": 0.6383186029997887, "engine": "highs", "n": 8, "trial": 0, "rounds": 1, "cap": 18, "oracle": [55, 222]}

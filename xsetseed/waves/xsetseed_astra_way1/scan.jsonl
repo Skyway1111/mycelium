@@ -1,0 +1,18 @@
+{"n": 12, "trial": 0, "seconds": 8.38e-06, "solutions": [2866]}
+{"n": 12, "trial": 1, "seconds": 8.31e-06, "solutions": [1465]}
+{"n": 12, "trial": 2, "seconds": 8.27e-06, "solutions": [709]}
+{"n": 16, "trial": 0, "seconds": 0.000124163, "solutions": [6608, 61649]}
+{"n": 16, "trial": 1, "seconds": 0.000125423, "solutions": [1794, 35109]}
+{"n": 16, "trial": 2, "seconds": 0.000124213, "solutions": [8714, 64751]}
+{"n": 20, "trial": 0, "seconds": 0.001781468, "solutions": [55454, 56293, 646422, 735887]}
+{"n": 20, "trial": 1, "seconds": 0.001989322, "solutions": [343806, 624392, 682472]}
+{"n": 20, "trial": 2, "seconds": 0.001789888, "solutions": [500986, 564160]}
+{"n": 24, "trial": 0, "seconds": 0.025321158, "solutions": [3767058, 13548208, 15047090]}
+{"n": 24, "trial": 1, "seconds": 0.026052383, "solutions": [7709138, 12260149]}
+{"n": 24, "trial": 2, "seconds": 0.025592523, "solutions": [12302094, 16101115]}
+{"n": 28, "trial": 0, "seconds": 0.40488064, "solutions": [191402714, 232542254]}
+{"n": 28, "trial": 1, "seconds": 0.414227045, "solutions": [119368963, 141279940]}
+{"n": 28, "trial": 2, "seconds": 0.404695246, "solutions": [15659887, 124497101]}
+{"n": 32, "trial": 0, "seconds": 6.556630928, "solutions": [856096342, 1966022481]}
+{"n": 32, "trial": 1, "seconds": 6.475932287, "solutions": [1024812961]}
+{"n": 32, "trial": 2, "seconds": 6.522473747, "solutions": [2044893728, 2667120134]}

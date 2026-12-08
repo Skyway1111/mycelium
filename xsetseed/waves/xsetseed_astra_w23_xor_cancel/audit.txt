@@ -1,0 +1,7 @@
+arithmetic offset/mask pairs 699048
+modular mixed-derivative comparisons 2240 separable 375 inseparable 1865
+exact monomial minimax instances 58 affine direction pairs 12496
+native maximal terminal width 21 quadrant one counts 103 153 159 90
+maximum-width dense fixtures 19
+matrix fixtures 109 cyclic windows 5862 quadrants 436 bottom-prefix ranks 2931 terminal ranks 218 row subset checks 6768
+two-window physical stride/seed points 17891328 regular 64512 exceptional 17826816

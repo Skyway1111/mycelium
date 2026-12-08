@@ -1,0 +1,39 @@
+=== Build Info ===
+(): Warning: Function k_v0_naive is a kernel, so overriding noinline attribute. The function may be inlined when called.
+(): Warning: Function k_v0_baseline is a kernel, so overriding noinline attribute. The function may be inlined when called.
+(): Warning: Function k_glory_q2_u16_general is a kernel, so overriding noinline attribute. The function may be inlined when called.
+(): Warning: Function k_glory_q2_u8 is a kernel, so overriding noinline attribute. The function may be inlined when called.
+
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function 'k_glory_q2_u8' for 'sm_120a'
+ptxas info    : Function properties for k_glory_q2_u8
+ptxas         .     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 36 registers, used 1 barriers, 98305 bytes smem
+ptxas info    : Compile time = 14.663 ms
+ptxas info    : Compiling entry function 'k_glory_q2_u16_general' for 'sm_120a'
+ptxas info    : Function properties for k_glory_q2_u16_general
+ptxas         .     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 98306 bytes smem
+ptxas info    : Compile time = 44.173 ms
+ptxas info    : Compiling entry function 'k_v0_baseline' for 'sm_120a'
+ptxas info    : Function properties for k_v0_baseline
+ptxas         .     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 16 registers, used 0 barriers
+ptxas info    : Compile time = 3.828 ms
+ptxas info    : Compiling entry function 'k_v0_naive' for 'sm_120a'
+ptxas info    : Function properties for k_v0_naive
+ptxas         .     0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 38 registers, used 0 barriers
+ptxas info    : Compile time = 22.318 ms
+
+=== Rank-General Exactness Verification (rank(M'_L) = 64, 63, 62) ===
+  rank(M'_L)=64 | rank(A_16)=16 | num_extra=0 | planted=0x548de23cce3673b0 | found=0x548de23cce3673b0 | verify=PASS (cnt=1)
+  rank(M'_L)=63 | rank(A_16)=15 | num_extra=1 | planted=0xd48de23cce3773b0 | found=0xd48de23cce3773b0 | verify=PASS (cnt=1)
+  rank(M'_L)=62 | rank(A_16)=14 | num_extra=2 | planted=0x548de23cce3073b0 | found=0x548de23cce3073b0 | verify=PASS (cnt=1)
+
+=== GPU Event-Profiled Head-to-Head (min & median of 16 dispatches) ===
+[V0a Naive (128b broadcast)  ] peak= 29.99 B/s (avg= 29.85) |   1.00x | Score=64.00 | verify=PASS (cnt=32, f0=0x548de23cce3673b0)
+[V0b Baseline (128-row ctz)  ] peak=  9.97 B/s (avg=  9.54) |   0.33x | Score=65.59 | verify=PASS (cnt=32, f0=0x548de23cce3673b0)
+[GLORY Q2-u16+2SHFL (lsz=768)] peak=478.30 B/s (avg=456.83) |  15.95x | Score=60.00 | verify=PASS (cnt=32, f0=0x548de23cce3673b0)
+[GLORY Q2-u16+2SHFL (lsz=1024)] peak=477.42 B/s (avg=463.61) |  15.92x | Score=60.01 | verify=PASS (cnt=32, f0=0x548de23cce3673b0)
+[GLORY Q2-u8+1SHFL  (lsz=1024)] peak=477.71 B/s (avg=463.90) |  15.93x | Score=60.01 | verify=PASS (cnt=32, f0=0x548de23cce3673b0)

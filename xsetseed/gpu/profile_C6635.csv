@@ -1,0 +1,13 @@
+==WARNING== Note: Running with uncontrolled GPU caches. Profiling results may be inconsistent.
+==WARNING== Note: Running with unmodified GPU clocks. If not controlled otherwise, profiling results may be inconsistent.
+==PROF== Connected to process 682116 (/home/Matthew/.t3/userdata/providers/antigravity/ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32/antigravity-acp/brain/10d0f461-f145-4f1b-8dcb-e8156e8445f6/scratch/xsetseed_astra_w6_gpu/gpu)
+{"method":"C6635","bits":36,"seed":123,"d":0,"block":256,"bp":32,"rep":0,"ms":602.14459229,"Bps":114.12454,"hits":1,"leaves":0}
+==PROF== Disconnected from process 682116
+"ID","Process ID","Process Name","Host Name","Kernel Name","Context","Stream","Block Size","Grid Size","Device","CC","Section Name","Metric Name","Metric Unit","Metric Value"
+"0","682116","gpu","127.0.0.1","void registerQueue<6, 3, 3, 0, 0, 6, 6>(const Tables *, Pair, unsigned long long, Output *)","1","7","(256, 1, 1)","(2688, 1, 1)","0","12.0","Command line profiler metrics","dram__throughput.avg.pct_of_peak_sustained_elapsed","%","1.22"
+"0","682116","gpu","127.0.0.1","void registerQueue<6, 3, 3, 0, 0, 6, 6>(const Tables *, Pair, unsigned long long, Output *)","1","7","(256, 1, 1)","(2688, 1, 1)","0","12.0","Command line profiler metrics","gpu__time_duration.sum","ns","9,236,608"
+"0","682116","gpu","127.0.0.1","void registerQueue<6, 3, 3, 0, 0, 6, 6>(const Tables *, Pair, unsigned long long, Output *)","1","7","(256, 1, 1)","(2688, 1, 1)","0","12.0","Command line profiler metrics","sm__cycles_elapsed.avg","cycle","27,262,224.86"
+"0","682116","gpu","127.0.0.1","void registerQueue<6, 3, 3, 0, 0, 6, 6>(const Tables *, Pair, unsigned long long, Output *)","1","7","(256, 1, 1)","(2688, 1, 1)","0","12.0","Command line profiler metrics","sm__inst_executed.sum","inst","7,210,677,037"
+"0","682116","gpu","127.0.0.1","void registerQueue<6, 3, 3, 0, 0, 6, 6>(const Tables *, Pair, unsigned long long, Output *)","1","7","(256, 1, 1)","(2688, 1, 1)","0","12.0","Command line profiler metrics","sm__issue_active.avg.pct_of_peak_sustained_elapsed","%","78.93"
+"0","682116","gpu","127.0.0.1","void registerQueue<6, 3, 3, 0, 0, 6, 6>(const Tables *, Pair, unsigned long long, Output *)","1","7","(256, 1, 1)","(2688, 1, 1)","0","12.0","Command line profiler metrics","sm__warps_active.avg.pct_of_peak_sustained_elapsed","%","63.68"
+"0","682116","gpu","127.0.0.1","void registerQueue<6, 3, 3, 0, 0, 6, 6>(const Tables *, Pair, unsigned long long, Output *)","1","7","(256, 1, 1)","(2688, 1, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct","%","4.41"

@@ -1,0 +1,17 @@
+{"n": 12, "bits": 12, "runs": 12, "nullity": 1, "words": 2048, "checks": 4096, "hits": ["733", "d75", "f25"], "family": "dense", "seed": 1359, "small": false}
+{"n": 13, "bits": 13, "runs": 13, "nullity": 1, "words": 4096, "checks": 8192, "hits": ["1591", "19a0", "1dd6"], "family": "dense", "seed": 1360, "small": false}
+{"n": 14, "bits": 14, "runs": 14, "nullity": 0, "words": 16384, "checks": 16384, "hits": ["590", "757"], "family": "dense", "seed": 1361, "small": false}
+{"n": 15, "bits": 15, "runs": 15, "nullity": 0, "words": 32768, "checks": 32768, "hits": ["6890", "7f96"], "family": "dense", "seed": 1362, "small": false}
+{"n": 16, "bits": 16, "runs": 16, "nullity": 0, "words": 65536, "checks": 65536, "hits": ["3242", "ae1d"], "family": "dense", "seed": 1363, "small": false}
+{"n": 17, "bits": 17, "runs": 17, "nullity": 1, "words": 65536, "checks": 131072, "hits": ["3a91", "1805d"], "family": "dense", "seed": 1364, "small": false}
+{"n": 18, "bits": 18, "runs": 18, "nullity": 1, "words": 131072, "checks": 262144, "hits": ["1df5", "2b81c", "3c486"], "family": "dense", "seed": 1365, "small": false}
+{"n": 19, "bits": 19, "runs": 19, "nullity": 0, "words": 524288, "checks": 524288, "hits": ["100aa", "426a0", "792cc"], "family": "dense", "seed": 1366, "small": false}
+{"n": 20, "bits": 20, "runs": 20, "nullity": 0, "words": 1048576, "checks": 1048576, "hits": ["69456", "efda6"], "family": "dense", "seed": 1367, "small": false}
+{"n": 21, "bits": 21, "runs": 21, "nullity": 2, "words": 524288, "checks": 2097152, "hits": ["6f7ea", "f8542"], "family": "dense", "seed": 1368, "small": false}
+{"n": 22, "bits": 22, "runs": 22, "nullity": 1, "words": 2097152, "checks": 4194304, "hits": ["ab9a5", "25ac7c"], "family": "dense", "seed": 1369, "small": false}
+{"n": 23, "bits": 23, "runs": 23, "nullity": 0, "words": 8388608, "checks": 8388608, "hits": ["33bf4a", "52819f", "6844e7"], "family": "dense", "seed": 1370, "small": false}
+{"n": 24, "bits": 24, "runs": 24, "nullity": 0, "words": 16777216, "checks": 16777216, "hits": ["ab219b"], "family": "dense", "seed": 1371, "small": false}
+{"n": 64, "bits": 22, "runs": 64, "nullity": 0, "words": 4194304, "checks": 4194304, "hits": ["5944e9cdac12538"], "family": "dense", "seed": 231, "small": false}
+{"n": 64, "bits": 22, "runs": 64, "nullity": 22, "words": 1, "checks": 4194304, "hits": ["5f58d8c050c05c5b"], "family": "identity", "seed": 131, "small": false}
+{"n": 64, "bits": 22, "runs": 64, "nullity": 0, "words": 4194304, "checks": 4194304, "hits": ["e6a07dd1306f0ebd"], "family": "split", "seed": 624, "small": false}
+{"n": 64, "bits": 22, "runs": 12, "nullity": 0, "words": 1, "checks": 1, "hits": ["5944e9cdac12538"], "family": "dense", "seed": 231, "small": true}

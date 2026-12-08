@@ -1,0 +1,64 @@
+{
+  "D": "0x9e3779b8af1b4e65",
+  "delta_x": "0xfe5b800000000000",
+  "low_fixed": 7,
+  "top_fixed": 5,
+  "targets": [
+    {
+      "tau": "0x1a4800000000000",
+      "min_block_choices": 128640,
+      "max_high_choices": 1024,
+      "lower": 69063074119680,
+      "weight": 5
+    },
+    {
+      "tau": "0x264800000000000",
+      "min_block_choices": 129536,
+      "max_high_choices": 768,
+      "lower": 69544110456832,
+      "weight": 5
+    },
+    {
+      "tau": "0x2a4800000000000",
+      "min_block_choices": 130560,
+      "max_high_choices": 512,
+      "lower": 70093866270720,
+      "weight": 5
+    },
+    {
+      "tau": "0x1a5800000000000",
+      "min_block_choices": 64000,
+      "max_high_choices": 512,
+      "lower": 34359738368000,
+      "weight": 6
+    },
+    {
+      "tau": "0x1ac800000000000",
+      "min_block_choices": 63616,
+      "max_high_choices": 512,
+      "lower": 34153579937792,
+      "weight": 6
+    },
+    {
+      "tau": "0x1e4800000000000",
+      "min_block_choices": 63744,
+      "max_high_choices": 768,
+      "lower": 34222299414528,
+      "weight": 6
+    },
+    {
+      "tau": "0x25c800000000000",
+      "min_block_choices": 64256,
+      "max_high_choices": 512,
+      "lower": 34497177321472,
+      "weight": 6
+    },
+    {
+      "tau": "0x265800000000000",
+      "min_block_choices": 64640,
+      "max_high_choices": 512,
+      "lower": 34703335751680,
+      "weight": 6
+    }
+  ]
+}

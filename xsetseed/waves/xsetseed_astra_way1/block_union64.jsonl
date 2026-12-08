@@ -1,0 +1,14 @@
+{"n":64,"seed":889,"D_base":"9e3779b900000000","block_bits":30,"languages":1,"sum_sizes":65032057237504,"sum_ordered_intersections":65032057237504,"small_width_exact_union":0}
+{"n":64,"seed":889,"D_base":"9e3779b900000000","block_bits":30,"languages":2,"sum_sizes":127549708349440,"sum_ordered_intersections":127549708349440,"small_width_exact_union":0}
+{"n":64,"seed":889,"D_base":"9e3779b900000000","block_bits":30,"languages":4,"sum_sizes":192298238701568,"sum_ordered_intersections":192298238701568,"small_width_exact_union":0}
+{"n":64,"seed":889,"D_base":"9e3779b900000000","block_bits":30,"languages":8,"sum_sizes":361732438959744,"sum_ordered_intersections":361741846931072,"small_width_exact_union":0}
+{"n":64,"seed":889,"D_base":"9e3779b900000000","block_bits":30,"languages":16,"sum_sizes":723413210611840,"sum_ordered_intersections":723439681545344,"small_width_exact_union":0}
+{"n":64,"seed":889,"D_base":"9e3779b900000000","block_bits":30,"languages":32,"sum_sizes":1795972685119168,"sum_ordered_intersections":1796537188287168,"small_width_exact_union":0}
+{"n":64,"seed":889,"D_base":"9e3779b900000000","block_bits":30,"languages":64,"sum_sizes":3510004976251456,"sum_ordered_intersections":3511996072368320,"small_width_exact_union":0}
+{"n":64,"seed":889,"D_base":"9e3779b900000000","block_bits":30,"languages":128,"sum_sizes":7027806650155264,"sum_ordered_intersections":7037364531144976,"small_width_exact_union":0}
+{"n":64,"seed":889,"D_base":"9e3779b900000000","block_bits":30,"languages":256,"sum_sizes":15061287713001728,"sum_ordered_intersections":15101677367069312,"small_width_exact_union":0}
+{"n":64,"seed":889,"D_base":"9e3779b900000000","block_bits":30,"languages":512,"sum_sizes":28929908047049440,"sum_ordered_intersections":29076637719807784,"small_width_exact_union":0}
+{"n":64,"seed":889,"D_base":"9e3779b900000000","block_bits":30,"languages":1024,"sum_sizes":59459804375068064,"sum_ordered_intersections":60093161309043164,"small_width_exact_union":0}
+{"n":64,"seed":889,"D_base":"9e3779b900000000","block_bits":30,"languages":2048,"sum_sizes":116888286031785408,"sum_ordered_intersections":119295151677656640,"small_width_exact_union":0}
+{"n":64,"seed":889,"D_base":"9e3779b900000000","block_bits":30,"languages":4096,"sum_sizes":234048145330095328,"sum_ordered_intersections":243861681233072912,"small_width_exact_union":0}
+{"n":64,"seed":889,"D_base":"9e3779b900000000","block_bits":30,"languages":8192,"sum_sizes":467480631616024256,"sum_ordered_intersections":506668177500346076,"small_width_exact_union":0}

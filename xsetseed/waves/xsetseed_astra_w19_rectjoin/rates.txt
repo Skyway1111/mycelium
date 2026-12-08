@@ -1,0 +1,29 @@
+literal alternating cover width 8388608, objective upper 2119326321809393/2257542184960000
+alternating mean-time saving per T 0.0000039671500..0.0000039671501
+alternating good and tail savings per d 0.0000397225565..0.0000397225566 0.0000396715009..0.0000396715010
+per block 7 midpoint 0.00005504454..0.00005504455
+per block 8 midpoint 0.00101637469..0.00101637470
+per block 9 midpoint 0.00263280774..0.00263280775
+per block 10 midpoint 0.00449939734..0.00449939735
+per block 11 midpoint 0.00641677741..0.00641677742
+per block 12 stars 0.17275463525..0.17275463526
+per block 13 stars 0.34758107592..0.34758107593
+per block 14 stars 0.52819123453..0.52819123454
+per block 15 stars 0.71375998030..0.71375998031
+per block 16 stars 0.90362641835..0.90362641836
+per block 17 stars 1.09725325847..1.09725325848
+per block 18 stars 1.29419791785..1.29419791786
+iid saving per T 0.000001897697268..0.000001897697269
+ratio to reported 1.7775e-9 1067.6215..1067.6216
+squared midpoint diameter x25 2 116
+squared midpoint diameter x25 3 118
+squared midpoint diameter x25 4 118
+squared midpoint diameter x25 5 118
+squared midpoint diameter x25 6 118
+squared midpoint diameter x25 7 118
+squared midpoint diameter x25 8 118
+squared midpoint diameter x25 9 118
+squared midpoint diameter x25 10 118
+squared midpoint diameter x25 11 118
+squared midpoint diameter x25 12 118
+affine normalizations verified directly through width five

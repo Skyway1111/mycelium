@@ -1,0 +1,68 @@
+[
+ {
+  "n": 12,
+  "a": 6,
+  "b": 5,
+  "k": 2,
+  "mask": "0xc63",
+  "words": 12,
+  "free": 8,
+  "bound": 3072,
+  "exact_low": true
+ },
+ {
+  "n": 16,
+  "a": 8,
+  "b": 7,
+  "k": 3,
+  "mask": "0xc387",
+  "words": 38,
+  "free": 10,
+  "bound": 38912,
+  "exact_low": true
+ },
+ {
+  "n": 20,
+  "a": 9,
+  "b": 8,
+  "k": 3,
+  "mask": "0x7070f",
+  "words": 38,
+  "free": 14,
+  "bound": 622592,
+  "exact_low": true
+ },
+ {
+  "n": 24,
+  "a": 11,
+  "b": 10,
+  "k": 4,
+  "mask": "0xf03c0f",
+  "words": 130,
+  "free": 16,
+  "bound": 8519680,
+  "exact_low": true
+ },
+ {
+  "n": 28,
+  "a": 13,
+  "b": 12,
+  "k": 5,
+  "mask": "0xf01f01f",
+  "words": 356,
+  "free": 18,
+  "bound": 93323264,
+  "exact_low": true
+ },
+ {
+  "n": 64,
+  "a": 30,
+  "b": 27,
+  "k": 11,
+  "mask": "0xffc0003ff80007ff",
+  "words": 387216,
+  "free": 42,
+  "bound": 1702993977843646464,
+  "exact_low": true
+ }
+]

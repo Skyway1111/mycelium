@@ -1,0 +1,3 @@
+{"n":12,"k":1,"disjoint":false,"leaf_denominator_power":10,"ideal_numerator":293888,"first_top":0,"past_top":2,"weighted_queries":54,"events":522,"knots":31}
+{"n":16,"k":2,"disjoint":false,"leaf_denominator_power":12,"ideal_numerator":21473080,"first_top":0,"past_top":4,"weighted_queries":196,"events":568,"knots":127}
+{"n":20,"k":2,"disjoint":false,"leaf_denominator_power":16,"ideal_numerator":1636899092,"first_top":0,"past_top":4,"weighted_queries":1372,"events":6288,"knots":255}

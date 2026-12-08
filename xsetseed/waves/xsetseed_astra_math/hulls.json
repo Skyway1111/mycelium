@@ -1,0 +1,1307 @@
+{
+  "full_rank_matrices": {
+    "53": {
+      "0": 256
+    },
+    "54": {
+      "0": 256
+    },
+    "55": {
+      "0": 254,
+      "1": 2
+    },
+    "56": {
+      "0": 252,
+      "1": 4
+    },
+    "57": {
+      "0": 248,
+      "1": 8
+    },
+    "58": {
+      "0": 216,
+      "1": 37,
+      "2": 3
+    },
+    "59": {
+      "1": 145,
+      "0": 70,
+      "2": 41
+    },
+    "60": {
+      "2": 190,
+      "4": 2,
+      "3": 64
+    },
+    "61": {
+      "4": 231,
+      "5": 25
+    }
+  },
+  "xoroshiro_ranks": {
+    "0": {
+      "state_lo": [
+        64,
+        0,
+        64,
+        0
+      ],
+      "state_hi": [
+        0,
+        64,
+        64,
+        0
+      ]
+    },
+    "1": {
+      "state_lo": [
+        64,
+        64,
+        64,
+        64
+      ],
+      "state_hi": [
+        64,
+        64,
+        64,
+        64
+      ]
+    },
+    "2": {
+      "state_lo": [
+        63,
+        64,
+        64,
+        63
+      ],
+      "state_hi": [
+        62,
+        64,
+        64,
+        62
+      ]
+    },
+    "3": {
+      "state_lo": [
+        64,
+        63,
+        64,
+        63
+      ],
+      "state_hi": [
+        63,
+        64,
+        64,
+        63
+      ]
+    },
+    "4": {
+      "state_lo": [
+        64,
+        63,
+        64,
+        63
+      ],
+      "state_hi": [
+        63,
+        63,
+        64,
+        63
+      ]
+    },
+    "5": {
+      "state_lo": [
+        63,
+        64,
+        64,
+        63
+      ],
+      "state_hi": [
+        63,
+        64,
+        64,
+        63
+      ]
+    },
+    "6": {
+      "state_lo": [
+        63,
+        63,
+        64,
+        63
+      ],
+      "state_hi": [
+        60,
+        63,
+        64,
+        60
+      ]
+    },
+    "7": {
+      "state_lo": [
+        62,
+        63,
+        64,
+        62
+      ],
+      "state_hi": [
+        63,
+        63,
+        64,
+        63
+      ]
+    },
+    "8": {
+      "state_lo": [
+        63,
+        64,
+        64,
+        63
+      ],
+      "state_hi": [
+        63,
+        62,
+        64,
+        62
+      ]
+    },
+    "9": {
+      "state_lo": [
+        63,
+        63,
+        64,
+        63
+      ],
+      "state_hi": [
+        64,
+        63,
+        64,
+        63
+      ]
+    },
+    "10": {
+      "state_lo": [
+        63,
+        62,
+        64,
+        62
+      ],
+      "state_hi": [
+        64,
+        63,
+        64,
+        63
+      ]
+    },
+    "11": {
+      "state_lo": [
+        62,
+        64,
+        64,
+        62
+      ],
+      "state_hi": [
+        64,
+        63,
+        64,
+        63
+      ]
+    },
+    "12": {
+      "state_lo": [
+        64,
+        64,
+        64,
+        64
+      ],
+      "state_hi": [
+        63,
+        63,
+        64,
+        63
+      ]
+    }
+  },
+  "hulls_64": {
+    "52": {
+      "u_low": {
+        "lifted_rank": [
+          128,
+          128.0,
+          128
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "u_high": {
+        "lifted_rank": [
+          128,
+          128.0,
+          128
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "v_low": {
+        "lifted_rank": [
+          103,
+          103.0,
+          103
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "y1_low": {
+        "lifted_rank": [
+          103,
+          103.0,
+          103
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "y1_high": {
+        "lifted_rank": [
+          128,
+          128.0,
+          128
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "xH_low": {
+        "lifted_rank": [
+          76,
+          76.0,
+          76
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "y1_low_and_u_high": {
+        "lifted_rank": [
+          128,
+          128.0,
+          128
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      }
+    },
+    "55": {
+      "u_low": {
+        "lifted_rank": [
+          125,
+          128.0,
+          128
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "u_high": {
+        "lifted_rank": [
+          128,
+          128.0,
+          128
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "v_low": {
+        "lifted_rank": [
+          100,
+          100.0,
+          100
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "y1_low": {
+        "lifted_rank": [
+          100,
+          100.0,
+          100
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "y1_high": {
+        "lifted_rank": [
+          128,
+          128.0,
+          128
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "xH_low": {
+        "lifted_rank": [
+          73,
+          73.0,
+          73
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "y1_low_and_u_high": {
+        "lifted_rank": [
+          128,
+          128.0,
+          128
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      }
+    },
+    "56": {
+      "u_low": {
+        "lifted_rank": [
+          125,
+          126.5,
+          128
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "u_high": {
+        "lifted_rank": [
+          128,
+          128.0,
+          128
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "v_low": {
+        "lifted_rank": [
+          90,
+          99.0,
+          99
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "y1_low": {
+        "lifted_rank": [
+          99,
+          99.0,
+          99
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "y1_high": {
+        "lifted_rank": [
+          128,
+          128.0,
+          128
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "xH_low": {
+        "lifted_rank": [
+          72,
+          72.0,
+          72
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "y1_low_and_u_high": {
+        "lifted_rank": [
+          127,
+          127.0,
+          127
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      }
+    },
+    "57": {
+      "u_low": {
+        "lifted_rank": [
+          124,
+          125.0,
+          126
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "u_high": {
+        "lifted_rank": [
+          126,
+          126.0,
+          127
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "v_low": {
+        "lifted_rank": [
+          78,
+          98.0,
+          98
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "y1_low": {
+        "lifted_rank": [
+          79,
+          98.0,
+          98
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "y1_high": {
+        "lifted_rank": [
+          125,
+          127.0,
+          127
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "xH_low": {
+        "lifted_rank": [
+          71,
+          71.0,
+          71
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "y1_low_and_u_high": {
+        "lifted_rank": [
+          125,
+          126.0,
+          127
+        ],
+        "projected_rank": [
+          64,
+          64.0,
+          64
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      }
+    },
+    "58": {
+      "u_low": {
+        "lifted_rank": [
+          63,
+          63.0,
+          63
+        ],
+        "projected_rank": [
+          62,
+          62.0,
+          63
+        ],
+        "projected_nullities": {
+          "2": 7,
+          "1": 5
+        }
+      },
+      "u_high": {
+        "lifted_rank": [
+          63,
+          63.0,
+          63
+        ],
+        "projected_rank": [
+          61,
+          63.0,
+          63
+        ],
+        "projected_nullities": {
+          "1": 7,
+          "2": 4,
+          "3": 1
+        }
+      },
+      "v_low": {
+        "lifted_rank": [
+          63,
+          63.0,
+          63
+        ],
+        "projected_rank": [
+          62,
+          63.0,
+          63
+        ],
+        "projected_nullities": {
+          "2": 5,
+          "1": 7
+        }
+      },
+      "y1_low": {
+        "lifted_rank": [
+          63,
+          63.0,
+          63
+        ],
+        "projected_rank": [
+          61,
+          63.0,
+          63
+        ],
+        "projected_nullities": {
+          "2": 2,
+          "1": 9,
+          "3": 1
+        }
+      },
+      "y1_high": {
+        "lifted_rank": [
+          63,
+          63.0,
+          63
+        ],
+        "projected_rank": [
+          61,
+          62.5,
+          63
+        ],
+        "projected_nullities": {
+          "3": 1,
+          "2": 5,
+          "1": 6
+        }
+      },
+      "xH_low": {
+        "lifted_rank": [
+          63,
+          63.0,
+          63
+        ],
+        "projected_rank": [
+          62,
+          63.0,
+          63
+        ],
+        "projected_nullities": {
+          "1": 7,
+          "2": 5
+        }
+      },
+      "y1_low_and_u_high": {
+        "lifted_rank": [
+          63,
+          63.0,
+          63
+        ],
+        "projected_rank": [
+          62,
+          63.0,
+          63
+        ],
+        "projected_nullities": {
+          "1": 10,
+          "2": 2
+        }
+      }
+    },
+    "59": {
+      "u_low": {
+        "lifted_rank": [
+          31,
+          31.0,
+          31
+        ],
+        "projected_rank": [
+          31,
+          31.0,
+          31
+        ],
+        "projected_nullities": {
+          "33": 12
+        }
+      },
+      "u_high": {
+        "lifted_rank": [
+          31,
+          31.0,
+          31
+        ],
+        "projected_rank": [
+          31,
+          31.0,
+          31
+        ],
+        "projected_nullities": {
+          "33": 12
+        }
+      },
+      "v_low": {
+        "lifted_rank": [
+          31,
+          31.0,
+          31
+        ],
+        "projected_rank": [
+          31,
+          31.0,
+          31
+        ],
+        "projected_nullities": {
+          "33": 12
+        }
+      },
+      "y1_low": {
+        "lifted_rank": [
+          31,
+          31.0,
+          31
+        ],
+        "projected_rank": [
+          31,
+          31.0,
+          31
+        ],
+        "projected_nullities": {
+          "33": 12
+        }
+      },
+      "y1_high": {
+        "lifted_rank": [
+          31,
+          31.0,
+          31
+        ],
+        "projected_rank": [
+          31,
+          31.0,
+          31
+        ],
+        "projected_nullities": {
+          "33": 12
+        }
+      },
+      "xH_low": {
+        "lifted_rank": [
+          31,
+          31.0,
+          31
+        ],
+        "projected_rank": [
+          31,
+          31.0,
+          31
+        ],
+        "projected_nullities": {
+          "33": 12
+        }
+      },
+      "y1_low_and_u_high": {
+        "lifted_rank": [
+          31,
+          31.0,
+          31
+        ],
+        "projected_rank": [
+          31,
+          31.0,
+          31
+        ],
+        "projected_nullities": {
+          "33": 12
+        }
+      }
+    }
+  },
+  "hulls_20": {
+    "14": {
+      "u_low": {
+        "lifted_rank": [
+          39,
+          40.0,
+          40
+        ],
+        "projected_rank": [
+          20,
+          20.0,
+          20
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "u_high": {
+        "lifted_rank": [
+          40,
+          40.0,
+          40
+        ],
+        "projected_rank": [
+          20,
+          20.0,
+          20
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "v_low": {
+        "lifted_rank": [
+          34,
+          34.0,
+          34
+        ],
+        "projected_rank": [
+          20,
+          20.0,
+          20
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "y1_low": {
+        "lifted_rank": [
+          34,
+          34.0,
+          34
+        ],
+        "projected_rank": [
+          20,
+          20.0,
+          20
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "y1_high": {
+        "lifted_rank": [
+          40,
+          40.0,
+          40
+        ],
+        "projected_rank": [
+          20,
+          20.0,
+          20
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "xH_low": {
+        "lifted_rank": [
+          26,
+          26.0,
+          26
+        ],
+        "projected_rank": [
+          20,
+          20.0,
+          20
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "y1_low_and_u_high": {
+        "lifted_rank": [
+          40,
+          40.0,
+          40
+        ],
+        "projected_rank": [
+          20,
+          20.0,
+          20
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      }
+    },
+    "15": {
+      "u_low": {
+        "lifted_rank": [
+          31,
+          31.0,
+          31
+        ],
+        "projected_rank": [
+          20,
+          20.0,
+          20
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "u_high": {
+        "lifted_rank": [
+          31,
+          31.0,
+          31
+        ],
+        "projected_rank": [
+          20,
+          20.0,
+          20
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "v_low": {
+        "lifted_rank": [
+          29,
+          30.5,
+          31
+        ],
+        "projected_rank": [
+          20,
+          20.0,
+          20
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "y1_low": {
+        "lifted_rank": [
+          30,
+          31.0,
+          31
+        ],
+        "projected_rank": [
+          20,
+          20.0,
+          20
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "y1_high": {
+        "lifted_rank": [
+          31,
+          31.0,
+          31
+        ],
+        "projected_rank": [
+          20,
+          20.0,
+          20
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "xH_low": {
+        "lifted_rank": [
+          25,
+          25.0,
+          25
+        ],
+        "projected_rank": [
+          20,
+          20.0,
+          20
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      },
+      "y1_low_and_u_high": {
+        "lifted_rank": [
+          31,
+          31.0,
+          31
+        ],
+        "projected_rank": [
+          20,
+          20.0,
+          20
+        ],
+        "projected_nullities": {
+          "0": 12
+        }
+      }
+    },
+    "16": {
+      "u_low": {
+        "lifted_rank": [
+          15,
+          15.0,
+          15
+        ],
+        "projected_rank": [
+          14,
+          15.0,
+          15
+        ],
+        "projected_nullities": {
+          "5": 10,
+          "6": 2
+        }
+      },
+      "u_high": {
+        "lifted_rank": [
+          15,
+          15.0,
+          15
+        ],
+        "projected_rank": [
+          15,
+          15.0,
+          15
+        ],
+        "projected_nullities": {
+          "5": 12
+        }
+      },
+      "v_low": {
+        "lifted_rank": [
+          15,
+          15.0,
+          15
+        ],
+        "projected_rank": [
+          14,
+          15.0,
+          15
+        ],
+        "projected_nullities": {
+          "5": 11,
+          "6": 1
+        }
+      },
+      "y1_low": {
+        "lifted_rank": [
+          15,
+          15.0,
+          15
+        ],
+        "projected_rank": [
+          15,
+          15.0,
+          15
+        ],
+        "projected_nullities": {
+          "5": 12
+        }
+      },
+      "y1_high": {
+        "lifted_rank": [
+          15,
+          15.0,
+          15
+        ],
+        "projected_rank": [
+          14,
+          15.0,
+          15
+        ],
+        "projected_nullities": {
+          "5": 11,
+          "6": 1
+        }
+      },
+      "xH_low": {
+        "lifted_rank": [
+          15,
+          15.0,
+          15
+        ],
+        "projected_rank": [
+          15,
+          15.0,
+          15
+        ],
+        "projected_nullities": {
+          "5": 12
+        }
+      },
+      "y1_low_and_u_high": {
+        "lifted_rank": [
+          15,
+          15.0,
+          15
+        ],
+        "projected_rank": [
+          14,
+          15.0,
+          15
+        ],
+        "projected_nullities": {
+          "5": 11,
+          "6": 1
+        }
+      }
+    }
+  },
+  "differential": [
+    {
+      "n": 12,
+      "raw_difference": {
+        "distinct": 98,
+        "max_count": 256,
+        "entropy": 5.8134765625
+      },
+      "out_difference": {
+        "distinct": 2518,
+        "max_count": 8,
+        "entropy": 11.113368762523425
+      },
+      "raw_and_round1_XOR": {
+        "distinct": 1911,
+        "max_count": 28,
+        "entropy": 10.57240131934341
+      },
+      "round1_Zmod_difference": {
+        "distinct": 127,
+        "max_count": 201,
+        "entropy": 6.262968973690393
+      },
+      "raw_and_round1_Zmod_difference": {
+        "distinct": 978,
+        "max_count": 64,
+        "entropy": 9.12353515625
+      },
+      "raw_and_out_difference": {
+        "distinct": 3893,
+        "max_count": 4,
+        "entropy": 11.899284832760502
+      }
+    },
+    {
+      "n": 16,
+      "raw_difference": {
+        "distinct": 278,
+        "max_count": 4096,
+        "entropy": 6.73175048828125
+      },
+      "out_difference": {
+        "distinct": 38664,
+        "max_count": 15,
+        "entropy": 15.033890733448406
+      },
+      "raw_and_round1_XOR": {
+        "distinct": 22418,
+        "max_count": 64,
+        "entropy": 14.012358367561415
+      },
+      "round1_Zmod_difference": {
+        "distinct": 407,
+        "max_count": 1374,
+        "entropy": 7.546048063348152
+      },
+      "raw_and_round1_Zmod_difference": {
+        "distinct": 6468,
+        "max_count": 512,
+        "entropy": 11.289886474609375
+      },
+      "raw_and_out_difference": {
+        "distinct": 61359,
+        "max_count": 9,
+        "entropy": 15.867256668946457
+      }
+    },
+    {
+      "n": 20,
+      "raw_difference": {
+        "distinct": 1999,
+        "max_count": 16384,
+        "entropy": 9.56466293334961
+      },
+      "out_difference": {
+        "distinct": 659136,
+        "max_count": 12,
+        "entropy": 19.16202437494225
+      },
+      "raw_and_round1_XOR": {
+        "distinct": 674346,
+        "max_count": 65,
+        "entropy": 19.114758639444684
+      },
+      "round1_Zmod_difference": {
+        "distinct": 4428,
+        "max_count": 4282,
+        "entropy": 10.472634094175895
+      },
+      "raw_and_round1_Zmod_difference": {
+        "distinct": 107983,
+        "max_count": 256,
+        "entropy": 15.571550369262695
+      },
+      "raw_and_out_difference": {
+        "distinct": 1044037,
+        "max_count": 4,
+        "entropy": 19.991308315527377
+      }
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+r degree permitted_by_density_at_4_5_6 edge_pairing edge_loss top4 lower_mean_triples
+9 55 - 1142 0 140 0 0.0
+10 89 - 2746 0 240 0 0.0
+11 144 - 6576 0 360 0 0.0
+12 233 - 15976 32 592 0 0.0
+13 377 - 38484 16 1424 0 0.0
+14 610 - 23241452 0 252232 13974/3421 4.084
+15 987 - 223790 576 4292 13523/951 14.219
+16 1597 - 539402 1194 8512 19936/425 46.908
+17 2584 - 1299184 3872 12196 140228/1107 126.673
+18 4181 - 3136178 11794 18824 191380/893 214.311
+19 6765 - 7560760 30768 51352 129769/333 389.696
+20 10946 - 18222032 84588 72692 92368/129 716.031
+21 17711 - 43956888 226648 146760 698914/651 1073.6
+22 28657 4 105980632 623040 312464 6947707/3906 1778.726
+23 46368 4 255487040 1613292 438304 71151632/24669 2884.252
+24 75025 4 616137680 4218616 653888 14279626/3321 4299.797
+first density openings {3: 18, 4: 22, 5: 25, 6: 28}
+bent 4 width 12 norm 3/2
+bent 16 width 48 norm 5/2
+bent 64 width 192 norm 9/2
+crown midpoint 1 1 3
+crown midpoint 2 3 3
+crown midpoint 3 3 9
+crown midpoint 4 9 9
+six-feature squared line, unrestricted and oblique 4 3/8 55/128
+six-feature squared line, unrestricted and oblique 6 7/16 1843/4096
+monomial uncertainty 2187
+balanced k q w 8.319259 22.798147 58.957776
+AB wanted inner exponent floor 50.638518 14.478888 58.119784
+AC wanted inner exponent floor 50.638518 44.478888 84.895935
+BC wanted inner exponent floor 44.478888 42.319259 77.470677
+short inverse guard for anchor exponent 9.521112
+literal k q w 7.500000 23.000000 56.500000
+AB wanted inner exponent floor 49.000000 15.500000 57.568725
+AC wanted inner exponent floor 49.000000 45.500000 84.344877
+BC wanted inner exponent floor 45.500000 41.500000 77.650839
+short inverse guard for anchor exponent 13.000000
+4-polytopes 6 cyclic and stacked facets 9 8 product facet size 12
+4-polytopes 10 cyclic and stacked facets 35 20 product facet size 20
+4-polytopes 16 cyclic and stacked facets 104 38 product facet size 32
+squared line 6 by 6 determinant 128
+numerical five-sparse impossibility for q greater than 491520
+group certificate 20 551 1322 5284
+dual 20 exact 79 100406807902 2822744 9099254 11966448062 numerator 64454761258 upper 64424509440
+group certificate 21 673 1609 6432
+dual 21 exact 1 271135198438 44999336 36251752 41580323656 numerator 145880478190 upper 128849018880
+group certificate 22 822 1958 7828
+dual 22 exact 0 642516375168 302071872 55058112 79686145536 numerator 400574117376 upper 257698037760
+dual 22 tolerant 25 187530954839 13911279 7447641169 7447641169 numerator 112929341638 upper 85899345920
+unpaired zero requirement 1798957 13514997859/5396871
+width 22 finite norm 1 5931087860 6572460 976803688 1238571043/33554432
+width 22 finite norm 4 17504456573 14247116 1555047161 11241526581/536870912
+cover 16 1 65536
+cover 16 3 65536
+cover 20 1 786432
+cover 20 3 786432
+cover 24 1 12582912
+cover 24 3 12582912
+completions 64 9 False 9 256
+completions 64 9 True 9 256
+completions 128 65 False 19 256
+completions 128 65 True 19 256
+completions 256 524289 False 32 256
+completions 256 524289 True 31 256

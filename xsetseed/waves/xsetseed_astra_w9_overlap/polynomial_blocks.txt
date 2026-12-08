@@ -1,0 +1,32 @@
+carry 9 4 55 63 3 5
+carry 9 8 55 75 7 17
+carry 10 4 89 102 3 5
+carry 10 8 89 121 7 17
+carry 11 4 144 165 3 5
+carry 11 8 144 196 7 17
+carry 12 4 233 267 3 5
+carry 12 8 233 317 7 17
+carry 13 4 377 432 3 5
+carry 13 8 377 513 7 17
+carry 14 4 610 699 3 5
+carry 14 8 610 830 7 17
+carry 15 4 987 1131 3 5
+carry 15 8 987 1343 7 17
+carry 16 4 1597 1830 3 5
+carry 16 8 1597 2173 7 17
+quotient 16 seed 4 18372 16 4 5
+quotient 16 seed 8 18372 16 8 17
+quotient 16 cover 4 39616 16 4 5
+quotient 16 cover 8 39616 16 8 17
+quotient 20 seed 4 143889 16 4 5
+quotient 20 seed 8 143889 16 8 17
+quotient 20 cover 4 242186 13 4 5
+quotient 20 cover 8 242186 12 7 17
+quotient 24 seed 4 4909842 64 4 5
+quotient 24 seed 8 4909842 64 8 17
+quotient 24 cover 4 8035870 63 4 5
+quotient 24 cover 8 8035870 61 8 17
+quotient 28 seed 4 33243931 63 4 5
+quotient 28 seed 8 33243931 60 8 17
+quotient 28 cover 4 49397022 54 4 5
+quotient 28 cover 8 49397022 51 8 17

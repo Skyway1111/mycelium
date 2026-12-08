@@ -1,0 +1,1 @@
+[{"n":12,"c":1,"cyclic_window":8,"min_rank_by_window":[14,14,14,13,14,13,14,13,14,13,14,14],"certified_all_order_minimum_lower":13},{"n":12,"c":4,"cyclic_window":8,"min_rank_by_window":[8,7,7,8,8,7,7,7,6,6,8,7],"certified_all_order_minimum_lower":6},{"n":12,"c":8,"cyclic_window":8,"min_rank_by_window":[1,1,1,1,1,1,1,0,1,2,1,0],"certified_all_order_minimum_lower":0}]

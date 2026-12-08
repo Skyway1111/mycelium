@@ -1,0 +1,1 @@
+{"wall": 13.633791214990197, "solutions": [83768, 195113, 176634], "complete": true, "status": "unsat", "checks": [{}, {}, {}, {}], "elapsed": 13.63664997300657, "engine": "bitwuzla", "n": 18, "trial": 0, "rounds": 1, "cap": 100, "oracle": [83768, 176634, 195113]}

@@ -1,0 +1,34 @@
+r N masks nuclear negative_edge max_negative_off proxy_lower_num
+9 256 55 1142 0 54 890
+10 512 89 2746 0 70 2326
+11 1024 144 6576 0 96 6000
+12 2048 233 15976 32 160 14856
+13 4096 377 38484 16 412 35932
+14 8192 610 92544 120 553 88626
+15 16384 987 223790 576 1758 212966
+16 32768 1597 539402 1194 2454 518708
+phase proxy, all signed terms of magnitude 1..12 verified
+cyclic 3 6 8 incidences 24
+cyclic 3 10 16 incidences 48
+cyclic 3 16 28 incidences 84
+cyclic 4 6 9 incidences 36
+cyclic 4 10 35 incidences 140
+cyclic 4 16 104 incidences 416
+grid 2 16 8 16 42
+grid 4 128 64 256 1592
+grid 8 1024 512 4096 55392
+pattern bits upper 64 3 5329 all 4096
+pattern bits upper 256 4 37787 all 65536
+pattern bits upper 4096 3 635484 all 16777216
+tuned width 11 11 1024 144 6576 0 71 6150
+letters, m / signed sparse / Vandermonde dictionary 1 2 3
+letters, m / signed sparse / Vandermonde dictionary 2 4 9
+letters, m / signed sparse / Vandermonde dictionary 3 8 27
+four-feature two-window superset 9 55 144
+four-feature two-window superset 10 89 288
+four-feature two-window superset 11 144 576
+four-feature two-window superset 12 233 1152
+four-feature two-window superset 13 377 2304
+four-feature two-window superset 14 610 4608
+four-feature two-window superset 15 987 9216
+four-feature two-window superset 16 1597 18432

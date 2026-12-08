@@ -1,0 +1,4 @@
+{"n": 16, "k": 2, "period": 128, "interval": 32, "noise": 32, "probabilities_denominator": 32768, "odd_multipliers": 64, "meeting_half_uniform": 58, "least_minimum_atom_numerator": 0, "greatest_minimum_atom_numerator": 248}
+{"n": 20, "k": 2, "period": 256, "interval": 64, "noise": 64, "probabilities_denominator": 262144, "odd_multipliers": 128, "meeting_half_uniform": 122, "least_minimum_atom_numerator": 0, "greatest_minimum_atom_numerator": 1008}
+{"n": 24, "k": 2, "period": 1024, "interval": 256, "noise": 256, "probabilities_denominator": 16777216, "odd_multipliers": 512, "meeting_half_uniform": 506, "least_minimum_atom_numerator": 0, "greatest_minimum_atom_numerator": 16320}
+{"n": 28, "k": 3, "period": 4096, "interval": 512, "noise": 1024, "probabilities_denominator": 268435456, "odd_multipliers": 2048, "meeting_half_uniform": 2040, "least_minimum_atom_numerator": 0, "greatest_minimum_atom_numerator": 65408}

@@ -1,0 +1,17 @@
+D/T 20.0949419654 H target/T 11.1526927908
+rotation window 32T, list and full-modulus proposal exponents 54,54
+one-sided masked digit w,h,j,rate/T 123/4 527/25 791/100 56.49457301
+two-sided digit w,h,rate/T 297/10 14 56.37238073
+paired E,eta,z,v,u,rate/T,rate/d 42 0 5.12 3.90506 1.6 10.66505804 0.53073346
+paired E,eta,z,v,u,rate/T,rate/d 42.5 0 5.18 3.90506 1.55 11.06741295 0.55075616
+paired E,eta,z,v,u,rate/T,rate/d 42.6 0 5.18 3.90506 1.5 11.14505804 0.55462007
+paired E,eta,z,v,u,rate/T,rate/d 40 1.5 5.5 3.90506 2.4 10.94241295 0.54453569
+paired E,eta,z,v,u,rate/T,rate/d 32.25 4.5 4.625 3.75000 2.25 11.03005804 0.54889724
+paired E,eta,z,v,u,rate/T,rate/d 35 3.5 5.375 3.90506 2.75 10.65505804 0.53023583
+paired approached E,g,z,u 42.6205198592 5.7154618246 5.1864425515 1.5321729315
+folded original,e1,e2,z,rate/T,rate/d 0 32 12 11 11.02907778 0.54884846
+folded original,e1,e2,z,rate/T,rate/d 1 32 19 18 11.04747099 0.54976377
+folded approached e2, reflected and original at e1=32 12.2579145989 19.2104436161
+paired fixed-stride high K1 band 54.0949419654
+paired fixed-stride approached joint upper bits/T 96.7154618246
+independent lower stride choices in bits/T 13.9050580345

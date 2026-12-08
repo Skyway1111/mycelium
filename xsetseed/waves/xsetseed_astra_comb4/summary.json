@@ -1,0 +1,206 @@
+{
+  "census": {
+    "12": {
+      "2": {
+        "eligible": 425,
+        "with_active_key": 407,
+        "max_active": 4
+      },
+      "3": {
+        "eligible": 201,
+        "with_active_key": 184,
+        "max_active": 3
+      },
+      "4": {
+        "eligible": 54,
+        "with_active_key": 35,
+        "max_active": 2
+      }
+    },
+    "16": {
+      "2": {
+        "eligible": 3237,
+        "with_active_key": 2634,
+        "max_active": 6
+      },
+      "3": {
+        "eligible": 2995,
+        "with_active_key": 2328,
+        "max_active": 5
+      },
+      "4": {
+        "eligible": 874,
+        "with_active_key": 202,
+        "max_active": 4
+      }
+    },
+    "20": {
+      "2": {
+        "eligible": 73126,
+        "with_active_key": 66375,
+        "max_active": 6
+      },
+      "3": {
+        "eligible": 39032,
+        "with_active_key": 30597,
+        "max_active": 5
+      },
+      "4": {
+        "eligible": 26304,
+        "with_active_key": 17716,
+        "max_active": 4
+      }
+    },
+    "24": {
+      "2": {
+        "eligible": 939791,
+        "with_active_key": 880043,
+        "max_active": 6
+      },
+      "3": {
+        "eligible": 578589,
+        "with_active_key": 488885,
+        "max_active": 5
+      },
+      "4": {
+        "eligible": 344026,
+        "with_active_key": 224387,
+        "max_active": 4
+      }
+    }
+  },
+  "model_floors": {
+    "1": 18446744073709551616,
+    "2": 344002925611439665,
+    "3": 170682428500330650,
+    "4": 138079541496567029
+  },
+  "power_two_floors": {
+    "1": 18446744073709551616,
+    "2": 352500842217233394,
+    "3": 172590196102617130,
+    "4": 139459420613535590
+  },
+  "edges": {
+    "12": 5,
+    "13": 5,
+    "14": 5,
+    "15": 5,
+    "16": 5,
+    "17": 5,
+    "18": 5,
+    "19": 5,
+    "20": 5,
+    "21": 5,
+    "22": 5,
+    "23": 5,
+    "24": 5,
+    "64": 5
+  },
+  "neutral_cases": 3024,
+  "coarse": {
+    "12": {
+      "classes": 2,
+      "cases": 12,
+      "max_dim": 0
+    },
+    "16": {
+      "classes": 3,
+      "cases": 18,
+      "max_dim": 0
+    },
+    "20": {
+      "classes": 3,
+      "cases": 18,
+      "max_dim": 0
+    },
+    "24": {
+      "classes": 3,
+      "cases": 18,
+      "max_dim": 0
+    }
+  },
+  "coarse64_cases": 72,
+  "faces": {
+    "12": {
+      "trial": 4,
+      "base": 3171,
+      "key": 2,
+      "active": 2,
+      "side_active": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "16": {
+      "trial": 0,
+      "base": 25838,
+      "key": 5,
+      "active": 3,
+      "side_active": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "20": {
+      "trial": 0,
+      "base": 291215,
+      "key": 9,
+      "active": 4,
+      "side_active": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "24": {
+      "trial": 0,
+      "base": 14659967,
+      "key": 13,
+      "active": 4,
+      "side_active": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "64": {
+      "trial": 0,
+      "base": 16235196058601749587,
+      "key": 53,
+      "active": 4,
+      "side_active": [
+        1,
+        1,
+        1,
+        1
+      ]
+    }
+  },
+  "bench_medians": {
+    "forward_stride_simd": 0.121687,
+    "inverse_graph_simd": 0.0333883,
+    "forward_stride_table": 0.267244,
+    "forward_stride_parity": 0.428495,
+    "inverse_graph_gray": 0.171674
+  },
+  "numeric": {
+    "log2_bits_decimal": 37.48231535470742,
+    "log2_records_decimal": 30.482315354707417,
+    "random_function_all_set_best": 0.36859865783637186,
+    "random_function_hit": 0.0019512188925245274,
+    "support_probability": 2.1741897147128757e-09,
+    "record_floors_log2": {
+      "1": 64.0,
+      "2": 58.25519844762639,
+      "3": 57.24409215580771,
+      "4": 56.93827719214596
+    }
+  }
+}

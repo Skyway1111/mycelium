@@ -1,0 +1,30 @@
+{"n": 12, "trial": 0, "free": null, "planted": 429, "rankL": 12, "rankH": 12, "target": 3256, "solutions": [77, 429], "seconds": 0.0016821850003907457}
+{"n": 12, "trial": 1, "free": null, "planted": 1348, "rankL": 12, "rankH": 12, "target": 131, "solutions": [1348, 3288], "seconds": 0.0012630260025616735}
+{"n": 12, "trial": 2, "free": null, "planted": 2645, "rankL": 11, "rankH": 11, "target": 1130, "solutions": [2037, 2645], "seconds": 0.0012159650068497285}
+{"n": 14, "trial": 0, "free": null, "planted": 3259, "rankL": 14, "rankH": 14, "target": 14624, "solutions": [3259, 4972, 6619], "seconds": 0.0016149540024343878}
+{"n": 14, "trial": 1, "free": null, "planted": 5926, "rankL": 13, "rankH": 14, "target": 7375, "solutions": [5926], "seconds": 0.0013698389957426116}
+{"n": 14, "trial": 2, "free": null, "planted": 8489, "rankL": 13, "rankH": 13, "target": 4349, "solutions": [5623, 8489], "seconds": 0.0016730850038584322}
+{"n": 16, "trial": 0, "free": null, "planted": 59191, "rankL": 16, "rankH": 16, "target": 33135, "solutions": [35121, 46559, 59191], "seconds": 0.001946170988958329}
+{"n": 16, "trial": 1, "free": null, "planted": 24151, "rankL": 15, "rankH": 16, "target": 23086, "solutions": [24151, 51828], "seconds": 0.001848819010774605}
+{"n": 16, "trial": 2, "free": null, "planted": 51238, "rankL": 16, "rankH": 15, "target": 20250, "solutions": [43272, 51238], "seconds": 0.002070834001642652}
+{"n": 18, "trial": 0, "free": null, "planted": 86664, "rankL": 18, "rankH": 18, "target": 58025, "solutions": [86664], "seconds": 0.003768228998524137}
+{"n": 18, "trial": 1, "free": null, "planted": 201308, "rankL": 16, "rankH": 16, "target": 5235, "solutions": [65341, 68716, 201308], "seconds": 0.003942353010643274}
+{"n": 18, "trial": 2, "free": null, "planted": 189968, "rankL": 16, "rankH": 17, "target": 71470, "solutions": [189968], "seconds": 0.0037649989972123876}
+{"n": 20, "trial": 0, "free": null, "planted": 222760, "rankL": 20, "rankH": 20, "target": 581377, "solutions": [222760, 873790], "seconds": 0.01155858300626278}
+{"n": 20, "trial": 1, "free": null, "planted": 236715, "rankL": 19, "rankH": 19, "target": 831119, "solutions": [236715], "seconds": 0.012091913988115266}
+{"n": 20, "trial": 2, "free": null, "planted": 578615, "rankL": 19, "rankH": 18, "target": 179304, "solutions": [491848, 548188, 578615], "seconds": 0.011303777995635755}
+{"n": 22, "trial": 0, "free": null, "planted": 2523668, "rankL": 22, "rankH": 22, "target": 1154097, "solutions": [2523668], "seconds": 0.04878060499322601}
+{"n": 22, "trial": 1, "free": null, "planted": 25527, "rankL": 21, "rankH": 22, "target": 4161769, "solutions": [25527, 3543342], "seconds": 0.041701316004036926}
+{"n": 22, "trial": 2, "free": null, "planted": 1896848, "rankL": 20, "rankH": 21, "target": 1752563, "solutions": [1896848], "seconds": 0.04235475099994801}
+{"n": 24, "trial": 0, "free": null, "planted": 9349600, "rankL": 24, "rankH": 24, "target": 8852185, "solutions": [2897694, 9349600], "seconds": 0.17549669899744913}
+{"n": 24, "trial": 1, "free": null, "planted": 226007, "rankL": 23, "rankH": 22, "target": 11108327, "solutions": [226007, 3481177], "seconds": 0.16666391301259864}
+{"n": 24, "trial": 2, "free": null, "planted": 996536, "rankL": 23, "rankH": 23, "target": 16005603, "solutions": [996536], "seconds": 0.16354311800387222}
+{"n": 26, "trial": 0, "free": null, "planted": 66237915, "rankL": 26, "rankH": 26, "target": 42483449, "solutions": [3576622, 66237915], "seconds": 0.652242848998867}
+{"n": 26, "trial": 1, "free": null, "planted": 66010133, "rankL": 25, "rankH": 24, "target": 48855560, "solutions": [27741993, 66010133], "seconds": 0.6489255090127699}
+{"n": 26, "trial": 2, "free": null, "planted": 3109588, "rankL": 25, "rankH": 25, "target": 58433448, "solutions": [3109588, 28184569], "seconds": 0.6487082350067794}
+{"n": 28, "trial": 0, "free": null, "planted": 217815908, "rankL": 28, "rankH": 28, "target": 216505121, "solutions": [217815908], "seconds": 2.6686139780067606}
+{"n": 28, "trial": 1, "free": null, "planted": 251788032, "rankL": 27, "rankH": 27, "target": 103268407, "solutions": [251788032], "seconds": 2.961738758996944}
+{"n": 28, "trial": 2, "free": null, "planted": 32049614, "rankL": 27, "rankH": 27, "target": 143949243, "solutions": [32049614, 43611495], "seconds": 2.71534409999731}
+{"n": 64, "trial": 0, "free": 24, "planted": 1615228346676956969, "rankL": 64, "rankH": 64, "target": 14522732136651509897, "solutions": [1615228346676956969], "seconds": 0.16754192099324428}
+{"n": 64, "trial": 1, "free": 24, "planted": 9131034332527861883, "rankL": 62, "rankH": 64, "target": 10545308636835320132, "solutions": [9131034332527861883], "seconds": 0.23055694600043353}
+{"n": 64, "trial": 2, "free": 24, "planted": 16151435062542763595, "rankL": 63, "rankH": 63, "target": 6040313376692797248, "solutions": [16151435062542763595], "seconds": 0.32048635599494446}

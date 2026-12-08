@@ -1,0 +1,10 @@
+n,matrix,targets,min_binary_rank,min_cyclic_fourier_support
+2,left,4,4,4
+2,rotate,4,9,9
+2,singular,4,6,6
+3,left,8,8,8
+3,rotate,8,42,43
+3,singular,8,49,56
+4,left,16,16,16
+4,rotate,16,210,219
+4,singular,16,196,210

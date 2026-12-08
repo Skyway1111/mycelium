@@ -1,0 +1,9 @@
+{"method":"warp5m","bits":32,"seed":123,"d":0,"block":512,"grid":672,"rep":0,"ms":1.87945604,"Bps":2285.21827,"hits":1}
+{"seed":123,"bits":32,"leaves":21132424,"empty_rows":114635009,"empty_rects":27300}
+{"verified":"warp5m","bits":32,"seed":123,"d":0,"cpu_s":2.615367,"hits":1}
+{"method":"warp5m","bits":32,"seed":812,"d":0,"block":512,"grid":672,"rep":0,"ms":1.88188803,"Bps":2282.26506,"hits":1}
+{"seed":812,"bits":32,"leaves":21132239,"empty_rows":114634251,"empty_rects":27345}
+{"verified":"warp5m","bits":32,"seed":812,"d":0,"cpu_s":2.65766628,"hits":1}
+{"method":"warp5m","bits":32,"seed":9542321,"d":0,"block":512,"grid":672,"rep":0,"ms":1.88303995,"Bps":2280.86892,"hits":1}
+{"seed":9542321,"bits":32,"leaves":21132293,"empty_rows":114635124,"empty_rects":27268}
+{"verified":"warp5m","bits":32,"seed":9542321,"d":0,"cpu_s":2.59491419,"hits":1}

@@ -1,0 +1,22 @@
+{"r2_rectangle_ratio": "1"}
+{"r": 2, "n": 4, "case": "random", "pairs": 3, "trie_nodes": 7, "penultimate_load": 10, "leaf_visits": 6}
+{"r": 2, "n": 1, "case": "late_conflict", "pairs": 0, "trie_nodes": 3, "penultimate_load": 4, "leaf_visits": 0}
+{"r": 2, "n": 4, "case": "disjoint", "pairs": 4, "trie_nodes": 5, "penultimate_load": 16, "leaf_visits": 8}
+{"r": 3, "n": 8, "case": "random", "pairs": 14, "trie_nodes": 43, "penultimate_load": 56, "leaf_visits": 40}
+{"r": 3, "n": 2, "case": "late_conflict", "pairs": 0, "trie_nodes": 7, "penultimate_load": 12, "leaf_visits": 0}
+{"r": 3, "n": 8, "case": "disjoint", "pairs": 55, "trie_nodes": 15, "penultimate_load": 54, "leaf_visits": 262}
+{"r": 4, "n": 16, "case": "random", "pairs": 58, "trie_nodes": 185, "penultimate_load": 232, "leaf_visits": 254}
+{"r": 4, "n": 4, "case": "late_conflict", "pairs": 0, "trie_nodes": 15, "penultimate_load": 36, "leaf_visits": 0}
+{"r": 4, "n": 16, "case": "disjoint", "pairs": 79, "trie_nodes": 29, "penultimate_load": 130, "leaf_visits": 320}
+{"r": 5, "n": 32, "case": "random", "pairs": 192, "trie_nodes": 681, "penultimate_load": 910, "leaf_visits": 1002}
+{"r": 5, "n": 8, "case": "late_conflict", "pairs": 0, "trie_nodes": 31, "penultimate_load": 108, "leaf_visits": 0}
+{"r": 5, "n": 32, "case": "disjoint", "pairs": 287, "trie_nodes": 61, "penultimate_load": 436, "leaf_visits": 1538}
+{"r": 6, "n": 64, "case": "random", "pairs": 575, "trie_nodes": 2737, "penultimate_load": 3488, "leaf_visits": 4250}
+{"r": 6, "n": 16, "case": "late_conflict", "pairs": 0, "trie_nodes": 63, "penultimate_load": 324, "leaf_visits": 0}
+{"r": 6, "n": 64, "case": "disjoint", "pairs": 1014, "trie_nodes": 127, "penultimate_load": 1242, "leaf_visits": 8366}
+{"r": 7, "n": 64, "case": "random", "pairs": 469, "trie_nodes": 5543, "penultimate_load": 5458, "leaf_visits": 4218}
+{"r": 7, "n": 32, "case": "late_conflict", "pairs": 0, "trie_nodes": 127, "penultimate_load": 972, "leaf_visits": 0}
+{"r": 7, "n": 64, "case": "disjoint", "pairs": 763, "trie_nodes": 255, "penultimate_load": 1944, "leaf_visits": 9650}
+{"r": 8, "n": 64, "case": "random", "pairs": 367, "trie_nodes": 8843, "penultimate_load": 6634, "leaf_visits": 4244}
+{"r": 8, "n": 64, "case": "late_conflict", "pairs": 0, "trie_nodes": 255, "penultimate_load": 2916, "leaf_visits": 0}
+{"r": 8, "n": 64, "case": "disjoint", "pairs": 636, "trie_nodes": 491, "penultimate_load": 2878, "leaf_visits": 9042}

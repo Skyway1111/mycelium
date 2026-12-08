@@ -1,0 +1,5 @@
+width,searched_classes,total_patterns,direct_positive_classes,direct_positive,positive_with_substrings,proved_zero,unclassified
+7,272,16384,3,96,96,5696,10592
+8,1056,65536,14,576,736,10880,53920
+9,4160,262144,44,2080,4160,224,257760
+10,16512,1048576,158,8256,21600,32,1026944

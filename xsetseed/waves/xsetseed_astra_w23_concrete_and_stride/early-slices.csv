@@ -1,0 +1,5 @@
+k,bins,family,shared,oracle_points,unary_builds,word_lookups,bucket_updates,verifications,seeds,logical_table_read_bytes,logical_table_write_bytes,scalar_predicates,scalar_raw_mask_bytes,search_ns,oracle_ns
+7,32,0,0,262144,4096,16384,8192,24657,1,269056,118784,0,0,162263,575972
+7,32,1,0,262144,4096,16384,8192,24618,1,269056,118784,0,0,125903,465639
+7,32,2,7,262144,4096,0,0,25216,1,0,0,3801,1912,103682,776385
+7,32,3,0,262144,4096,16384,8192,24429,0,269056,118784,0,0,125742,461890

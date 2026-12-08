@@ -1,0 +1,6 @@
+{"n":12,"seed":889,"D_base":"c20","block_bits":5,"languages":1,"sum_sizes":252,"sum_ordered_intersections":252,"small_width_exact_union":252}
+{"n":12,"seed":889,"D_base":"c20","block_bits":5,"languages":2,"sum_sizes":572,"sum_ordered_intersections":572,"small_width_exact_union":572}
+{"n":12,"seed":889,"D_base":"c20","block_bits":5,"languages":4,"sum_sizes":860,"sum_ordered_intersections":860,"small_width_exact_union":860}
+{"n":12,"seed":889,"D_base":"c20","block_bits":5,"languages":8,"sum_sizes":2100,"sum_ordered_intersections":3252,"small_width_exact_union":1644}
+{"n":12,"seed":889,"D_base":"c20","block_bits":5,"languages":16,"sum_sizes":3768,"sum_ordered_intersections":7716,"small_width_exact_union":2330}
+{"n":12,"seed":889,"D_base":"c20","block_bits":5,"languages":32,"sum_sizes":7938,"sum_ordered_intersections":24986,"small_width_exact_union":3314}

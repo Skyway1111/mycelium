@@ -1,0 +1,122 @@
+[
+ {
+  "n": 12,
+  "N": 4096,
+  "shifts": {
+   "1": {
+    "attainable": 0,
+    "second_round_rotation": 53,
+    "both": 0,
+    "shared_observation_dim": 1
+   },
+   "4": {
+    "attainable": 0,
+    "second_round_rotation": 0,
+    "both": 0,
+    "shared_observation_dim": 1
+   },
+   "6": {
+    "attainable": 5,
+    "second_round_rotation": 0,
+    "both": 0,
+    "shared_observation_dim": 0
+   }
+  }
+ },
+ {
+  "n": 16,
+  "N": 65536,
+  "shifts": {
+   "1": {
+    "attainable": 0,
+    "second_round_rotation": 1055,
+    "both": 0,
+    "shared_observation_dim": 1
+   },
+   "5": {
+    "attainable": 0,
+    "second_round_rotation": 0,
+    "both": 0,
+    "shared_observation_dim": 1
+   },
+   "8": {
+    "attainable": 29,
+    "second_round_rotation": 0,
+    "both": 0,
+    "shared_observation_dim": 0
+   }
+  }
+ },
+ {
+  "n": 20,
+  "N": 1048576,
+  "shifts": {
+   "1": {
+    "attainable": 0,
+    "second_round_rotation": 16578,
+    "both": 0,
+    "shared_observation_dim": 2
+   },
+   "6": {
+    "attainable": 3,
+    "second_round_rotation": 0,
+    "both": 0,
+    "shared_observation_dim": 1
+   },
+   "10": {
+    "attainable": 2,
+    "second_round_rotation": 0,
+    "both": 0,
+    "shared_observation_dim": 0
+   }
+  }
+ },
+ {
+  "n": 24,
+  "N": 16777216,
+  "shifts": {
+   "1": {
+    "attainable": 0,
+    "second_round_rotation": 261246,
+    "both": 0,
+    "shared_observation_dim": 1
+   },
+   "8": {
+    "attainable": 0,
+    "second_round_rotation": 0,
+    "both": 0,
+    "shared_observation_dim": 1
+   },
+   "12": {
+    "attainable": 4,
+    "second_round_rotation": 0,
+    "both": 0,
+    "shared_observation_dim": 0
+   }
+  }
+ },
+ {
+  "n": 64,
+  "N": 1048576,
+  "shifts": {
+   "1": {
+    "attainable": 0,
+    "second_round_rotation": 16477,
+    "both": 0,
+    "shared_observation_dim": 1
+   },
+   "21": {
+    "attainable": 0,
+    "second_round_rotation": 0,
+    "both": 0,
+    "shared_observation_dim": 1
+   },
+   "32": {
+    "attainable": 0,
+    "second_round_rotation": 0,
+    "both": 0,
+    "shared_observation_dim": 1
+   }
+  }
+ }
+]

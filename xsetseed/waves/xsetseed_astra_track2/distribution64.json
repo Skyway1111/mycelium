@@ -1,0 +1,31 @@
+{
+ "n": 64,
+ "sample": 16777216,
+ "fields": {
+  "dy": {
+   "support": 16289130,
+   "max_frequency": 10,
+   "entropy": 23.939454597533924,
+   "ordered_distinct_collisions": 1087836
+  },
+  "xy": {
+   "support": 16777216,
+   "max_frequency": 1,
+   "entropy": 24.0,
+   "ordered_distinct_collisions": 0
+  },
+  "dw": {
+   "support": 16777216,
+   "max_frequency": 1,
+   "entropy": 24.0,
+   "ordered_distinct_collisions": 0
+  },
+  "xx": {
+   "support": 16777216,
+   "max_frequency": 1,
+   "entropy": 24.0,
+   "ordered_distinct_collisions": 0
+  }
+ },
+ "joins": {}
+}

@@ -1,0 +1,339 @@
+[
+  {
+    "n": 12,
+    "half": {
+      "left": 6,
+      "right": 6,
+      "rows": 1,
+      "physical": 2227,
+      "survive": 1136,
+      "from_left": 1136,
+      "from_right": 2227,
+      "from_both": 2227
+    },
+    "next": {
+      "left": 7,
+      "right": 7,
+      "rows": 3,
+      "physical": 3611,
+      "survive": 466,
+      "from_left": 952,
+      "from_right": 904,
+      "from_both": 1818
+    },
+    "min_cut": [
+      2227,
+      6,
+      6
+    ],
+    "diagonal": 6021,
+    "optimum_nodes": 4570,
+    "optimum_path": "LLLLLLDDDDDDHHHHHH",
+    "best_finish": [
+      4097,
+      "",
+      0,
+      0,
+      4096
+    ],
+    "solutions": 2,
+    "partial": {
+      "0": [
+        1,
+        2227,
+        1136,
+        6021
+      ],
+      "8": [
+        127,
+        3311,
+        1661,
+        13231
+      ],
+      "12": [
+        127,
+        3311,
+        1661,
+        13231
+      ]
+    }
+  },
+  {
+    "n": 16,
+    "half": {
+      "left": 8,
+      "right": 8,
+      "rows": 1,
+      "physical": 27866,
+      "survive": 13914,
+      "from_left": 27866,
+      "from_right": 27866,
+      "from_both": 27866
+    },
+    "next": {
+      "left": 9,
+      "right": 9,
+      "rows": 2,
+      "physical": 55624,
+      "survive": 13924,
+      "from_left": 13924,
+      "from_right": 27808,
+      "from_both": 27808
+    },
+    "min_cut": [
+      27866,
+      8,
+      8
+    ],
+    "diagonal": 94419,
+    "optimum_nodes": 83921,
+    "optimum_path": "HHHDDDDDDDDDDDDDLLL",
+    "best_finish": [
+      65537,
+      "",
+      0,
+      0,
+      65536
+    ],
+    "solutions": 1,
+    "partial": {
+      "0": [
+        1,
+        27866,
+        13914,
+        94419
+      ],
+      "8": [
+        256,
+        36196,
+        18101,
+        166746
+      ],
+      "12": [
+        407,
+        36231,
+        18120,
+        168817
+      ],
+      "16": [
+        407,
+        36231,
+        18120,
+        168817
+      ]
+    }
+  },
+  {
+    "n": 20,
+    "half": {
+      "left": 10,
+      "right": 10,
+      "rows": 1,
+      "physical": 655727,
+      "survive": 327914,
+      "from_left": 655727,
+      "from_right": 327914,
+      "from_both": 655727
+    },
+    "next": {
+      "left": 11,
+      "right": 11,
+      "rows": 2,
+      "physical": 919985,
+      "survive": 230136,
+      "from_left": 460208,
+      "from_right": 460208,
+      "from_both": 460208
+    },
+    "min_cut": [
+      655727,
+      10,
+      10
+    ],
+    "diagonal": 1797241,
+    "optimum_nodes": 1158242,
+    "optimum_path": "HHHHHHHHHDDDDDDDDDDDLLLLLLLLL",
+    "best_finish": [
+      1048577,
+      "",
+      0,
+      0,
+      1048576
+    ],
+    "solutions": 1,
+    "partial": {
+      "0": [
+        1,
+        655727,
+        327914,
+        1797241
+      ],
+      "8": [
+        256,
+        1012789,
+        506565,
+        4249221
+      ],
+      "12": [
+        3495,
+        1015809,
+        508065,
+        4626884
+      ],
+      "16": [
+        4428,
+        1016034,
+        508184,
+        4662275
+      ],
+      "20": [
+        4428,
+        1016034,
+        508184,
+        4662275
+      ]
+    }
+  },
+  {
+    "n": 24,
+    "half": {
+      "left": 12,
+      "right": 12,
+      "rows": 1,
+      "physical": 8688176,
+      "survive": 4342923,
+      "from_left": 4342923,
+      "from_right": 4342923,
+      "from_both": 4342923
+    },
+    "next": {
+      "left": 13,
+      "right": 13,
+      "rows": 3,
+      "physical": 12271507,
+      "survive": 1532550,
+      "from_left": 3065637,
+      "from_right": 3066461,
+      "from_both": 6133445
+    },
+    "min_cut": [
+      8688176,
+      12,
+      12
+    ],
+    "diagonal": 19243675,
+    "optimum_nodes": 18056037,
+    "optimum_path": "HDDDDDDDDDDDDLDDDDDDDDDDD",
+    "best_finish": [
+      16777217,
+      "",
+      0,
+      0,
+      16777216
+    ],
+    "solutions": 1,
+    "partial": {
+      "0": [
+        1,
+        4342923,
+        4342923,
+        19243675
+      ],
+      "8": [
+        256,
+        6096613,
+        6096613,
+        53287307
+      ],
+      "12": [
+        4096,
+        6104225,
+        6104225,
+        59108436
+      ],
+      "16": [
+        15582,
+        6104859,
+        6104859,
+        60602799
+      ],
+      "20": [
+        15582,
+        6104859,
+        6104859,
+        60602799
+      ]
+    }
+  },
+  {
+    "n": 28,
+    "half": {
+      "left": 14,
+      "right": 14,
+      "rows": 1,
+      "physical": 139834974,
+      "survive": 69918358,
+      "from_left": 139834974,
+      "from_right": 69918358,
+      "from_both": 139834974
+    },
+    "next": {
+      "left": 15,
+      "right": 15,
+      "rows": 3,
+      "physical": 183466305,
+      "survive": 22932599,
+      "from_left": 45865480,
+      "from_right": 45862783,
+      "from_both": 91735985
+    },
+    "min_cut": [
+      139834974,
+      14,
+      14
+    ],
+    "diagonal": 367785067,
+    "optimum_nodes": 270180077,
+    "optimum_path": "HHHHHHHHHHHHDDDDDDHHDDDDDDDDLLLLLLLLLLLLLL",
+    "best_finish": [
+      264151183,
+      "HHHHHHHHHHHHDDDDDDHHDDD",
+      9,
+      23,
+      16211188
+    ],
+    "solutions": 1,
+    "partial": {
+      "0": [
+        1,
+        139834974,
+        69918358,
+        367785067
+      ],
+      "8": [
+        256,
+        196580127,
+        98292781,
+        837974992
+      ],
+      "12": [
+        4096,
+        197052611,
+        98528876,
+        924984520
+      ],
+      "16": [
+        53119,
+        197063068,
+        98534086,
+        942466543
+      ],
+      "20": [
+        66558,
+        197063068,
+        98534086,
+        943359760
+      ]
+    }
+  }
+]

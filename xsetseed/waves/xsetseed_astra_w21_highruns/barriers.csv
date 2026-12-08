@@ -1,0 +1,15 @@
+width,same_endpoint_code,forced_face,possible_marker_sizes_on_closed_cube
+1,1,1,none
+2,2,2,none
+3,2,4,none
+4,4,4,none
+5,4,8,none
+6,8,16,none
+7,8,16,none
+8,16,32,1
+9,16,64,1|2|10
+10,32,64,1|2|3|4|5|6|7|8|9|10|11|12|13|14|19|20|21|55|56
+11,32,128,-
+12,64,256,-
+13,64,256,-
+14,128,512,-

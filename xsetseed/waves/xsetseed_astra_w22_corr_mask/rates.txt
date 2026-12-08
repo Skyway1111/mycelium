@@ -1,0 +1,14 @@
+mean two-digit exponent 1.65598730 1.65598731
+typical iid two-digit exponent 1.61620353 1.61620354
+mean three-digit exponent 1.87783033 1.87783034
+two-digit saving at k=7.5T 2.58009519 2.58009520
+energy premise threshold 8.47142602 8.47142603
+sharp candidate-saving / unary-cost ratio 0.50780932 0.50780933
+balanced time loss / unary cost 0.62304766 0.62304767
+explicit ideal cover, D/L > 5077/10000
+anti-noise dual rectangles 65025
+two aligned raw bands 11949/4000 2259/40 141187/2500
+three crossing raw bands 1 3389/1250 2259/40 141187/2500
+three crossing raw bands 1/5 15889/6250 11299/200 706187/12500
+aligned distinct primitive residue descriptions 2863
+compact distinct primitive residue descriptions 2851

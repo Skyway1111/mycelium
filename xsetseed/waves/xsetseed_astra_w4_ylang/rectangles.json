@@ -1,0 +1,74 @@
+[
+  {
+    "b": 1,
+    "g": 0,
+    "h": 0,
+    "edges": 4,
+    "max_rectangle_area": 4,
+    "load2": "1",
+    "obstruction2": "1"
+  },
+  {
+    "b": 2,
+    "g": 0,
+    "h": 0,
+    "edges": 14,
+    "max_rectangle_area": 9,
+    "load2": "49/36",
+    "obstruction2": "5764801/2985984"
+  },
+  {
+    "b": 3,
+    "g": 0,
+    "h": 0,
+    "edges": 42,
+    "max_rectangle_area": 9,
+    "load2": "49/16",
+    "obstruction2": "51883209/4194304"
+  },
+  {
+    "b": 4,
+    "g": 5,
+    "h": 10,
+    "edges": 132,
+    "max_rectangle_area": 24,
+    "load2": "363/128",
+    "obstruction2": "52089208083/8589934592"
+  },
+  {
+    "b": 4,
+    "g": 3,
+    "h": 6,
+    "edges": 166,
+    "max_rectangle_area": 36,
+    "load2": "6889/2304",
+    "obstruction2": "2252292232139041/200385994162176"
+  },
+  {
+    "b": 4,
+    "g": 0,
+    "h": 0,
+    "edges": 114,
+    "max_rectangle_area": 10,
+    "load2": "3249/640",
+    "obstruction2": "111429157112001/4294967296000"
+  },
+  {
+    "b": 4,
+    "g": 4,
+    "h": 2,
+    "edges": 150,
+    "max_rectangle_area": 25,
+    "load2": "225/64",
+    "obstruction2": "64072265625/4294967296"
+  },
+  {
+    "b": 4,
+    "g": 7,
+    "h": 11,
+    "edges": 154,
+    "max_rectangle_area": 36,
+    "load2": "5929/2304",
+    "obstruction2": "1235736291547681/200385994162176"
+  }
+]

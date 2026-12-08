@@ -1,0 +1,4 @@
+{"n":64,"k":9,"subset":0,"left":512,"right":512,"cumulative_shapes":1021,"nodes":392977,"records":12754842,"tests":2943062,"pairs":112}
+{"n":64,"k":9,"subset":1,"left":356,"right":349,"cumulative_shapes":1021,"nodes":268753,"records":8194796,"tests":2046179,"pairs":45}
+{"n":64,"k":10,"subset":0,"left":1024,"right":1024,"cumulative_shapes":2046,"nodes":1573149,"records":57525481,"tests":11758086,"pairs":1714}
+{"n":64,"k":11,"subset":0,"left":2048,"right":2048,"cumulative_shapes":4094,"nodes":6292650,"records":255933733,"tests":47091882,"pairs":23181}

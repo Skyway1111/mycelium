@@ -1,0 +1,6 @@
+{"method":"warp55","bits":32,"seed":123,"d":0,"block":512,"grid":672,"rep":0,"ms":1.74531198,"Bps":2460.85935,"hits":1}
+{"verified":"warp55","bits":32,"seed":123,"d":0,"cpu_s":2.89231928,"hits":1}
+{"method":"warp55","bits":32,"seed":812,"d":0,"block":512,"grid":672,"rep":0,"ms":1.73820806,"Bps":2470.91669,"hits":1}
+{"verified":"warp55","bits":32,"seed":812,"d":0,"cpu_s":2.90518384,"hits":1}
+{"method":"warp55","bits":32,"seed":9542321,"d":0,"block":512,"grid":672,"rep":0,"ms":1.73638403,"Bps":2473.51232,"hits":1}
+{"verified":"warp55","bits":32,"seed":9542321,"d":0,"cpu_s":2.83047164,"hits":1}

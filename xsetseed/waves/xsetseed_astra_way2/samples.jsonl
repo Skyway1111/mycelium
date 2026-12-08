@@ -1,0 +1,6 @@
+{"seed": 241301, "tries": 19, "distance": 16, "counts": {"16": 5, "17": 21}, "dims": {"14": 0, "15": 0, "16": 5, "17": 26}, "log": "exact n=64 bound=17 hits=26 seconds=5.4471"}
+{"seed": 241302, "tries": 28, "distance": 15, "counts": {"15": 1, "16": 2, "17": 38}, "dims": {"14": 0, "15": 1, "16": 3, "17": 41}, "log": "exact n=64 bound=17 hits=41 seconds=5.39286"}
+{"seed": 241303, "tries": 7, "distance": 16, "counts": {"16": 3, "17": 27}, "dims": {"14": 0, "15": 0, "16": 3, "17": 30}, "log": "exact n=64 bound=17 hits=30 seconds=5.48797"}
+{"seed": 241304, "tries": 21, "distance": 16, "counts": {"16": 5, "17": 34}, "dims": {"14": 0, "15": 0, "16": 5, "17": 39}, "log": "exact n=64 bound=17 hits=39 seconds=5.47531"}
+{"seed": 241305, "tries": 2, "distance": 15, "counts": {"15": 2, "16": 3, "17": 33}, "dims": {"14": 0, "15": 2, "16": 5, "17": 38}, "log": "exact n=64 bound=17 hits=38 seconds=5.45899"}
+{"seed": 241306, "tries": 5, "distance": 15, "counts": {"15": 1, "16": 2, "17": 33}, "dims": {"14": 0, "15": 1, "16": 3, "17": 36}, "log": "exact n=64 bound=17 hits=36 seconds=5.48995"}

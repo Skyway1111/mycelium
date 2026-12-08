@@ -1,0 +1,1 @@
+{"bases": 9223372036854775808, "good": 869481006980136960, "bad": 8353891029874638848, "shared_per_pair": 144, "good_arm": 27, "bad_arm": 47, "scalar_work_at_most": 1744274438899659540128, "setup_allowance": 100000, "comparisons_at_most": 18446744073709551616, "listing_extra_per_solution": 3}

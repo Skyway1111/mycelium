@@ -1,0 +1,4 @@
+{"n": 12, "k": 2, "tiles": 256, "existential": 3072, "seeds": 5}
+{"n": 13, "k": 2, "tiles": 512, "existential": 6464, "seeds": 1}
+{"n": 14, "k": 2, "tiles": 1024, "existential": 6624, "seeds": 2}
+{"n": 15, "k": 2, "tiles": 2048, "existential": 10752, "seeds": 2}

@@ -1,0 +1,15 @@
+{"method":"forward_stride_simd","candidates":67108864,"seconds":0.124659,"solutions":1,"dictionary_probes":0}
+{"method":"inverse_graph_simd","candidates":67108864,"seconds":0.0309293,"solutions":1,"dictionary_probes":2}
+{"method":"forward_stride_table","candidates":67108864,"seconds":0.267244,"solutions":1,"dictionary_probes":0}
+{"method":"forward_stride_parity","candidates":67108864,"seconds":0.428561,"solutions":1,"dictionary_probes":0}
+{"method":"inverse_graph_gray","candidates":67108864,"seconds":0.171674,"solutions":1,"dictionary_probes":2}
+{"method":"forward_stride_simd","candidates":67108864,"seconds":0.121687,"solutions":1,"dictionary_probes":0}
+{"method":"inverse_graph_simd","candidates":67108864,"seconds":0.0333883,"solutions":1,"dictionary_probes":2}
+{"method":"forward_stride_table","candidates":67108864,"seconds":0.269454,"solutions":1,"dictionary_probes":0}
+{"method":"forward_stride_parity","candidates":67108864,"seconds":0.427214,"solutions":1,"dictionary_probes":0}
+{"method":"inverse_graph_gray","candidates":67108864,"seconds":0.171036,"solutions":1,"dictionary_probes":2}
+{"method":"forward_stride_simd","candidates":67108864,"seconds":0.121348,"solutions":1,"dictionary_probes":0}
+{"method":"inverse_graph_simd","candidates":67108864,"seconds":0.0334503,"solutions":1,"dictionary_probes":2}
+{"method":"forward_stride_table","candidates":67108864,"seconds":0.264693,"solutions":1,"dictionary_probes":0}
+{"method":"forward_stride_parity","candidates":67108864,"seconds":0.428495,"solutions":1,"dictionary_probes":0}
+{"method":"inverse_graph_gray","candidates":67108864,"seconds":0.174465,"solutions":1,"dictionary_probes":2}

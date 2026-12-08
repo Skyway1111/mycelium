@@ -1,0 +1,21 @@
+digit hulls 32 cone inequalities 48 equality steps 160
+rational rate enclosures passed; integer cut optima 668
+12,spread,1,16,2
+13,spread,1,16,4
+14,spread,2,32,4
+15,spread,1,32,4
+16,spread,2,64,4
+17,spread,2,64,8
+18,spread,2,128,8
+19,spread,2,128,8
+20,spread,2,128,16
+21,spread,2,256,8
+22,spread,2,256,16
+23,spread,4,512,16
+24,spread,2,512,16
+64,spread,9,9437184,8192
+symbolic support memberships 11664
+mixed box sections 280 points 163424 physical packing witnesses 4692
+raw root coverage and integer minimization 4736 256
+exact relaxed-lift means on extremal digits 42 target lists 5952
+physical chain and projected formulas through 4096 bits 400

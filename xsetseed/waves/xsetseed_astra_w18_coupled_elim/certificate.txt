@@ -1,0 +1,5 @@
+1022 exact matrices, 6096 symbolic norm inequalities, 16 witness rows
+7670 exact Bellman comparisons with boundary and every common depth
+extremal Bellman leaves 24 [(3, 1), (4, 3), (5, 10), (6, 15), (7, 18)]
+extremal Bellman leaves 64 [(11, 1), (12, 11), (13, 78), (14, 2345), (15, 4964), (16, 9438), (17, 33202), (18, 50401), (19, 39403), (20, 20839), (21, 16926)]
+complete mixed-rank/multiple-exterior target lists 135 1962240

@@ -1,0 +1,4 @@
+n,case,reference_words,answers,mixed_candidates,projected_bases,chart_candidates
+64,0,65536,1,4158,65536,0
+64,1,65536,1,4137,1283,0
+64,2,65536,0,4018,65536,0

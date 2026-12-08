@@ -1,0 +1,22 @@
+{
+  "trials": 546,
+  "complete": 442,
+  "verified_full_truth_sets": 442,
+  "individual_models": 751,
+  "word64_complete_backends": [
+    "gauss",
+    "native",
+    "up-incremental"
+  ],
+  "automaton": {
+    "cases": 1000,
+    "inconsistent": 156,
+    "new_forced_literals": 28156
+  },
+  "gauss": {
+    "cases": 1500,
+    "inconsistent": 680,
+    "assignments": 8435,
+    "rollbacks": 8352
+  }
+}

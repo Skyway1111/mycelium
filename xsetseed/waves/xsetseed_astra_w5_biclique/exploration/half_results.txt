@@ -1,0 +1,7 @@
+4 The problem is infeasible. (HiGHS Status 8: model_status is Infeasible; primal_status is None)
+5 The problem is infeasible. (HiGHS Status 8: model_status is Infeasible; primal_status is None)
+6 The problem is infeasible. (HiGHS Status 8: model_status is Infeasible; primal_status is None)
+7 The problem is infeasible. (HiGHS Status 8: model_status is Infeasible; primal_status is None)
+8 The problem is infeasible. (HiGHS Status 8: model_status is Infeasible; primal_status is None)
+9 The problem is infeasible. (HiGHS Status 8: model_status is Infeasible; primal_status is None)
+10 The problem is infeasible. (HiGHS Status 8: model_status is Infeasible; primal_status is None)

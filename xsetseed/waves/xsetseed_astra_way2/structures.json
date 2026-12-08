@@ -1,0 +1,182 @@
+[
+  {
+    "n": 12,
+    "chart": "raw",
+    "all_directions": true,
+    "rank_histogram": {
+      "12": 4095
+    },
+    "below_full": []
+  },
+  {
+    "n": 12,
+    "chart": "xL",
+    "all_directions": true,
+    "rank_histogram": {
+      "12": 4095
+    },
+    "below_full": []
+  },
+  {
+    "n": 12,
+    "chart": "xH",
+    "all_directions": true,
+    "rank_histogram": {
+      "12": 4095
+    },
+    "below_full": []
+  },
+  {
+    "n": 12,
+    "chart": "yL",
+    "all_directions": true,
+    "rank_histogram": {
+      "12": 4095
+    },
+    "below_full": []
+  },
+  {
+    "n": 16,
+    "chart": "raw",
+    "all_directions": false,
+    "rank_histogram": {
+      "16": 16
+    },
+    "below_full": []
+  },
+  {
+    "n": 16,
+    "chart": "xL",
+    "all_directions": false,
+    "rank_histogram": {
+      "16": 16
+    },
+    "below_full": []
+  },
+  {
+    "n": 16,
+    "chart": "xH",
+    "all_directions": false,
+    "rank_histogram": {
+      "16": 16
+    },
+    "below_full": []
+  },
+  {
+    "n": 16,
+    "chart": "yL",
+    "all_directions": false,
+    "rank_histogram": {
+      "16": 16
+    },
+    "below_full": []
+  },
+  {
+    "n": 20,
+    "chart": "raw",
+    "all_directions": false,
+    "rank_histogram": {
+      "20": 20
+    },
+    "below_full": []
+  },
+  {
+    "n": 20,
+    "chart": "xL",
+    "all_directions": false,
+    "rank_histogram": {
+      "20": 20
+    },
+    "below_full": []
+  },
+  {
+    "n": 20,
+    "chart": "xH",
+    "all_directions": false,
+    "rank_histogram": {
+      "20": 20
+    },
+    "below_full": []
+  },
+  {
+    "n": 20,
+    "chart": "yL",
+    "all_directions": false,
+    "rank_histogram": {
+      "20": 20
+    },
+    "below_full": []
+  },
+  {
+    "n": 24,
+    "chart": "raw",
+    "all_directions": false,
+    "rank_histogram": {
+      "24": 24
+    },
+    "below_full": []
+  },
+  {
+    "n": 24,
+    "chart": "xL",
+    "all_directions": false,
+    "rank_histogram": {
+      "24": 24
+    },
+    "below_full": []
+  },
+  {
+    "n": 24,
+    "chart": "xH",
+    "all_directions": false,
+    "rank_histogram": {
+      "24": 24
+    },
+    "below_full": []
+  },
+  {
+    "n": 24,
+    "chart": "yL",
+    "all_directions": false,
+    "rank_histogram": {
+      "24": 24
+    },
+    "below_full": []
+  },
+  {
+    "n": 64,
+    "chart": "raw",
+    "all_directions": false,
+    "rank_histogram": {
+      "64": 64
+    },
+    "below_full": []
+  },
+  {
+    "n": 64,
+    "chart": "xL",
+    "all_directions": false,
+    "rank_histogram": {
+      "64": 64
+    },
+    "below_full": []
+  },
+  {
+    "n": 64,
+    "chart": "xH",
+    "all_directions": false,
+    "rank_histogram": {
+      "64": 64
+    },
+    "below_full": []
+  },
+  {
+    "n": 64,
+    "chart": "yL",
+    "all_directions": false,
+    "rank_histogram": {
+      "64": 64
+    },
+    "below_full": []
+  }
+]

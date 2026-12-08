@@ -1,0 +1,1 @@
+largest=4008/4096 stride=1127

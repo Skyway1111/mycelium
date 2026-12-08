@@ -1,0 +1,4 @@
+{"n": 16, "density": "4593/16384", "balanced_hash_gap": "9/20", "correlation_upper": "51/100", "max_relevant_load": "191/125", "multiplicity_optimum": "1"}
+{"n": 20, "density": "143889/262144", "balanced_hash_gap": "9/20", "correlation_upper": "3/5", "max_relevant_load": "611/500", "multiplicity_optimum": "1"}
+{"n": 24, "density": "2454921/8388608", "balanced_hash_gap": "9/20", "correlation_upper": "7/25", "max_relevant_load": "1507/1000", "multiplicity_optimum": "1", "union_optimum": "1"}
+{"n": 28, "density": "33243931/67108864", "balanced_hash_gap": "9/20", "correlation_upper": "31/100", "max_relevant_load": "158/125", "multiplicity_optimum": "1", "union_optimum": "1"}

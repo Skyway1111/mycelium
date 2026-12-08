@@ -1,0 +1,21 @@
+{"n": 12, "k": 1, "t": 1, "bits": 12, "family": "regular", "shared": 0, "coarse": 4096, "word_products": 3848, "indexed": 4096, "exceptions": 0, "leaves": 3924, "solutions": 3}
+{"n": 13, "k": 1, "t": 2, "bits": 13, "family": "singular", "shared": 0, "coarse": 8192, "word_products": 7668, "indexed": 6187, "exceptions": 0, "leaves": 5905, "solutions": 1}
+{"n": 14, "k": 1, "t": 1, "bits": 14, "family": "regular", "shared": 0, "coarse": 12302, "word_products": 11917, "indexed": 12302, "exceptions": 0, "leaves": 6786, "solutions": 3}
+{"n": 15, "k": 1, "t": 2, "bits": 15, "family": "singular", "shared": 0, "coarse": 24680, "word_products": 23692, "indexed": 18449, "exceptions": 0, "leaves": 10146, "solutions": 2}
+{"n": 16, "k": 2, "t": 0, "bits": 16, "family": "regular", "shared": 0, "coarse": 65536, "word_products": 53076, "indexed": 65536, "exceptions": 0, "leaves": 65536, "solutions": 2}
+{"n": 17, "k": 2, "t": 1, "bits": 17, "family": "singular", "shared": 0, "coarse": 131072, "word_products": 107848, "indexed": 131072, "exceptions": 0, "leaves": 131072, "solutions": 2}
+{"n": 18, "k": 2, "t": 0, "bits": 18, "family": "regular", "shared": 0, "coarse": 262144, "word_products": 216148, "indexed": 262144, "exceptions": 0, "leaves": 262144, "solutions": 2}
+{"n": 19, "k": 2, "t": 1, "bits": 19, "family": "singular", "shared": 0, "coarse": 524288, "word_products": 432876, "indexed": 524288, "exceptions": 0, "leaves": 524288, "solutions": 1}
+{"n": 20, "k": 2, "t": 2, "bits": 20, "family": "regular", "shared": 0, "coarse": 1048576, "word_products": 870052, "indexed": 786588, "exceptions": 0, "leaves": 786588, "solutions": 1}
+{"n": 21, "k": 2, "t": 1, "bits": 21, "family": "singular", "shared": 0, "coarse": 2097152, "word_products": 1738064, "indexed": 2097152, "exceptions": 0, "leaves": 2097152, "solutions": 2}
+{"n": 22, "k": 2, "t": 2, "bits": 22, "family": "regular", "shared": 0, "coarse": 4194304, "word_products": 3473920, "indexed": 3147703, "exceptions": 0, "leaves": 3147703, "solutions": 1}
+{"n": 23, "k": 2, "t": 1, "bits": 23, "family": "singular", "shared": 0, "coarse": 8388608, "word_products": 6946948, "indexed": 8388608, "exceptions": 0, "leaves": 5560432, "solutions": 2}
+{"n": 24, "k": 2, "t": 2, "bits": 24, "family": "regular", "shared": 0, "coarse": 16777216, "word_products": 13883112, "indexed": 12581977, "exceptions": 0, "leaves": 8342137, "solutions": 2}
+{"n": 25, "k": 3, "t": 0, "bits": 25, "family": "singular", "shared": 0, "coarse": 33554432, "word_products": 22047904, "indexed": 33554432, "exceptions": 0, "leaves": 33554432, "solutions": 1}
+{"n": 26, "k": 3, "t": 1, "bits": 26, "family": "regular", "shared": 0, "coarse": 67108864, "word_products": 44029640, "indexed": 67108864, "exceptions": 0, "leaves": 67108864, "solutions": 2}
+{"n": 27, "k": 3, "t": 2, "bits": 27, "family": "singular", "shared": 0, "coarse": 134217728, "word_products": 88074800, "indexed": 100661948, "exceptions": 0, "leaves": 100661948, "solutions": 1}
+{"n": 28, "k": 3, "t": 1, "bits": 28, "family": "regular", "shared": 0, "coarse": 268435456, "word_products": 176101984, "indexed": 268435456, "exceptions": 0, "leaves": 181817291, "solutions": 4}
+{"n":64,"k":5,"t":5,"bits":19,"family":"regular","shared":0,"coarse":6878,"word_products":6829,"indexed":2430,"exceptions":0,"leaves":308,"solutions":1}
+{"n":64,"k":7,"t":3,"bits":19,"family":"singular","shared":0,"coarse":295166,"word_products":72643,"indexed":175653,"exceptions":0,"leaves":33784,"solutions":1}
+{"n":64,"k":8,"t":2,"bits":19,"family":"regular","shared":0,"coarse":524288,"word_products":16384,"indexed":392963,"exceptions":0,"leaves":267668,"solutions":1}
+{"n":64,"k":5,"t":5,"bits":19,"family":"overlap","shared":5,"coarse":211,"word_products":211,"indexed":83,"exceptions":0,"leaves":192,"solutions":1}

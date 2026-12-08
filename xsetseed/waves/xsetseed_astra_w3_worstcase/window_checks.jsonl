@@ -1,0 +1,17 @@
+{"n":12,"tau":2176,"start":0,"points":4096,"L":300,"Z":0,"projected":0,"witness_D":0}
+{"n":13,"tau":5120,"start":0,"points":8192,"L":1527,"Z":0,"projected":0,"witness_D":0}
+{"n":14,"tau":64,"start":0,"points":16384,"L":1155,"Z":0,"projected":0,"witness_D":0}
+{"n":15,"tau":528,"start":0,"points":32768,"L":1150,"Z":0,"projected":0,"witness_D":0}
+{"n":16,"tau":4096,"start":0,"points":65536,"L":2743,"Z":0,"projected":0,"witness_D":0}
+{"n":17,"tau":16640,"start":0,"points":131072,"L":5064,"Z":0,"projected":0,"witness_D":0}
+{"n":18,"tau":20480,"start":0,"points":262144,"L":10000,"Z":0,"projected":0,"witness_D":0}
+{"n":19,"tau":262656,"start":0,"points":524288,"L":12110,"Z":0,"projected":0,"witness_D":0}
+{"n":20,"tau":163840,"start":0,"points":1048576,"L":24531,"Z":0,"projected":0,"witness_D":0}
+{"n":21,"tau":8192,"start":0,"points":2097152,"L":32207,"Z":0,"projected":0,"witness_D":0}
+{"n":22,"tau":8200,"start":0,"points":4194304,"L":30173,"Z":0,"projected":0,"witness_D":0}
+{"n":23,"tau":266240,"start":0,"points":8388608,"L":83721,"Z":0,"projected":0,"witness_D":0}
+{"n":24,"tau":2621440,"start":0,"points":16777216,"L":213554,"Z":0,"projected":0,"witness_D":0}
+{"n":25,"tau":393216,"start":0,"points":33554432,"L":222907,"Z":0,"projected":0,"witness_D":0}
+{"n":26,"tau":33685504,"start":0,"points":67108864,"L":821348,"Z":0,"projected":0,"witness_D":0}
+{"n":27,"tau":2129920,"start":0,"points":134217728,"L":463114,"Z":0,"projected":0,"witness_D":0}
+{"n":28,"tau":9437184,"start":0,"points":268435456,"L":1135325,"Z":0,"projected":0,"witness_D":0}

@@ -1,0 +1,5 @@
+#!/bin/bash
+set -eu
+ncu="$PWD/tmp/prof/opt/nvidia/nsight-compute/2026.4.0"
+metrics='gpu__time_duration.sum,sm__cycles_elapsed.avg,sm__throughput.avg.pct_of_peak_sustained_elapsed,sm__issue_active.avg.pct_of_peak_sustained_elapsed,sm__pipe_alu_cycles_active.avg.pct_of_peak_sustained_elapsed,sm__pipe_fma_cycles_active.avg.pct_of_peak_sustained_elapsed,sm__inst_executed_pipe_alu.sum,sm__inst_executed_pipe_fma.sum,sm__inst_executed_pipe_xu.sum,sm__inst_executed.sum,sm__warps_active.avg.pct_of_peak_sustained_elapsed,dram__throughput.avg.pct_of_peak_sustained_elapsed,smsp__warp_issue_stalled_short_scoreboard_per_warp_active.pct,smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct,smsp__warp_issue_stalled_wait_per_warp_active.pct'
+sudo -n env TMPDIR="$PWD/tmp" XDG_DATA_HOME="$PWD/tmp" XDG_CONFIG_HOME="$PWD/tmp" "$ncu/ncu" --section-folder "$ncu/sections" --clock-control none --cache-control none --launch-skip 1 --launch-count 1 --metrics "$metrics" --csv ./gpu "${1:-C6645}" 36 123 "${2:-256}" 32 1 0 0

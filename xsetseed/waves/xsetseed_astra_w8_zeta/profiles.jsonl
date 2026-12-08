@@ -1,0 +1,13 @@
+{"n":12,"k":2,"clipped":0,"K1":349,"K2":1759,"G":2292,"entries":742,"pair_oracles":5,"pairs":4096,"verified_points":2072,"solutions":2}
+{"n":13,"k":2,"clipped":0,"K1":5851,"K2":1995,"G":5329,"entries":1078,"pair_oracles":9,"pairs":8192,"verified_points":5300,"solutions":0}
+{"n":14,"k":2,"clipped":0,"K1":14279,"K2":5805,"G":15354,"entries":1168,"pair_oracles":17,"pairs":16384,"verified_points":5555,"solutions":3}
+{"n":15,"k":3,"clipped":0,"K1":18277,"K2":1863,"G":26197,"entries":34480,"pair_oracles":17,"pairs":16384,"verified_points":26238,"solutions":1}
+{"n":16,"k":3,"clipped":1,"K1":46707,"K2":46313,"G":11737,"entries":11680,"pair_oracles":66,"pairs":65536,"verified_points":32683,"solutions":0}
+{"n":17,"k":3,"clipped":0,"K1":21693,"K2":37399,"G":26642,"entries":34480,"pair_oracles":66,"pairs":65536,"verified_points":71948,"solutions":1}
+{"n":18,"k":3,"clipped":1,"K1":24003,"K2":111673,"G":52434,"entries":11680,"pair_oracles":263,"pairs":262144,"verified_points":134059,"solutions":1}
+{"n":19,"k":3,"clipped":0,"K1":47533,"K2":497625,"G":269489,"entries":29752,"pair_oracles":263,"pairs":262144,"verified_points":170652,"solutions":1}
+{"n":20,"k":3,"clipped":0,"K1":501313,"K2":715083,"G":232476,"entries":40624,"pair_oracles":500,"pairs":1048576,"verified_points":276462,"solutions":2}
+{"n":21,"k":4,"clipped":1,"K1":728467,"K2":1238831,"G":102786,"entries":344800,"pair_oracles":500,"pairs":1048576,"verified_points":1026142,"solutions":1}
+{"n":22,"k":4,"clipped":0,"K1":611997,"K2":1454503,"G":1230886,"entries":1416544,"pair_oracles":500,"pairs":4194304,"verified_points":2072852,"solutions":0}
+{"n":23,"k":4,"clipped":1,"K1":6924751,"K2":1492899,"G":3063226,"entries":349360,"pair_oracles":500,"pairs":4194304,"verified_points":819798,"solutions":0}
+{"n":24,"k":4,"clipped":0,"K1":312995,"K2":12919899,"G":8636444,"entries":1416544,"pair_oracles":500,"pairs":16777216,"verified_points":4808079,"solutions":3}

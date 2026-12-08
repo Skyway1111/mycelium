@@ -1,0 +1,13 @@
+{"n": 12, "mask": 1610, "signed_sum": -300, "peak": 0.0732421875, "occupied": 2604}
+{"n": 13, "mask": 3086, "signed_sum": -360, "peak": 0.0439453125, "occupied": 5177}
+{"n": 14, "mask": 7707, "signed_sum": -500, "peak": 0.030517578125, "occupied": 10434}
+{"n": 15, "mask": 22962, "signed_sum": 724, "peak": 0.0220947265625, "occupied": 20778}
+{"n": 16, "mask": 2564, "signed_sum": -1164, "peak": 0.01776123046875, "occupied": 41435}
+{"n": 17, "mask": 98939, "signed_sum": 1860, "peak": 0.014190673828125, "occupied": 82792}
+{"n": 18, "mask": 168795, "signed_sum": -2588, "peak": 0.0098724365234375, "occupied": 165967}
+{"n": 19, "mask": 231213, "signed_sum": 3396, "peak": 0.00647735595703125, "occupied": 331396}
+{"n": 20, "mask": 558539, "signed_sum": -5128, "peak": 0.00489044189453125, "occupied": 663044}
+{"n": 21, "mask": 1327517, "signed_sum": 7784, "peak": 0.003711700439453125, "occupied": 1325477}
+{"n": 22, "mask": 3297861, "signed_sum": 11220, "peak": 0.0026750564575195312, "occupied": 2651294}
+{"n": 23, "mask": 2026638, "signed_sum": -16428, "peak": 0.0019583702087402344, "occupied": 5304576}
+{"n": 24, "mask": 12653400, "signed_sum": -23164, "peak": 0.0013806819915771484, "occupied": 10605043}

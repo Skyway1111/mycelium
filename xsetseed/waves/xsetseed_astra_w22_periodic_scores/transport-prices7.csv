@@ -1,0 +1,4 @@
+width,s,t,multiplicity,labels,edges,gain_microbits_floor,cut_microbits_ceil
+7,0,0,32,64,1666,14022,1235088
+7,16,16,32,64,2344,246,781573
+7,16,48,32,64,2472,52,441472

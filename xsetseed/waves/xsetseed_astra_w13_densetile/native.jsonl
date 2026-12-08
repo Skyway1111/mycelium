@@ -1,0 +1,20 @@
+{"bases": 0, "cut": 15, "entries": 65552, "extreme": false, "graph": 65, "method": "forward", "n": 64, "oracle": 1048576, "oracle_raw": 0, "pH": 15, "pL": 15, "planted": true, "queries": 4194304, "rank": 14, "raw": 0, "seeds": 1, "variant": 0, "visits": 262}
+{"bases": 1, "dH": 15, "dL": 10, "edge": null, "entries": 24576, "graph": 1, "method": "high", "n": 64, "optimal": false, "oracle": 1024, "oracle_raw": 33554432, "planted": true, "queries": 768, "rank": 15, "raw": 4, "seeds": 1, "unrestricted": false, "variant": 0, "visits": 2}
+{"bases": 0, "cut": 14, "entries": 65552, "extreme": false, "graph": 80, "method": "forward", "n": 64, "oracle": 1048576, "oracle_raw": 0, "pH": 16, "pL": 14, "planted": true, "queries": 8388608, "rank": 15, "raw": 0, "seeds": 1, "variant": 1, "visits": 176}
+{"bases": 1, "dH": 10, "dL": 15, "edge": null, "entries": 32768, "graph": 1, "method": "high", "n": 64, "optimal": false, "oracle": 1024, "oracle_raw": 33554432, "planted": true, "queries": 432, "rank": 15, "raw": 46, "seeds": 1, "unrestricted": false, "variant": 1, "visits": 11}
+{"bases": 1, "dH": 15, "dL": 10, "edge": "+W", "entries": 32768, "graph": 1, "method": "high", "n": 64, "optimal": false, "oracle": 1024, "oracle_raw": 33554432, "planted": false, "queries": 1024, "rank": 15, "raw": 1, "seeds": 0, "unrestricted": false, "variant": 2, "visits": 1}
+{"bases": 1, "dH": 10, "dL": 15, "edge": "-W", "entries": 24576, "graph": 1, "method": "high", "n": 64, "optimal": false, "oracle": 1024, "oracle_raw": 33554432, "planted": false, "queries": 1024, "rank": 15, "raw": 4, "seeds": 0, "unrestricted": false, "variant": 3, "visits": 3}
+{"bases": 1, "dH": 15, "dL": 10, "edge": "+W+1", "entries": 24576, "graph": 0, "method": "high", "n": 64, "optimal": false, "oracle": 1024, "oracle_raw": 33554432, "planted": false, "queries": 576, "rank": 15, "raw": 0, "seeds": 0, "unrestricted": false, "variant": 4, "visits": 0}
+{"bases": 1, "dH": 10, "dL": 15, "edge": "-W-1", "entries": 32768, "graph": 0, "method": "high", "n": 64, "optimal": false, "oracle": 1024, "oracle_raw": 33554432, "planted": false, "queries": 768, "rank": 15, "raw": 0, "seeds": 0, "unrestricted": false, "variant": 5, "visits": 0}
+{"R": 40, "interval": 1, "k": 10, "last_hit": 610540, "method": "tile", "n": 64, "origin": "planted", "pairs": 1048576, "seeds": 1, "tries": 18, "variant": 0}
+{"R": 40, "interval": 0, "k": 10, "last_hit": 0, "method": "tile", "n": 64, "origin": "uniform", "pairs": 1048576, "seeds": 0, "tries": 18, "variant": 0}
+{"R": 40, "interval": 1, "k": 10, "last_hit": 857282, "method": "tile", "n": 64, "origin": "planted", "pairs": 1048576, "seeds": 1, "tries": 19, "variant": 1}
+{"R": 40, "interval": 0, "k": 10, "last_hit": 0, "method": "tile", "n": 64, "origin": "uniform", "pairs": 1048576, "seeds": 0, "tries": 19, "variant": 1}
+{"R": 40, "interval": 1, "k": 10, "last_hit": 705155, "method": "tile", "n": 64, "origin": "planted", "pairs": 1048576, "seeds": 1, "tries": 22, "variant": 2}
+{"R": 40, "interval": 0, "k": 10, "last_hit": 0, "method": "tile", "n": 64, "origin": "uniform", "pairs": 1048576, "seeds": 0, "tries": 22, "variant": 2}
+{"R": 44, "interval": 1, "k": 11, "last_hit": 3215243, "method": "tile", "n": 64, "origin": "planted", "pairs": 4194304, "seeds": 1, "tries": 16, "variant": 0}
+{"R": 44, "interval": 0, "k": 11, "last_hit": 0, "method": "tile", "n": 64, "origin": "uniform", "pairs": 4194304, "seeds": 0, "tries": 16, "variant": 0}
+{"R": 44, "interval": 1, "k": 11, "last_hit": 940022, "method": "tile", "n": 64, "origin": "planted", "pairs": 4194304, "seeds": 1, "tries": 22, "variant": 1}
+{"R": 44, "interval": 0, "k": 11, "last_hit": 0, "method": "tile", "n": 64, "origin": "uniform", "pairs": 4194304, "seeds": 0, "tries": 22, "variant": 1}
+{"R": 44, "interval": 1, "k": 11, "last_hit": 3229284, "method": "tile", "n": 64, "origin": "planted", "pairs": 4194304, "seeds": 1, "tries": 2, "variant": 2}
+{"R": 44, "interval": 0, "k": 11, "last_hit": 0, "method": "tile", "n": 64, "origin": "uniform", "pairs": 4194304, "seeds": 0, "tries": 2, "variant": 2}

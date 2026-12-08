@@ -1,0 +1,6 @@
+endpoint optimality equalities 4088 exact rational renewal checks 18
+signed-offset Euclidean rectangle counts 12096
+physical chart and occupied quotient comparisons 640
+native normalized quadrant nonzero counts (each out of 1024) 278 284 153 137
+cyclic half-word windows 670 full crossed-minor ranks 262
+raw parent vertices covered exactly once by XOR pins 16128

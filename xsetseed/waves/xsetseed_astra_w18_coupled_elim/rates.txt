@@ -1,0 +1,18 @@
+B common-depth adaptive-depth (lower endpoints, interval width 1e-10)
+3 0.3115739155 0.3067437799
+4 0.3212377705 0.3198000686
+5 0.3249576174 0.3242802346
+6 0.3269276189 0.3265352966
+10 0.3300328066 0.3299303287
+64 0.3328958392 0.3328940664
+lower-boundary slope 0.3062688941 upper-boundary slope 0.3865124400
+original saddle (e/T= 0 ) 0.4581481276
+original saddle (e/T= 19/2 ) 0.5468171445
+original saddle first-multiplier cutoff 9.7370284461
+chain e/T 34 exponent 0.4372176026
+chain e/T 71/2 exponent 0.5491860772
+chain arbitrary top-bit cutoff 35.5778869601
+chain simple envelope at a free top half 0.4929129953
+saddle free top 32.25T and bottom .15T 0.5476531384
+folded half plus 5T 0.4586798315
+saddle dimension/T 20.0949419654

@@ -1,0 +1,6 @@
+model,L,s,t,n,g,oracle_bits,chart,passes,postings,probes,lifts,solutions
+base,0,0,0,12,0,12,regular,1,0,0,391,1
+transport,7,16,48,15,0,15,empty,1,0,1417,895,4
+higher,0,0,0,15,0,15,regular,1,0,1571,1380,2
+score,8,32,96,18,0,18,overlap,1,0,6086,3131,9
+higher,0,0,0,18,0,18,regular,1,0,6132,2281,1

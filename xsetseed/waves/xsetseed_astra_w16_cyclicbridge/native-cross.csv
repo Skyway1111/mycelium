@@ -1,0 +1,4 @@
+n,mode,low_left,width,seeds_checked,left_probes,right_postings,visits,answers
+64,0,15,9,65536,65536,131072,506,1
+64,1,15,9,65536,65536,122880,479,0
+64,2,15,9,65536,65536,32768,508,1

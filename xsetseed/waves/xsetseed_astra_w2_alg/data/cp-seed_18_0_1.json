@@ -1,0 +1,1 @@
+{"wall": 10.839608356996905, "solutions": [83768, 176634, 195113], "complete": true, "status": "OPTIMAL", "branches": 266077, "conflicts": 262140, "lp_iterations": 0, "integer_propagations": 30937777, "elapsed": 10.975232286000391, "engine": "cp-seed", "n": 18, "trial": 0, "rounds": 1, "cap": 30, "oracle": [83768, 176634, 195113]}

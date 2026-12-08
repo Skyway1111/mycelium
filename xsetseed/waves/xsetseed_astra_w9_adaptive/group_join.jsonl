@@ -1,0 +1,7 @@
+{"test": "carry", "bits": 9, "suffix_entries": 4859, "pairs": 20900}
+{"test": "carry", "bits": 10, "suffix_entries": 10714, "pairs": 57532}
+{"test": "carry", "bits": 11, "suffix_entries": 23494, "pairs": 145719}
+{"test": "mod15", "bits": 7, "suffix_entries": 1022, "split_blocks": 128, "pairs": 32648}
+{"test": "mod15", "bits": 10, "suffix_entries": 10094, "split_blocks": 1024, "pairs": 15053}
+{"test": "mod15", "bits": 13, "suffix_entries": 84536, "split_blocks": 8192, "pairs": 6209}
+{"test": "mod15", "bits": 16, "suffix_entries": 678492, "split_blocks": 49060, "pairs": 2644}

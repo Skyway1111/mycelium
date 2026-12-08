@@ -1,0 +1,4 @@
+mode,native_bmma,native_imma_u8,native_popc,lop3
+2,0,2,0,12
+1,0,8,0,30
+0,0,8,0,24

@@ -1,0 +1,1 @@
+{"wall": 15.641105011993204, "solutions": [2256], "complete": true, "status": "unsat", "checks": [{"sat conflicts": 51433, "sat decisions": 90838}, {"sat conflicts": 162245, "sat decisions": 248592}], "elapsed": 15.661405818013009, "engine": "z3", "n": 16, "trial": 1, "rounds": 2, "cap": 50, "oracle": [2256]}

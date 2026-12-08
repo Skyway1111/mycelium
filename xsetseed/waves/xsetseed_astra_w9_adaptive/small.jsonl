@@ -1,0 +1,13 @@
+{"n":12,"k":2,"shared":0,"tiles":256,"records":34897,"tests":37063,"pairs":2688,"solutions":2}
+{"n":13,"k":2,"shared":0,"tiles":512,"records":69856,"tests":78197,"pairs":5079,"solutions":1}
+{"n":14,"k":2,"shared":0,"tiles":1024,"records":134264,"tests":158903,"pairs":6281,"solutions":2}
+{"n":15,"k":3,"shared":1,"tiles":1024,"records":314496,"tests":333167,"pairs":12773,"solutions":2}
+{"n":16,"k":3,"shared":0,"tiles":1024,"records":865834,"tests":612867,"pairs":33236,"solutions":2}
+{"n":17,"k":3,"shared":1,"tiles":4096,"records":1180322,"tests":1399579,"pairs":37265,"solutions":1}
+{"n":18,"k":3,"shared":0,"tiles":4096,"records":3935377,"tests":2789955,"pairs":139869,"solutions":1}
+{"n":19,"k":3,"shared":1,"tiles":16384,"records":4954975,"tests":5666149,"pairs":84547,"solutions":1}
+{"n":20,"k":3,"shared":0,"tiles":16384,"records":15682587,"tests":11498303,"pairs":338096,"solutions":1}
+{"n":21,"k":4,"shared":1,"tiles":16384,"records":26189168,"tests":21996922,"pairs":516363,"solutions":1}
+{"n":22,"k":4,"shared":0,"tiles":16384,"records":73648829,"tests":45574146,"pairs":2161171,"solutions":0}
+{"n":23,"k":4,"shared":1,"tiles":65536,"records":122318954,"tests":92329234,"pairs":1009708,"solutions":0}
+{"n":24,"k":4,"shared":0,"tiles":65536,"records":335014986,"tests":185183329,"pairs":5041830,"solutions":2}

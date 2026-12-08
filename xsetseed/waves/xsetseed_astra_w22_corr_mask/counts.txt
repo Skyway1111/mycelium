@@ -1,0 +1,14 @@
+k  mask_pairs  distinct_pairs_summed
+1 4 14
+2 16 184
+3 64 2360
+4 256 29968
+5 1024 378944
+6 4096 4783168
+triple 1 16 60
+triple 2 256 3544
+triple 3 4096 208608
+restored D-D growth lies in (3.73817830350, 3.73817830351)
+exact odd-multiplier energy identities 72
+literal union-of-witness rectangle bounds 65025
+translated bit faces 4096 pair-dependent modular translation checks 180

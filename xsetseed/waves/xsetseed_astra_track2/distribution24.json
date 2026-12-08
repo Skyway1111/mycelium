@@ -1,0 +1,62 @@
+{
+ "n": 24,
+ "sample": 16777216,
+ "fields": {
+  "dy": {
+   "support": 15582,
+   "max_frequency": 22330,
+   "entropy": 12.921297143572207,
+   "ordered_distinct_collisions": 61394875682
+  },
+  "xy": {
+   "support": 4203162,
+   "max_frequency": 836,
+   "entropy": 21.41909500072936,
+   "ordered_distinct_collisions": 154839616
+  },
+  "dw": {
+   "support": 7783998,
+   "max_frequency": 278,
+   "entropy": 22.48554216393531,
+   "ordered_distinct_collisions": 54933994
+  },
+  "xx": {
+   "support": 10548947,
+   "max_frequency": 23,
+   "entropy": 23.162546532888168,
+   "ordered_distinct_collisions": 17079436
+  }
+ },
+ "joins": {
+  "dw": {
+   "support": 10237947,
+   "max_frequency": 278,
+   "entropy": 22.92282241649486,
+   "ordered_distinct_collisions": 39956894
+  },
+  "xx": {
+   "support": 16627257,
+   "max_frequency": 23,
+   "entropy": 23.98190556518667,
+   "ordered_distinct_collisions": 311132
+  },
+  "syndrome": {
+   "support": 16775451,
+   "max_frequency": 2,
+   "entropy": 23.999789595603943,
+   "ordered_distinct_collisions": 3530
+  }
+ },
+ "answers": [
+  2897694,
+  9349600
+ ],
+ "dw_low_support": [
+  524288,
+  1048395,
+  2078401,
+  3841306,
+  5980950,
+  7783998
+ ]
+}

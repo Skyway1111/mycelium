@@ -1,0 +1,18 @@
+1-or-2 L1 lambda and sharp saving 1.4753306637 0.0514994485
+block 12 averaged upper fraction 51557778074549299/562949953421312 saving 0.06945115
+block 14 averaged upper fraction 3474289837447781883/18014398509481984 saving 0.07029322
+block 16 averaged upper fraction 14632850122807911207/36028797018963968 saving 0.07092250
+block 18 averaged upper fraction 61629339782330989405/72057594037927936 saving 0.07141272
+block 20 averaged upper fraction 259565887839038927901/144115188075855872 saving 0.07180465
+block 24 averaged upper fraction 73669382014754368472967/9223372036854775808 saving 0.07239265
+optimal arbitrary-split saving in 0.07239265 0.11405933
+paired, all K2 block cutoff K1 and joint 32.7299628873 96.7299628873
+strongest cutoff from first-tilt substitution alone, upper 32.85432012
+XOR-pinned affine chart every K1 and K2, fixed-chart upper joint, rate, H exponent 118.0949419654 11.02301238 0.54854662
+paired point free K1, rate, H exponent 32729/1000 11.15209451 0.55497023
+d/T, target/T 20.0949419654 11.1526927908
+folded all K2 K1, rate, H exponent, approached joint 193/20 11.10685734 0.55271906 73.7160709235
+balanced folded e1=e2, rate, H exponent, approached joint 36 11.09494197 0.55212611 72.0577508253
+paired every K1 E, short, direct count, sparse digit, rate/H, approached E 43 11.11741295 11.09494197 8.60337203 0.55324435 43.1554136703
+45T in the short-run split: z upper, required lift lower 4.06518906 14.8118710678
+coset log inflation, g, rate, approached optimum at g 0.2715533031 23/2 55.62286299 11.5710828899 55.57108289

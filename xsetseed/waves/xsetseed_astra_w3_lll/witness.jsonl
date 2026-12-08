@@ -1,0 +1,7 @@
+{"k":4,"anchor_pairs":1048576,"completions_per_anchor":16,"interval_witnesses":0,"support_witnesses":0,"interval_pairs":0,"support_pairs":0,"exact_pairs":0}
+{"k":5,"anchor_pairs":1048576,"completions_per_anchor":32,"interval_witnesses":3,"support_witnesses":3,"interval_pairs":2,"support_pairs":2,"exact_pairs":0}
+{"k":6,"anchor_pairs":1048576,"completions_per_anchor":64,"interval_witnesses":15,"support_witnesses":7,"interval_pairs":6,"support_pairs":5,"exact_pairs":0}
+{"k":7,"anchor_pairs":1048576,"completions_per_anchor":128,"interval_witnesses":72,"support_witnesses":36,"interval_pairs":30,"support_pairs":16,"exact_pairs":0}
+{"k":8,"anchor_pairs":1048576,"completions_per_anchor":256,"interval_witnesses":262,"support_witnesses":156,"interval_pairs":112,"support_pairs":64,"exact_pairs":0}
+{"k":9,"anchor_pairs":1048576,"completions_per_anchor":512,"interval_witnesses":1064,"support_witnesses":654,"interval_pairs":453,"support_pairs":277,"exact_pairs":0}
+{"k":10,"anchor_pairs":1048576,"completions_per_anchor":1024,"interval_witnesses":3980,"support_witnesses":2379,"interval_pairs":1654,"support_pairs":971,"exact_pairs":0}

@@ -1,0 +1,4 @@
+{"n":16,"p":14,"q":6,"kL":2,"kR":3,"long_keys":4096,"short_keys":16,"edges":18372,"components":1,"best_binary_parity_monochrome_rows":1034,"best_nonempty_window_start":0,"window_length":1,"window_memberships":7158,"window_score":4.66334}
+{"n":20,"p":16,"q":7,"kL":2,"kR":3,"long_keys":16384,"short_keys":16,"edges":143889,"components":1,"best_binary_parity_monochrome_rows":5872,"best_nonempty_window_start":0,"window_length":1,"window_memberships":26896,"window_score":3.63112}
+{"n":24,"p":20,"q":9,"kL":2,"kR":3,"long_keys":262144,"short_keys":64,"edges":4909842,"components":1,"best_binary_parity_monochrome_rows":128,"best_nonempty_window_start":0,"window_length":1,"window_memberships":524288,"window_score":8}
+{"n":28,"p":23,"q":10,"kL":3,"kR":4,"long_keys":1048576,"short_keys":64,"edges":33243931,"components":1,"best_binary_parity_monochrome_rows":0,"best_nonempty_window_start":0,"window_length":1,"window_memberships":2097152,"window_score":8}

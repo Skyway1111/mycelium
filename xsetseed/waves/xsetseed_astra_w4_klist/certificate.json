@@ -1,0 +1,11 @@
+{
+  "transition_inequalities": 60,
+  "rho": "29916572292198641/8916210124528647",
+  "p": 0.7109375,
+  "q": 0.2890625,
+  "s": 0.15625,
+  "one_coarse_class_rate": 0.8275691196284386,
+  "lower_bits_threshold_for_113_over_128": 0.6556941196284387,
+  "lower_bits_threshold_for_55_over_64": 0.6791316196284387,
+  "rank_n_cut_mean": 1
+}

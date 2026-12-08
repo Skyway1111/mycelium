@@ -1,0 +1,5 @@
+merged transition inequalities 9792
+4-column discount 0.0078333017 merged discount 0.0585264839
+window cutoff (4-column) 28.2548958135
+window cutoff (merged) 28.2865790524
+complete maximum-window rank checks 1693

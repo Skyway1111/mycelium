@@ -1,0 +1,158 @@
+[
+ {
+  "command": [
+   "./group_solve",
+   "12",
+   "2",
+   "0xcb8",
+   "input12_dense.txt",
+   "0xfff",
+   "0x1ad",
+   "verify"
+  ],
+  "result": "groups 3372 max_dimension 1 seconds 7.2171e-05 solutions 4d 1ad"
+ },
+ {
+  "command": [
+   "./group_solve",
+   "12",
+   "2",
+   "0x164",
+   "input12_singular.txt",
+   "0xfff",
+   "0x1ad",
+   "verify"
+  ],
+  "result": "groups 3372 max_dimension 1 seconds 6.5461e-05 solutions 1ad"
+ },
+ {
+  "command": [
+   "./group_solve",
+   "12",
+   "2",
+   "0xb32",
+   "input12_both_deficient.txt",
+   "0xfff",
+   "0x1ad",
+   "verify"
+  ],
+  "result": "groups 3372 max_dimension 1 seconds 5.2351e-05 solutions 1ad 459 512 e14"
+ },
+ {
+  "command": [
+   "./group_solve",
+   "16",
+   "2",
+   "0x816f",
+   "input16_dense.txt",
+   "0xffff",
+   "0xe737",
+   "verify"
+  ],
+  "result": "groups 27824 max_dimension 2 seconds 0.000607402 solutions 8931 b5df e737"
+ },
+ {
+  "command": [
+   "./group_solve",
+   "16",
+   "2",
+   "0x52e5",
+   "input16_singular.txt",
+   "0xffff",
+   "0xe737",
+   "verify"
+  ],
+  "result": "groups 27824 max_dimension 2 seconds 0.000605352 solutions 3c1 883e e737 e972"
+ },
+ {
+  "command": [
+   "./group_solve",
+   "16",
+   "2",
+   "0x1547",
+   "input16_both_deficient.txt",
+   "0xffff",
+   "0xe737",
+   "verify"
+  ],
+  "result": "groups 27824 max_dimension 2 seconds 0.000602222 solutions a6db e737"
+ },
+ {
+  "command": [
+   "./group_solve",
+   "20",
+   "3",
+   "0x8df01",
+   "input20_dense.txt",
+   "0xfffff",
+   "0x36628",
+   "verify"
+  ],
+  "result": "groups 926896 max_dimension 1 seconds 0.0135789 solutions 36628 d553e"
+ },
+ {
+  "command": [
+   "./group_solve",
+   "20",
+   "3",
+   "0x217d",
+   "input20_singular.txt",
+   "0xfffff",
+   "0x36628",
+   "verify"
+  ],
+  "result": "groups 926896 max_dimension 1 seconds 0.0137919 solutions 36628"
+ },
+ {
+  "command": [
+   "./group_solve",
+   "20",
+   "3",
+   "0xbef53",
+   "input20_both_deficient.txt",
+   "0xfffff",
+   "0x36628",
+   "verify"
+  ],
+  "result": "groups 926896 max_dimension 1 seconds 0.0138651 solutions 36628"
+ },
+ {
+  "command": [
+   "./group_solve",
+   "64",
+   "5",
+   "0xc98b1beefd435089",
+   "input64_dense.txt",
+   "0xf8300183ec00e00f",
+   "0x166a719f9ad24f29",
+   "verify"
+  ],
+  "result": "groups 3866624 max_dimension 2 seconds 0.0785705 solutions 166a719f9ad24f29"
+ },
+ {
+  "command": [
+   "./group_solve",
+   "64",
+   "5",
+   "0x63d4578d5fcab6fe",
+   "input64_singular.txt",
+   "0xf8300183ec00e00f",
+   "0x166a719f9ad24f29",
+   "verify"
+  ],
+  "result": "groups 3866624 max_dimension 2 seconds 0.0785677 solutions 166a719f9ad24f29"
+ },
+ {
+  "command": [
+   "./group_solve",
+   "64",
+   "5",
+   "0xcd8c01af93324515",
+   "input64_both_deficient.txt",
+   "0xf8300183ec00e00f",
+   "0x166a719f9ad24f29",
+   "verify"
+  ],
+  "result": "groups 3866624 max_dimension 2 seconds 0.078526 solutions 166a719f9ad24f29"
+ }
+]

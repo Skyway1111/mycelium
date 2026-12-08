@@ -1,0 +1,14 @@
+{"n": 8, "trial": 0, "f": 1, "k": 4, "eta": 2, "sols": [194], "reference": [194], "checks": 64, "classes": 208, "types": 60, "histogram": [0, 160, 48], "base_start": 0, "base_stop": 128}
+{"n": 8, "trial": 1, "f": 1, "k": 4, "eta": 0, "sols": [144], "reference": [144], "checks": 208, "classes": 208, "types": 60, "histogram": [0, 160, 48], "base_start": 0, "base_stop": 128}
+{"n": 10, "trial": 0, "f": 1, "k": 5, "eta": 0, "sols": [220], "reference": [220], "checks": 864, "classes": 864, "types": 80, "histogram": [0, 704, 160], "base_start": 0, "base_stop": 512}
+{"n": 10, "trial": 1, "f": 1, "k": 5, "eta": 0, "sols": [231], "reference": [231], "checks": 864, "classes": 864, "types": 80, "histogram": [0, 704, 160], "base_start": 0, "base_stop": 512}
+{"n": 12, "trial": 0, "f": 1, "k": 6, "eta": 2, "sols": [3552], "reference": [3552], "checks": 1002, "classes": 3392, "types": 200, "histogram": [0, 2688, 704], "base_start": 0, "base_stop": 2048}
+{"n": 12, "trial": 1, "f": 1, "k": 6, "eta": 1, "sols": [624, 2956], "reference": [624, 2956], "checks": 2028, "classes": 3392, "types": 200, "histogram": [0, 2688, 704], "base_start": 0, "base_stop": 2048}
+{"n": 14, "trial": 0, "f": 1, "k": 7, "eta": 0, "sols": [1077, 10157], "reference": [1077, 10157], "checks": 10880, "classes": 10880, "types": 240, "histogram": [0, 5376, 5504], "base_start": 0, "base_stop": 8192}
+{"n": 14, "trial": 1, "f": 1, "k": 7, "eta": 0, "sols": [2365], "reference": [2365], "checks": 10880, "classes": 10880, "types": 240, "histogram": [0, 5376, 5504], "base_start": 0, "base_stop": 8192}
+{"n": 16, "trial": 0, "f": 1, "k": 8, "eta": 0, "sols": [12887, 17681, 45505], "reference": [12887, 17681, 45505], "checks": 38144, "classes": 38144, "types": 260, "histogram": [0, 10752, 27392], "base_start": 0, "base_stop": 32768}
+{"n": 16, "trial": 1, "f": 1, "k": 8, "eta": 1, "sols": [2256], "reference": [2256], "checks": 33104, "classes": 38144, "types": 260, "histogram": [0, 10752, 27392], "base_start": 0, "base_stop": 32768}
+{"n": 18, "trial": 0, "f": 1, "k": 9, "eta": 1, "sols": [48097, 171622], "reference": [48097, 171622], "checks": 131038, "classes": 199168, "types": 1144, "histogram": [0, 136192, 62976], "base_start": 0, "base_stop": 131072}
+{"n": 18, "trial": 1, "f": 1, "k": 9, "eta": 1, "sols": [204865, 247237], "reference": [204865, 247237], "checks": 131526, "classes": 199168, "types": 1144, "histogram": [0, 136192, 62976], "base_start": 0, "base_stop": 131072}
+{"n": 20, "trial": 0, "f": 2, "k": 10, "eta": 1, "sols": [26381, 828453], "reference": [26381, 828453], "checks": 523640, "classes": 1038656, "types": 2464, "histogram": [0, 1030336, 6720, 1600, 0], "base_start": 0, "base_stop": 262144}
+{"n": 20, "trial": 1, "f": 2, "k": 10, "eta": 0, "sols": [104882, 229779], "reference": [104882, 229779], "checks": 1038656, "classes": 1038656, "types": 2464, "histogram": [0, 1030336, 6720, 1600, 0], "base_start": 0, "base_stop": 262144}

@@ -1,0 +1,228 @@
+[
+ {
+  "n": 12,
+  "w": 0,
+  "candidates": 122,
+  "exhaustive_all_subsets": true,
+  "global_minimum": {
+   "image": 2227,
+   "left": "0x3f",
+   "right": "0x3f"
+  },
+  "left": "0x1f",
+  "right": "0x29f",
+  "image": 2326,
+  "nonprefix_best_fraction": 0.56787109375,
+  "high": 2611,
+  "mid": 2620,
+  "lowhigh": 2631,
+  "closed": 2673,
+  "windows_scored": 78,
+  "window_best": 2499,
+  "window_witness": [
+   "0x7e",
+   "0x3f"
+  ]
+ },
+ {
+  "n": 12,
+  "w": 1,
+  "candidates": 122,
+  "exhaustive_all_subsets": true,
+  "global_minimum": {
+   "image": 1712,
+   "left": "0x39f",
+   "right": "0x286"
+  },
+  "left": "0x39f",
+  "right": "0x286",
+  "image": 1712,
+  "nonprefix_best_fraction": 0.41796875,
+  "high": 2092,
+  "mid": 2586,
+  "lowhigh": 2607,
+  "closed": 2042,
+  "windows_scored": 78,
+  "window_best": 2092,
+  "window_witness": [
+   "0xfc0",
+   "0xfc0"
+  ]
+ },
+ {
+  "n": 16,
+  "w": 0,
+  "candidates": 3538,
+  "exhaustive_all_subsets": true,
+  "global_minimum": {
+   "image": 27866,
+   "left": "0xff",
+   "right": "0xff"
+  },
+  "left": "0x40bf",
+  "right": "0xff",
+  "image": 32590,
+  "nonprefix_best_fraction": 0.497283935546875,
+  "high": 41512,
+  "mid": 40300,
+  "lowhigh": 41736,
+  "closed": 41313,
+  "windows_scored": 122,
+  "window_best": 39216,
+  "window_witness": [
+   "0x7f8",
+   "0x7f8"
+  ]
+ },
+ {
+  "n": 16,
+  "w": 1,
+  "candidates": 168,
+  "exhaustive_all_subsets": true,
+  "global_minimum": {
+   "image": 14912,
+   "left": "0xe1f",
+   "right": "0xe1f"
+  },
+  "left": "0xe1f",
+  "right": "0xe1f",
+  "image": 14912,
+  "nonprefix_best_fraction": 0.2275390625,
+  "high": 33900,
+  "mid": 35422,
+  "lowhigh": 41902,
+  "closed": 23023,
+  "windows_scored": 122,
+  "window_best": 32392,
+  "window_witness": [
+   "0x7f80",
+   "0x7f80"
+  ]
+ },
+ {
+  "n": 20,
+  "w": 0,
+  "candidates": 212,
+  "exhaustive_all_subsets": false,
+  "global_minimum": null,
+  "left": "0x7fe",
+  "right": "0x7fe",
+  "image": 659210,
+  "nonprefix_best_fraction": 0.6286716461181641,
+  "high": 663299,
+  "mid": 662086,
+  "lowhigh": 662934,
+  "closed": 662097,
+  "windows_scored": 174,
+  "window_best": 659210,
+  "window_witness": [
+   "0x7fe",
+   "0x7fe"
+  ]
+ },
+ {
+  "n": 20,
+  "w": 1,
+  "candidates": 211,
+  "exhaustive_all_subsets": false,
+  "global_minimum": null,
+  "left": "0x7070f",
+  "right": "0x7070f",
+  "image": 358684,
+  "nonprefix_best_fraction": 0.3420677185058594,
+  "high": 589727,
+  "mid": 649525,
+  "lowhigh": 662132,
+  "closed": 358684,
+  "windows_scored": 174,
+  "window_best": 589727,
+  "window_witness": [
+   "0xffc00",
+   "0xffc00"
+  ]
+ },
+ {
+  "n": 24,
+  "w": 0,
+  "candidates": 248,
+  "exhaustive_all_subsets": false,
+  "global_minimum": null,
+  "left": "0xfff",
+  "right": "0x1ffe",
+  "image": 9297479,
+  "nonprefix_best_fraction": 0.554172933101654,
+  "high": 10607184,
+  "mid": 10599621,
+  "lowhigh": 10608758,
+  "closed": 10603902,
+  "windows_scored": 234,
+  "window_best": 9297479,
+  "window_witness": [
+   "0xfff",
+   "0x1ffe"
+  ]
+ },
+ {
+  "n": 24,
+  "w": 1,
+  "candidates": 247,
+  "exhaustive_all_subsets": false,
+  "global_minimum": null,
+  "left": "0xf03c0f",
+  "right": "0xf03c0f",
+  "image": 6311621,
+  "nonprefix_best_fraction": 0.37620192766189575,
+  "high": 9941740,
+  "mid": 10461400,
+  "lowhigh": 10610094,
+  "closed": 6311621,
+  "windows_scored": 234,
+  "window_best": 9287453,
+  "window_witness": [
+   "0x1ffe",
+   "0x1ffe"
+  ]
+ },
+ {
+  "n": 28,
+  "w": 0,
+  "candidates": 311,
+  "exhaustive_all_subsets": false,
+  "global_minimum": null,
+  "left": "0x7ffe",
+  "right": "0x7ffe",
+  "image": 141625477,
+  "nonprefix_best_fraction": 0.527596015483141,
+  "high": 169677601,
+  "mid": 169081295,
+  "lowhigh": 169686122,
+  "closed": 169596496,
+  "windows_scored": 302,
+  "window_best": 141625477,
+  "window_witness": [
+   "0x7ffe",
+   "0x7ffe"
+  ]
+ },
+ {
+  "n": 28,
+  "w": 1,
+  "candidates": 310,
+  "exhaustive_all_subsets": false,
+  "global_minimum": null,
+  "left": "0xf01f01f",
+  "right": "0xf01f01f",
+  "image": 27416266,
+  "nonprefix_best_fraction": 0.10213354974985123,
+  "high": 121391608,
+  "mid": 158756651,
+  "lowhigh": 169799390,
+  "closed": 27416266,
+  "windows_scored": 302,
+  "window_best": 118130672,
+  "window_witness": [
+   "0x3fff000",
+   "0x3fff000"
+  ]
+ }
+]

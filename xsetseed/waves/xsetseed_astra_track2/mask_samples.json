@@ -1,0 +1,13 @@
+{
+ "each": 1024,
+ "positive": 156,
+ "support_fraction": 0.15234375,
+ "support_wilson95": [
+  0.1316354893769858,
+  0.17565076951738076
+ ],
+ "shannon": 59.11898802243708,
+ "monte_carlo_se": 0.10015174040847696,
+ "hoeffding99_radius": 2.678706962775406,
+ "total_nodes": 130544247
+}

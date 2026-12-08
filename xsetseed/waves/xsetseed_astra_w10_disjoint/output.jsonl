@@ -1,0 +1,13 @@
+{"n": 12, "k": 3, "mean_raw_support": 31.5, "mean_covered_G": 0.8472056984901428, "anchors": 4, "units_per_pair": 2048}
+{"n": 13, "k": 3, "mean_raw_support": 47.0, "mean_covered_G": 0.8950881958007812, "anchors": 4, "units_per_pair": 32}
+{"n": 14, "k": 3, "mean_raw_support": 43.0, "mean_covered_G": 0.7393512725830078, "anchors": 4, "units_per_pair": 32}
+{"n": 15, "k": 4, "mean_raw_support": 115.5, "mean_covered_G": 0.9263687133789062, "anchors": 4, "units_per_pair": 32}
+{"n": 16, "k": 4, "mean_raw_support": 139.0, "mean_covered_G": 0.856234073638916, "anchors": 4, "units_per_pair": 32}
+{"n": 17, "k": 4, "mean_raw_support": 196.0, "mean_covered_G": 0.9304405450820923, "anchors": 4, "units_per_pair": 32}
+{"n": 18, "k": 4, "mean_raw_support": 154.25, "mean_covered_G": 0.840324729681015, "anchors": 4, "units_per_pair": 32}
+{"n": 19, "k": 4, "mean_raw_support": 191.75, "mean_covered_G": 0.6967913061380386, "anchors": 4, "units_per_pair": 32}
+{"n": 20, "k": 5, "mean_raw_support": 600.0, "mean_covered_G": 0.9653716832399368, "anchors": 4, "units_per_pair": 32}
+{"n": 21, "k": 5, "mean_raw_support": 672.0, "mean_covered_G": 0.9051253646612167, "anchors": 4, "units_per_pair": 32}
+{"n": 22, "k": 5, "mean_raw_support": 612.0, "mean_covered_G": 0.8726003281772137, "anchors": 4, "units_per_pair": 32}
+{"n": 23, "k": 5, "mean_raw_support": 752.0, "mean_covered_G": 0.7354799751192331, "anchors": 4, "units_per_pair": 32}
+{"n": 24, "k": 6, "mean_raw_support": 1460.0, "mean_covered_G": 0.937161966226995, "anchors": 4, "units_per_pair": 32}

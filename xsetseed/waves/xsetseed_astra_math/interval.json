@@ -1,0 +1,57 @@
+[
+  {
+    "n": 16,
+    "error_bounds": [
+      510,
+      1022
+    ],
+    "p": 201,
+    "q": 224,
+    "distance_numerator": 480,
+    "covering_radius_bound": 627,
+    "guaranteed_full_cover": true,
+    "average_witnesses_per_residue": 31.859512329101562,
+    "exact_max_cyclic_gap": 85
+  },
+  {
+    "n": 20,
+    "error_bounds": [
+      4094,
+      8190
+    ],
+    "p": 498,
+    "q": 1627,
+    "distance_numerator": 317,
+    "covering_radius_bound": 640,
+    "guaranteed_full_cover": true,
+    "average_witnesses_per_residue": 127.92969608306885,
+    "exact_max_cyclic_gap": 225
+  },
+  {
+    "n": 24,
+    "error_bounds": [
+      16382,
+      32766
+    ],
+    "p": 5819,
+    "q": 6508,
+    "distance_numerator": 1268,
+    "covering_radius_bound": 2557,
+    "guaranteed_full_cover": true,
+    "average_witnesses_per_residue": 127.9824224114418,
+    "exact_max_cyclic_gap": 685
+  },
+  {
+    "n": 64,
+    "error_bounds": [
+      34359738366,
+      274877906942
+    ],
+    "p": 8226558973,
+    "q": 11006302017,
+    "distance_numerator": 90354425,
+    "covering_radius_bound": 928362689,
+    "guaranteed_full_cover": true,
+    "average_witnesses_per_residue": 2047.9999998994172
+  }
+]

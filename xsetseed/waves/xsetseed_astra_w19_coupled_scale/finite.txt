@@ -1,0 +1,12 @@
+24 exact boundary-product entries in Q[v]/(v^5-v^3-1)
+nonempty exact digit hulls 2024
+exact alternating entry formulas at widths 3 through 128 1008
+finite 8 2 20 0x7 20
+finite 8 5 20 0x15 20
+finite 12 2 48 0x55 48
+finite 12 5 48 0x2ab 48
+finite 16 2 114 0x555 114
+finite 16 5 113 0x2aab 113
+full joint-rank maximum windows 1726
+odd-denominator square-box counterexamples at all even precisions 6 through 30
+three 144-bit physical lists on a 256-point raw section, including 72-bit table keys

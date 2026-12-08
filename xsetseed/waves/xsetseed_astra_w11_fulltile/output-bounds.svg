@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 650 258" role="img" aria-labelledby="title desc">
+<title id="title">Existential output across clipped physical cuts</title>
+<desc id="desc">At normalized cut 11.37 the upper exponent for arbitrary parameters is 56.028, and the joint mean exponent is 55.047. The 56.5 budget is crossed at cuts 11.636 and 12.247 respectively.</desc>
+<style>
+svg{--ink:var(--foreground,#252934);--grid:var(--border,#d7dce2);--up:var(--chart-1,#95481d);--mean:var(--chart-2,#08776c);color:var(--ink);font:14px system-ui,sans-serif}
+@media(prefers-color-scheme:dark){svg{--ink:var(--foreground,#e4e5eb);--grid:var(--border,#454951);--up:var(--chart-1,#ffad6d);--mean:var(--chart-2,#63d4ca)}}
+text{fill:var(--ink)}.grid{stroke:var(--grid)}.upper{stroke:var(--up)}.joint{stroke:var(--mean)}.label{font-size:12px}
+</style>
+<g fill="none" stroke-width="3"><path class="upper" d="M58 15 h22"/><path class="joint" d="M394 15 h22"/></g>
+<text x="88" y="20">Upper bound for every stride and multiplier</text><text x="424" y="20">Joint mean</text>
+<text class="label" x="58" y="42">Expected pair-count exponent, in units of n/64</text>
+<line class="grid" x1="58" x2="577" y1="210" y2="210"/><text class="label" x="48" y="214" text-anchor="end">52</text>
+<line class="grid" x1="58" x2="577" y1="169.2" y2="169.2"/><text class="label" x="48" y="173.2" text-anchor="end">54</text>
+<line class="grid" x1="58" x2="577" y1="128.4" y2="128.4"/><text class="label" x="48" y="132.4" text-anchor="end">56</text>
+<line class="grid" x1="58" x2="577" y1="87.60000000000001" y2="87.60000000000001"/><text class="label" x="48" y="91.60000000000001" text-anchor="end">58</text>
+<line class="grid" x1="58" x2="577" y1="46.80000000000001" y2="46.80000000000001"/><text class="label" x="48" y="50.80000000000001" text-anchor="end">60</text>
+<path d="M58 118.2 H577" stroke="currentColor" stroke-dasharray="4 4" fill="none"/><text class="label" x="583" y="122.2">56.5 limit</text>
+<path d="M295.0099999999999 127.8261328051146 V210" stroke="currentColor" opacity=".35" stroke-dasharray="2 3" fill="none"/>
+<g fill="none" stroke-width="3"><path class="upper" d="M58,177.395 L577,68.850"/><path class="joint" d="M58,194.123 L577,92.776"/></g>
+<circle cx="295.0099999999999" cy="127.8261328051146" r="3.6" style="fill:var(--up)"/><circle cx="295.0099999999999" cy="147.8410792700882" r="3.6" style="fill:var(--mean)"/>
+<text x="58" y="228" class="label" text-anchor="middle">10</text><text x="231" y="228" class="label" text-anchor="middle">11</text><text x="295.0099999999999" y="228" class="label" text-anchor="middle">11.37</text><text x="404" y="228" class="label" text-anchor="middle">12</text><text x="577" y="228" class="label" text-anchor="middle">13</text>
+<text x="317" y="250" text-anchor="middle">Physical cut, 64k/n</text>
+</svg>

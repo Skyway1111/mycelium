@@ -1,0 +1,54 @@
+[
+  {
+    "n": 16,
+    "bases": 65536,
+    "pairs": 16,
+    "oriented_trials": 1048576,
+    "zero_L": 36,
+    "zero_both": 0,
+    "best_pair_count_i_j": [
+      0,
+      0,
+      4
+    ]
+  },
+  {
+    "n": 24,
+    "bases": 16384,
+    "pairs": 30,
+    "oriented_trials": 491520,
+    "zero_L": 0,
+    "zero_both": 0,
+    "best_pair_count_i_j": [
+      0,
+      0,
+      5
+    ]
+  },
+  {
+    "n": 32,
+    "bases": 16384,
+    "pairs": 56,
+    "oriented_trials": 917504,
+    "zero_L": 0,
+    "zero_both": 0,
+    "best_pair_count_i_j": [
+      0,
+      0,
+      7
+    ]
+  },
+  {
+    "n": 64,
+    "bases": 16384,
+    "pairs": 225,
+    "oriented_trials": 3686400,
+    "zero_L": 0,
+    "zero_both": 0,
+    "best_pair_count_i_j": [
+      0,
+      0,
+      15
+    ]
+  }
+]

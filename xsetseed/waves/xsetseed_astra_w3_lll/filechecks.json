@@ -1,0 +1,190 @@
+[
+ {
+  "target": 0,
+  "mode": {},
+  "solutions": [],
+  "counters": {
+   "n": 12,
+   "k": 2,
+   "p": 12,
+   "seed": 812,
+   "family": "file",
+   "cleared": 0,
+   "coupled": 0,
+   "shared": 0,
+   "blocks": 256,
+   "anchors": 2048,
+   "grid_probes": 8192,
+   "grid_candidates": 4096,
+   "matched_pairs": 4096,
+   "leaves": 4096,
+   "interval_pass": 239,
+   "support_pass": 239,
+   "seconds": 0.000135123,
+   "oracle_seconds": 0,
+   "solution_count": 0,
+   "solutions": []
+  }
+ },
+ {
+  "target": 0,
+  "mode": {
+   "CLEAR_WINDOWS": "1"
+  },
+  "solutions": [],
+  "counters": {
+   "n": 12,
+   "k": 2,
+   "p": 12,
+   "seed": 812,
+   "family": "file",
+   "cleared": 1,
+   "coupled": 0,
+   "shared": 0,
+   "blocks": 256,
+   "anchors": 2048,
+   "grid_probes": 8192,
+   "grid_candidates": 4096,
+   "matched_pairs": 4096,
+   "leaves": 4096,
+   "interval_pass": 239,
+   "support_pass": 239,
+   "seconds": 0.000127222,
+   "oracle_seconds": 0,
+   "solution_count": 0,
+   "solutions": []
+  }
+ },
+ {
+  "target": 0,
+  "mode": {
+   "COUPLED": "1"
+  },
+  "solutions": [],
+  "counters": {
+   "n": 12,
+   "k": 2,
+   "p": 12,
+   "seed": 812,
+   "family": "file",
+   "cleared": 1,
+   "coupled": 1,
+   "shared": 0,
+   "blocks": 256,
+   "anchors": 2048,
+   "grid_probes": 8192,
+   "grid_candidates": 4096,
+   "matched_pairs": 4096,
+   "leaves": 4096,
+   "interval_pass": 239,
+   "support_pass": 239,
+   "seconds": 0.000340246,
+   "oracle_seconds": 0,
+   "solution_count": 0,
+   "solutions": []
+  }
+ },
+ {
+  "target": 3523,
+  "mode": {},
+  "solutions": [
+   95,
+   483,
+   978,
+   1835,
+   3756
+  ],
+  "counters": {
+   "n": 12,
+   "k": 2,
+   "p": 12,
+   "seed": 812,
+   "family": "file",
+   "cleared": 0,
+   "coupled": 0,
+   "shared": 0,
+   "blocks": 256,
+   "anchors": 2048,
+   "grid_probes": 8192,
+   "grid_candidates": 4096,
+   "matched_pairs": 4096,
+   "leaves": 4096,
+   "interval_pass": 261,
+   "support_pass": 261,
+   "seconds": 0.000127953,
+   "oracle_seconds": 0,
+   "solution_count": 5,
+   "solutions": []
+  }
+ },
+ {
+  "target": 3523,
+  "mode": {
+   "CLEAR_WINDOWS": "1"
+  },
+  "solutions": [
+   95,
+   483,
+   978,
+   1835,
+   3756
+  ],
+  "counters": {
+   "n": 12,
+   "k": 2,
+   "p": 12,
+   "seed": 812,
+   "family": "file",
+   "cleared": 1,
+   "coupled": 0,
+   "shared": 0,
+   "blocks": 256,
+   "anchors": 2048,
+   "grid_probes": 8192,
+   "grid_candidates": 4096,
+   "matched_pairs": 4096,
+   "leaves": 4096,
+   "interval_pass": 261,
+   "support_pass": 261,
+   "seconds": 0.000136863,
+   "oracle_seconds": 0,
+   "solution_count": 5,
+   "solutions": []
+  }
+ },
+ {
+  "target": 3523,
+  "mode": {
+   "COUPLED": "1"
+  },
+  "solutions": [
+   95,
+   483,
+   978,
+   1835,
+   3756
+  ],
+  "counters": {
+   "n": 12,
+   "k": 2,
+   "p": 12,
+   "seed": 812,
+   "family": "file",
+   "cleared": 1,
+   "coupled": 1,
+   "shared": 0,
+   "blocks": 256,
+   "anchors": 2048,
+   "grid_probes": 8192,
+   "grid_candidates": 4096,
+   "matched_pairs": 4096,
+   "leaves": 4096,
+   "interval_pass": 261,
+   "support_pass": 261,
+   "seconds": 0.000345867,
+   "oracle_seconds": 0,
+   "solution_count": 5,
+   "solutions": []
+  }
+ }
+]
