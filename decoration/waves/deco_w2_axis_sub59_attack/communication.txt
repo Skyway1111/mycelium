@@ -1,0 +1,7 @@
+communication n=16 cut=8 rowbits=3 clique=7 distinguished=27/28 columns=256 used=215
+communication n=20 cut=10 rowbits=5 clique=32 distinguished=496/496 columns=1024 used=440
+communication n=24 cut=12 rowbits=7 clique=128 distinguished=8128/8128 columns=2048 used=559
+communication n=28 cut=14 rowbits=9 clique=512 distinguished=130816/130816 columns=2048 used=806
+communication n=32 cut=16 rowbits=11 clique=2048 distinguished=2096128/2096128 columns=2048 used=1113
+communication n=64 cut=16 rowbits=11 clique=2048 distinguished=2096128/2096128 columns=2048 used=910
+communication n=64 cut=32 rowbits=11 clique=2048 distinguished=2096128/2096128 columns=2048 used=966

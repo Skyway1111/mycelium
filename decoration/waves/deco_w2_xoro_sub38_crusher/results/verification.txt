@@ -1,0 +1,3 @@
+full static widths 40 41 48 cross-checked subtrees, solutions 24 exact traversal totals 51831 3144
+packed static widths 58 65 48 cross-checked subtrees, solutions 24 exact traversal totals 11897 118
+unaltered native full-word collision, both states recovered with 72 original-state bits free, 13 adaptive nodes

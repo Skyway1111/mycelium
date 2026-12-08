@@ -1,0 +1,10 @@
+search n=16 digit=3 method=bitslice chunks=1 candidates=2048 tiles=32 probes=608 records=0 checks=2048 matches=1 whole_lane=1 prep_ms=0.053621 query_ms=0.028521 direct_ms=0.02289 specialized_axis_ms=0
+search n=20 digit=3 method=bitslice chunks=1 candidates=32768 tiles=512 probes=18616 records=0 checks=32768 matches=2 whole_lane=1 prep_ms=0.026301 query_ms=0.513471 direct_ms=0.422856 specialized_axis_ms=0
+search n=24 digit=4 method=bitslice chunks=1 candidates=524288 tiles=2048 probes=275240 records=0 checks=524288 matches=4 whole_lane=1 prep_ms=0.157853 query_ms=6.01825 direct_ms=4.78524 specialized_axis_ms=0
+search n=28 digit=5 method=bitslice chunks=1 candidates=8388608 tiles=8192 probes=2847520 records=525312 checks=4267232 matches=1 whole_lane=1 prep_ms=2.56743 query_ms=119.831 direct_ms=72.1875 specialized_axis_ms=0
+search n=32 digit=6 method=bitslice chunks=1 candidates=134217728 tiles=32768 probes=20382932 records=4198400 checks=67760477 matches=1 whole_lane=1 prep_ms=14.899 query_ms=1309.15 direct_ms=860.418 specialized_axis_ms=0
+search n=16 digit=3 method=bitslice chunks=2 candidates=2048 tiles=32 probes=1476 records=0 checks=2048 matches=1 whole_lane=1 prep_ms=0.02759 query_ms=0.024561 direct_ms=0.01826 specialized_axis_ms=0
+search n=20 digit=3 method=bitslice chunks=2 candidates=32768 tiles=512 probes=18616 records=0 checks=32768 matches=1 whole_lane=1 prep_ms=0.01931 query_ms=0.409679 direct_ms=0.302086 specialized_axis_ms=0
+search n=24 digit=4 method=bitslice chunks=2 candidates=524288 tiles=2048 probes=275240 records=0 checks=524288 matches=1 whole_lane=1 prep_ms=0.093712 query_ms=5.98074 direct_ms=4.73052 specialized_axis_ms=0
+search n=28 digit=5 method=bitslice chunks=2 candidates=8388608 tiles=8192 probes=2847520 records=525312 checks=4267262 matches=1 whole_lane=1 prep_ms=2.1998 query_ms=120.383 direct_ms=75.2635 specialized_axis_ms=0
+search n=32 digit=6 method=bitslice chunks=2 candidates=134217728 tiles=32768 probes=20811136 records=4198400 checks=67753203 matches=1 whole_lane=1 prep_ms=14.2511 query_ms=1321.07 direct_ms=854.738 specialized_axis_ms=0

@@ -1,0 +1,27 @@
+# Build directories and compiled artifacts
+build/
+.build/
+__pycache__/
+*.o
+*.obj
+*.so
+*.a
+*.ptx
+*.cubin
+*.class
+*.jar
+*.pyc
+
+# Standalone compiled executables in wave directories
+waves/*/xoro2_solver
+waves/*/packed_solver
+waves/*/conditional
+waves/*/conditional_packed
+waves/*/axis
+waves/*/native
+waves/*/cuts
+waves/*/collisions
+waves/*/search
+waves/*/xoro2_gpu
+waves/*/feature_miner
+waves/*/solver

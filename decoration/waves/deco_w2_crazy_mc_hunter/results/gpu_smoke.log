@@ -1,0 +1,6 @@
+R=64 start=8185 count=23 targets=1000 planted=17 cpu_gpu_reference=17 process_ms=130.11
+R=128 start=52941493856408430 count=640 targets=2049 planted=31 cpu_gpu_reference=31 process_ms=115.93
+R=625 start=1152921504606846847 count=129 targets=8193 planted=28 cpu_gpu_reference=28 process_ms=116.65
+R=1875000 start=8177 count=49 targets=1000 planted=24 cpu_gpu_reference=24 process_ms=125.93
+R=128 start=1 count=1 targets=1000000 planted=1 cpu_gpu_reference=1 process_ms=264.64
+total_gpu_process_ms=753.26

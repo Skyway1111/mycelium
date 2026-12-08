@@ -1,0 +1,40 @@
+Java Edition 1.18
+bounded_draws=1440 wrapper_retries=125
+vanilla_geode_config=pass step=2 index=2
+verified=11253 file=results/border_rolls.tsv
+verified=4 file=results/tight_box_rolls.tsv
+verified=20 file=results/border_worlds.tsv
+verified=4 file=results/near_worlds.tsv
+verified=1 file=results/origin_worlds.tsv
+verified=4 file=results/tight_box_worlds.tsv
+verified=0 file=results/tight_worlds.tsv
+Java Edition 1.19
+bounded_draws=1440 wrapper_retries=125
+vanilla_geode_config=pass step=2 index=2
+verified=11253 file=results/border_rolls.tsv
+verified=4 file=results/tight_box_rolls.tsv
+verified=20 file=results/border_worlds.tsv
+verified=4 file=results/near_worlds.tsv
+verified=1 file=results/origin_worlds.tsv
+verified=4 file=results/tight_box_worlds.tsv
+verified=0 file=results/tight_worlds.tsv
+Java Edition 1.20
+bounded_draws=1440 wrapper_retries=125
+vanilla_geode_config=pass step=2 index=2
+verified=11253 file=results/border_rolls.tsv
+verified=4 file=results/tight_box_rolls.tsv
+verified=20 file=results/border_worlds.tsv
+verified=4 file=results/near_worlds.tsv
+verified=1 file=results/origin_worlds.tsv
+verified=4 file=results/tight_box_worlds.tsv
+verified=0 file=results/tight_worlds.tsv
+Java Edition 1.21
+bounded_draws=1440 wrapper_retries=125
+vanilla_geode_config=pass step=2 index=2
+verified=11253 file=results/border_rolls.tsv
+verified=4 file=results/tight_box_rolls.tsv
+verified=20 file=results/border_worlds.tsv
+verified=4 file=results/near_worlds.tsv
+verified=1 file=results/origin_worlds.tsv
+verified=4 file=results/tight_box_worlds.tsv
+verified=0 file=results/tight_worlds.tsv

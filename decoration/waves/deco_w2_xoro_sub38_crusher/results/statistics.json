@@ -1,0 +1,92 @@
+{
+  "full": {
+    "pairs": 64,
+    "log2_nodes": [
+      30.839996,
+      30.680796,
+      30.999818
+    ],
+    "log2_probe_calls": [
+      33.408222,
+      33.26733,
+      33.544986
+    ],
+    "exact_benchmark_nodes": 10542,
+    "exact_benchmark_seconds": 1.0824792859999999,
+    "restricted_nodes_per_second": [
+      9738.754484,
+      9422.331523,
+      10150.7606
+    ],
+    "compiled": {
+      "log2_nodes": [
+        35.88524,
+        35.839224,
+        35.929511
+      ],
+      "projected_seconds": [
+        944.254107,
+        917.302513,
+        971.066479
+      ],
+      "nodes_per_second": [
+        67232368.745055,
+        66682476.450984,
+        67785551.39656
+      ],
+      "exact_sample_nodes": 743958285,
+      "exact_sample_seconds": 11.065477818
+    }
+  },
+  "packed": {
+    "pairs": 64,
+    "log2_nodes": [
+      48.802853,
+      48.589913,
+      49.011969
+    ],
+    "log2_probe_calls": [
+      52.053119,
+      51.860942,
+      52.239084
+    ],
+    "exact_benchmark_nodes": 1304,
+    "exact_benchmark_seconds": 0.513773432,
+    "restricted_nodes_per_second": [
+      2538.083752,
+      2325.444017,
+      2782.466998
+    ],
+    "compiled": {
+      "log2_nodes": [
+        57.476954,
+        57.399652,
+        57.552469
+      ],
+      "projected_seconds": [
+        3710441445.518216,
+        3496294870.960144,
+        3927119929.362355
+      ],
+      "nodes_per_second": [
+        54104527.321175,
+        52855737.24996,
+        55409358.905879
+      ],
+      "exact_sample_nodes": 373929144,
+      "exact_sample_seconds": 6.91123576
+    },
+    "learned": {
+      "log2_nodes": [
+        48.667269,
+        48.208293,
+        49.144816
+      ],
+      "log2_probe_calls": [
+        51.800813,
+        51.441852,
+        52.182415
+      ]
+    }
+  }
+}

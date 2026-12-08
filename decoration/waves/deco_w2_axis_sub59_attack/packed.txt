@@ -1,0 +1,8 @@
+search n=64 digit=6 method=packed16 chunks=1 candidates=33554432 tiles=8192 probes=5627904 records=67112960 checks=133137 matches=1 whole_lane=0 prep_ms=55.2569 query_ms=84.4997 direct_ms=175.137 specialized_axis_ms=24.3496
+search n=64 digit=6 method=packed16 chunks=2 candidates=8388608 tiles=2048 probes=1406976 records=67112960 checks=33315 matches=1 whole_lane=0 prep_ms=54.5055 query_ms=21.0805 direct_ms=43.7369 specialized_axis_ms=0
+search n=64 digit=6 method=packed16 chunks=1 candidates=33554432 tiles=8192 probes=5627904 records=67112960 checks=134182 matches=1 whole_lane=0 prep_ms=53.7032 query_ms=86.628 direct_ms=175.919 specialized_axis_ms=24.5445
+search n=64 digit=6 method=packed16 chunks=2 candidates=8388608 tiles=2048 probes=1406976 records=67112960 checks=33590 matches=1 whole_lane=0 prep_ms=53.815 query_ms=22.047 direct_ms=44.2374 specialized_axis_ms=0
+search n=64 digit=6 method=packed16 chunks=1 candidates=33554432 tiles=8192 probes=5627904 records=67112960 checks=133601 matches=1 whole_lane=0 prep_ms=54.9911 query_ms=84.2296 direct_ms=174.258 specialized_axis_ms=24.3031
+search n=64 digit=6 method=packed16 chunks=2 candidates=8388608 tiles=2048 probes=1406976 records=67112960 checks=33071 matches=1 whole_lane=0 prep_ms=54.251 query_ms=22.5545 direct_ms=43.8058 specialized_axis_ms=0
+search n=64 digit=6 method=packed16 chunks=1 candidates=33554432 tiles=8192 probes=6815744 records=67112960 checks=133405 matches=1 whole_lane=0 prep_ms=53.441 query_ms=105.86 direct_ms=174.086 specialized_axis_ms=24.2631
+search n=64 digit=6 method=packed16 chunks=2 candidates=8388608 tiles=2048 probes=1406976 records=67112960 checks=33386 matches=1 whole_lane=0 prep_ms=54.2789 query_ms=22.2213 direct_ms=43.8017 specialized_axis_ms=0

@@ -1,0 +1,1 @@
+<Configuration><Appenders><Console name="stderr" target="SYSTEM_ERR"><PatternLayout pattern="%level %message%n"/></Console></Appenders><Loggers><Root level="error"><AppenderRef ref="stderr"/></Root></Loggers></Configuration>

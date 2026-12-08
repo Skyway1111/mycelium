@@ -1,0 +1,80 @@
+native reference nonorigin=110000 total=120000 sign_borrow_a=60000 aligned_mates=83660/110000
+native complete tile list comparisons=1280 examined=327680 hits=640
+tile b=1 complete_cases=1000 state_pairs=4000
+tile b=4 complete_cases=2000 state_pairs=512000
+tile b=6 complete_cases=450 state_pairs=1843200
+tile b=8 complete_cases=50 state_pairs=3276800
+tile b=10 complete_cases=3 state_pairs=3145728
+full 64-bit collision pairs checked directly with reference executable 7
+external forward CLI comparisons 203
+exhaustive full vs reduced odd-pair fiber histograms 80
+native (5,7), seed 1000 integer lines 12 min/max sizes 4914403025484799 82351536043346213 sum 576460752303423488
+fixed raw low 5 sharp low invariants by mix stage 0 0 0 0 0
+fixed raw low 27 sharp low invariants by mix stage 0 0 0 0 0
+fixed raw low 30 sharp low invariants by mix stage 0 0 0 0 0
+fixed raw low 32 sharp low invariants by mix stage 2 2 0 0 0
+fixed raw low 55 sharp low invariants by mix stage 25 25 0 0 0
+fixed raw low 57 sharp low invariants by mix stage 27 27 0 0 0
+fixed raw low 59 sharp low invariants by mix stage 29 29 2 2 0
+fixed raw low 63 sharp low invariants by mix stage 33 33 6 6 0
+final-state bit variation witnessed at all 63 proper low-prefix cuts
+one fixed high-34 tile varied every bit in all six final state words
+pre-final-xor K2 product taps, k,p,g= 1 2 2 (count, highest) (32, 63) (27, 63)
+pre-final-xor K2 product taps, k,p,g= 1 8 4 (count, highest) (56, 63) (54, 63)
+pre-final-xor K2 product taps, k,p,g= 1 12 4 (count, highest) (63, 63) (62, 63)
+pre-final-xor K2 product taps, k,p,g= 1 16 4 (count, highest) (64, 63) (64, 63)
+pre-final-xor K2 product taps, k,p,g= 3 2 2 (count, highest) (53, 63) (54, 63)
+pre-final-xor K2 product taps, k,p,g= 3 8 4 (count, highest) (64, 63) (64, 63)
+pre-final-xor K2 product taps, k,p,g= 3 12 4 (count, highest) (64, 63) (64, 63)
+pre-final-xor K2 product taps, k,p,g= 3 16 4 (count, highest) (64, 63) (64, 63)
+one-axis partial ++ inversion native cases 5000
+guard (g,ambiguous,incorrect-if-unguarded) per 100000 native r1 {1: [50164, 24963], 4: [6243, 3116], 8: [409, 201], 14: [4, 2], 15: [1, 1]}
+aligned pair exact numerator / 2^58 219017391005718750 fraction 0.7598692196496238
+native coset dimensions all q=5..25 and scaled exact conditional carry counts verified
+native comparator restricted rank 16 16
+native comparator restricted rank 256 256
+native comparator restricted rank 1024 1024
+prefix bits=26 residues=67108864 state_pairs=290817653 max_trials=30 min_distinct_pair_values=3
+bit_influence all 59 free seed inputs influence each of A1,B1,A1 xor B1, suffix 8
+rawcut n=16 cut=7 side=4 ranks=3 4 3 
+rawcut n=16 cut=8 side=8 ranks=7 7 7 
+rawcut n=16 cut=8 side=8 ranks=7 7 6 
+rawcut n=20 cut=8 side=8 ranks=7 7 7 
+rawcut n=20 cut=9 side=16 ranks=15 16 15 
+rawcut n=20 cut=10 side=32 ranks=31 31 32 
+rawcut n=24 cut=10 side=32 ranks=30 31 32 
+rawcut n=24 cut=11 side=64 ranks=62 63 63 
+rawcut n=24 cut=12 side=128 ranks=127 127 127 
+rawcut n=32 cut=14 side=512 ranks=511 511 511 
+rawcut n=32 cut=15 side=1024 ranks=1023 1023 1023 
+rawcut n=32 cut=16 side=2048 ranks=2046 2046 2046 
+rawcut n=64 cut=27 side=2048 ranks=2047 2047 2047 
+rawcut n=64 cut=30 side=2048 ranks=2047 2047 2047 
+rawcut n=64 cut=32 side=2048 ranks=2047 2047 2048 
+lists n=16 direct_seeds=65536 matches=2 1 3 1 2 1 3 
+lists n=20 direct_seeds=1048576 matches=1 1 2 1 2 3 2 
+lists n=24 direct_seeds=16777216 matches=1 3 3 2 2 1 1 
+lists n=32 direct_seeds=134217728 matches=2 2 4 2 3 2 3 
+quadratic suffix=8 variables=189 samples=18048 rank=17956/17956
+shatter cut=27 columns=17 patterns=131072 rows_used=2197431 observed=131072,131072,131072 accepted=131072,131072,131072
+shatter cut=30 columns=19 patterns=524288 rows_used=7630749 observed=524288,524288,524288 accepted=524288,524288,524288
+shatter cut=32 columns=20 patterns=1048576 rows_used=18126508 observed=1048576,1048576,1048576 accepted=1048576,1048576,1048576
+bench b=4 tiled=0 Mcandidates/s=730.20 checksum=9011965872677696
+bench b=4 tiled=1 Mcandidates/s=185.68 checksum=9011965872677696
+bench b=4 tiled=1 Mcandidates/s=188.83 checksum=9011965872677696
+bench b=4 tiled=0 Mcandidates/s=851.81 checksum=9011965872677696
+bench b=4 tiled=1 Mcandidates/s=185.17 checksum=9011965872677696
+bench b=4 tiled=0 Mcandidates/s=866.12 checksum=9011965872677696
+bench b=6 tiled=0 Mcandidates/s=742.01 checksum=9004534758290944
+bench b=6 tiled=1 Mcandidates/s=188.37 checksum=9004534758290944
+bench b=6 tiled=1 Mcandidates/s=191.77 checksum=9004534758290944
+bench b=6 tiled=0 Mcandidates/s=893.05 checksum=9004534758290944
+bench b=6 tiled=1 Mcandidates/s=187.95 checksum=9004534758290944
+bench b=6 tiled=0 Mcandidates/s=892.15 checksum=9004534758290944
+bench b=8 tiled=0 Mcandidates/s=740.97 checksum=9008616932877472
+bench b=8 tiled=1 Mcandidates/s=177.04 checksum=9008616932877472
+bench b=8 tiled=1 Mcandidates/s=179.33 checksum=9008616932877472
+bench b=8 tiled=0 Mcandidates/s=873.71 checksum=9008616932877472
+bench b=8 tiled=1 Mcandidates/s=176.92 checksum=9008616932877472
+bench b=8 tiled=0 Mcandidates/s=894.96 checksum=9008616932877472
+row fingerprints cut=32 rows=134217728 high_columns=64 duplicate_counts=0 0 0 

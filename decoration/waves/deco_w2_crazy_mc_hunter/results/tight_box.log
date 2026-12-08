@@ -1,0 +1,3 @@
+trials=66048 accepted=4 seconds=0.000247 trials_per_second=267698855.001 threads=2
+worlds=1 pairs=4 hits=4 seconds=5.1061e-05 first_ms=0.049201 pairs_per_second=78337.6745
+pipeline_wall_seconds=0.011780

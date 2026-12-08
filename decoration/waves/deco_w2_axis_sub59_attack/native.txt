@@ -1,0 +1,4 @@
+search n=64 digit=1 method=sorted chunks=1 candidates=65536 tiles=16384 probes=32768 records=4194304 checks=251 matches=1 whole_lane=0 prep_ms=20.5029 query_ms=1.46615 direct_ms=0.592493 specialized_axis_ms=0.429912
+search n=64 digit=6 method=bitslice chunks=1 candidates=4194304 tiles=1024 probes=703488 records=67112960 checks=17567 matches=1 whole_lane=0 prep_ms=214.59 query_ms=39.9148 direct_ms=22.1947 specialized_axis_ms=3.07756
+search n=64 digit=1 method=sorted chunks=2 candidates=65536 tiles=16384 probes=65536 records=4194304 checks=232 matches=1 whole_lane=0 prep_ms=19.9698 query_ms=2.19416 direct_ms=0.591672 specialized_axis_ms=0
+search n=64 digit=6 method=bitslice chunks=2 candidates=4194304 tiles=1024 probes=703488 records=67112960 checks=17534 matches=1 whole_lane=0 prep_ms=217.455 query_ms=43.1851 direct_ms=21.9836 specialized_axis_ms=0

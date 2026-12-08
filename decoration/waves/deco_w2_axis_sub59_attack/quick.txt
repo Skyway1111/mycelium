@@ -1,0 +1,10 @@
+identity n=16 seeds=10000 error=8942 modulus_bits=12
+identity n=20 seeds=10000 error=68574 modulus_bits=16
+identity n=24 seeds=10000 error=536510 modulus_bits=20
+identity n=28 seeds=10000 error=4243326 modulus_bits=24
+identity n=32 seeds=10000 error=67304958 modulus_bits=28
+identity n=64 seeds=100000 error=2251816993423358 modulus_bits=60
+native compensated pairs from reference samples=152001/200000
+relaxed n=12 bins=128 min=130694 max=131364 mean=131072
+search n=16 digit=2 method=sorted chunks=1 candidates=2048 tiles=128 probes=1532 records=4096 checks=2048 matches=1 whole_lane=1 prep_ms=0.025531 query_ms=0.033881 direct_ms=0.02966 specialized_axis_ms=0
+search n=16 digit=2 method=bitslice chunks=2 candidates=2048 tiles=128 probes=1532 records=0 checks=2048 matches=1 whole_lane=1 prep_ms=0.00513 query_ms=0.030201 direct_ms=0.029041 specialized_axis_ms=0
