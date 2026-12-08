@@ -1,0 +1,30 @@
+name	operation	unit	inputs	hits	seconds	unitsPerSecond	compatibleWorlds
+stage1	GPU direct	decoration seeds	24000000000	13238615	1.847	12994044396	
+focus	GPU direct	decoration seeds	320000000000	24078611	9.371	34147903105	
+spine	GPU direct	decoration seeds	64000000000	176666	0.731	87551299590	
+near	GPU R8	seed/chunk slots	1073741824	590189	0.091	11799360703	
+lattice	GPU border lattice	world/target pairs	423591149568	5166122	1.98591736	213297470529	16777216
+focus_lattice	GPU border lattice	world/target pairs	702764023808	8576216	3.41790457	205612535229	33554432
+amplify_lattice	GPU border lattice	world/target pairs	539018395648	6576828	3.39109682	158951048660	2147483648
+spine_lattice	GPU border lattice	world/target pairs	84825604096	1033390	1.0419704	81408842416	1073741824
+final_lattice	GPU border lattice	world/target pairs	1047972020224	12782863	12.8940093	81275885246	17179869184
+facesingle_lattice	GPU border lattice	world/target pairs	150994944	1791	0.108056519	1397370056	16777216
+facesingle2	CPU 2x2 border	realizations	1791		0.011	162818	
+near2	CPU 2x2 R8	realizations	250		0.003	83333	
+nearlattice	GPU R8 lattice	world/target pairs	1048576000	250	0.087969087	11919823608	4194304
+score1	CPU direct	seeds	13238615		8.498	1557851	
+focusscore	CPU focused	seeds	24078611		39.238	613655	
+spinescore	CPU spine	seeds	176666		0.418	422646	
+nearscore	CPU R8	seeds	590189		0.977	604083	
+spawn2	CPU 2x2 origin	realizations	24870		0.106	234623	
+focusspawn	CPU 2x2 origin	realizations	19947		0.243	82086	
+score2	CPU 2x2 border	realizations	5166122		14.302	361217	
+focusborder	CPU 2x2 border	realizations	8576216		34.95	245385	
+amplify	CPU 2x2 border	realizations	6576828		29.667	221688	
+spineborder	CPU 2x2 border	realizations	1033390		5.861	176316	
+finalscore	CPU 2x2 border	realizations	12782863		48.458	263793	
+faceborder	CPU 6-neighbor rescore	realizations	5166122		26.114	197830	
+amplifyface	CPU 6-neighbor rescore	realizations	6576828		32.929	199728	
+finalface	CPU 6-neighbor rescore	realizations	12782863		50.66	252327	
+singleface1	CPU 6-neighbor rescore	seeds	13238615		12.464	1062148	
+singleface2	CPU 6-neighbor rescore	seeds	24078611		34.36	700774	

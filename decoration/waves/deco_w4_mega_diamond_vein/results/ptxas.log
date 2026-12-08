@@ -1,0 +1,26 @@
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_Z4mineILb0EEvmjPmPj' for 'sm_120'
+ptxas info    : Function properties for _Z4mineILb0EEvmjPmPj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 34 registers, used 0 barriers
+ptxas info    : Compile time = 25.825 ms
+ptxas info    : Compiling entry function '_Z4mineILb1EEvmjPmPj' for 'sm_120'
+ptxas info    : Function properties for _Z4mineILb1EEvmjPmPj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 34 registers, used 0 barriers
+ptxas info    : Compile time = 26.522 ms
+ptxas info    : Compiling entry function '_Z5auditPK8AuditRowiPmi' for 'sm_120'
+ptxas info    : Function properties for _Z5auditPK8AuditRowiPmi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 28 registers, used 0 barriers
+ptxas info    : Compile time = 3.925 ms
+ptxas info    : Compiling entry function '_Z5spinemjPmPj' for 'sm_120'
+ptxas info    : Function properties for _Z5spinemjPmPj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 34 registers, used 0 barriers
+ptxas info    : Compile time = 17.662 ms
+ptxas info    : Compiling entry function '_Z7focusedmjPmPj' for 'sm_120'
+ptxas info    : Function properties for _Z7focusedmjPmPj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 36 registers, used 0 barriers
+ptxas info    : Compile time = 31.962 ms

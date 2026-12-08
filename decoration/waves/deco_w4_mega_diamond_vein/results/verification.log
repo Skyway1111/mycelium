@@ -1,0 +1,29 @@
+Union-find matched both maxima in 189 regions covering 48631 measured diamond blocks.
+make: Nothing to be done for 'all'.
+Mojang replay matched 2645 live draws.
+index 1 calls 9
+index 18 calls 9
+index 19 calls 9
+index 20 calls 9
+index 21 calls 9
+Matched 45 placed features, 2645 draws, 277 ore voxel visits, 285 diamond writes.
+GPU matched 2645 live draws across 45 placed features
+single_pure_four 363878096 49 22 matched
+multi_pure_four 62210675472 73 43 matched
+single_pure_any 363878096 49 22 matched
+multi_pure_any 62210675472 73 43 matched
+single_mixed 336175904 41 13 matched
+multi_mixed 31345457360 57 12 matched
+four_source 242704919840 60 30 matched
+three_source 103185506752 62 32 matched
+spawn_128 -153600237813519488 47 31 matched
+spawn_16 -153600237813519488 47 31 matched
+spawn_2 151373783800180560 46 22 matched
+near_nonorigin_lattice 42573040 38 16 matched
+strongest_face 101947289584 60 60 matched
+face single_pure_any 1882496 48 matched
+face single_mixed 24976789568 35 matched
+face multi_pure_any 101947289584 60 matched
+face multi_pure_four 21110188672 56 matched
+face multi_mixed 15548661728 43 matched
+face single_pure_four 1882496 48 matched
