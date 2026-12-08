@@ -1,0 +1,1 @@
+feature=cactus mode=box first=0 trials=66560000 cutoff=6 hits=3274 seconds=9.736249 trials/s=6836309 threads=3

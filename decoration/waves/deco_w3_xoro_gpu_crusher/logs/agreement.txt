@@ -1,0 +1,8 @@
+gpu fresh mean 0.273556168 median 0.276757642
+reference fresh mean 105.581041382 median 105.582748103
+cpu fresh mean 198.613041291 median 191.417046750
+collector fresh mean 104.857601942 median 104.751114747
+fresh total-time speedup 385.95745162740894
+fresh mean of speedups 386.9435123605
+fresh mean logical nodes 56242278145.5 log2 35.710935982164756
+solutions 17 stock omissions 2

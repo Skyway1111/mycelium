@@ -1,0 +1,8 @@
+NVIDIA GeForce RTX 5080 sm_120 SMs 84 threads_per_sm 1536 threads_per_block 128
+prefix24 registers 39 local_bytes 0 shared_bytes 0 blocks_per_sm 12 occupancy 100.00%
+prefix31 registers 250 local_bytes 0 shared_bytes 0 blocks_per_sm 2 occupancy 16.67%
+finish31 registers 157 local_bytes 0 shared_bytes 0 blocks_per_sm 3 occupancy 25.00%
+prepare_features registers 124 local_bytes 0 shared_bytes 0 blocks_per_sm 4 occupancy 33.33%
+suffix registers 240 local_bytes 0 shared_bytes 8192 blocks_per_sm 2 occupancy 16.67%
+prepare_cold registers 124 local_bytes 0 shared_bytes 0 blocks_per_sm 4 occupancy 33.33%
+verify registers 186 local_bytes 0 shared_bytes 0 blocks_per_sm 2 occupancy 16.67%

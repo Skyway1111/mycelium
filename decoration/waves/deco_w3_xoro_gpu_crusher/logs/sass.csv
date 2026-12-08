@@ -1,0 +1,9 @@
+binary,kernel,static_instructions,lop3,lop3_fraction
+reference,bruteKernel,1448,1125,0.776934
+xoro2_gpu,verify,1520,826,0.543421
+xoro2_gpu,prepare_cold,1616,1080,0.668317
+xoro2_gpu,suffix,2152,1453,0.675186
+xoro2_gpu,finish31,1416,1131,0.798729
+xoro2_gpu,prefix31,3760,3303,0.878457
+xoro2_gpu,prefix24,352,205,0.582386
+xoro2_gpu,prepare_features,1808,1504,0.831858

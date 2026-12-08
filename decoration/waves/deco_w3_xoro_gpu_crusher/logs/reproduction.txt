@@ -1,0 +1,4 @@
+abfe50635bb6e00a694898bf8feaae90a0f3cdcee0890a793197e1bc741e5bd1  xoro2_gpu
+abfe50635bb6e00a694898bf8feaae90a0f3cdcee0890a793197e1bc741e5bd1  scratch/reproduced
+4096 planted native transcripts survived every compiled predicate and recovered their original low state word.
+gpu.inc: OK

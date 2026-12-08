@@ -1,0 +1,1 @@
+feature=dungeon mode=mine first=0 trials=600000000 cutoff=3 hits=20477 seconds=25.044482 trials/s=23957373 threads=6

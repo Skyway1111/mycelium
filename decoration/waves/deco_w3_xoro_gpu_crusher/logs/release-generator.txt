@@ -1,0 +1,47 @@
+stage 0 0 0 32768
+stage 1 0 0 32768
+stage 2 0 0 32768
+stage 3 0 0 32768
+stage 4 0 0 32768
+stage 5 0 0 32768
+stage 6 0 0 32768
+stage 7 0 0 32768
+stage 8 0 0 32768
+stage 9 0 0 32768
+stage 10 0 0 32768
+stage 11 0 0 32768
+stage 12 0 0 32768
+stage 13 0 0 32768
+stage 14 0 0 32768
+stage 15 0 0 32768
+stage 16 0 0 32768
+stage 17 1 6 24651
+stage 18 1 32 21638
+stage 19 1 57 16201
+stage 20 0 57 16201
+stage 21 0 57 16201
+stage 22 0 57 16201
+stage 23 2 277 15709
+stage 24 3 495 10948
+stage 25 4 634 6589
+stage 26 6 854 5480
+stage 27 0 854 5480
+stage 28 0 854 5480
+stage 29 1 1008 5443
+stage 30 5 2341 3920
+stage 31 13 3319 848
+native circuit 7919 [(17, 1), (19, 1), (24, 1), (25, 2), (30, 1), (31, 3), (40, 4), (41, 39)]
+learned 31 examples 848 proofs 730 selected 178 gates 3182 survive 514 of 848
+learned 36 examples 514 proofs 108 selected 30 gates 2391 survive 478 of 514
+affine pass 31 1 live 848 constraints 0 gates 6871
+affine pass 31 2 live 848 constraints 0 gates 9071
+affine pass 31 3 live 773 constraints 5 gates 14790
+affine pass 31 4 live 643 constraints 22 gates 24216
+affine pass 31 5 live 582 constraints 38 gates 39778
+affine pass 31 6 live 546 constraints 52 gates 62942
+affine pass 31 7 live 526 constraints 66 gates 91129
+affine pass 31 8 live 501 constraints 80 gates 122683
+bounded predicates 21 of 80 gates 2181
+tail projected 92 selected 6 survive 92 of 153
+Features 97 4 words
+ColdFeatures 289 10 words

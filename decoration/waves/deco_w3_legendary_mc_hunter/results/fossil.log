@@ -1,0 +1,1 @@
+feature=fossil mode=mine first=0 trials=2400000000 cutoff=22 hits=19872 seconds=2.071058 trials/s=1158827988 threads=6

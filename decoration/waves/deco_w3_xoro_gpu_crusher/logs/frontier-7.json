@@ -1,0 +1,21 @@
+{
+  "engine": "frontier",
+  "target": 7,
+  "pair": [
+    "0x1a61d7e6e28c99a2",
+    "0x54bc601bcd2e75db"
+  ],
+  "nanoseconds": 330854980,
+  "nodes": 58041263597,
+  "raw_hits": 2,
+  "states": [
+    [
+      "0x967c5f39736d9ffb",
+      "0xe65762b948e91794"
+    ],
+    [
+      "0xfa07166374a65b99",
+      "0x24fd79c9ec1b5b5a"
+    ]
+  ]
+}

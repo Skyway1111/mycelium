@@ -1,0 +1,21 @@
+{
+  "engine": "reference",
+  "target": 6,
+  "pair": [
+    "0xb1c1b261c2b8b944",
+    "0xe9da4f711ff7dd28"
+  ],
+  "nanoseconds": 105587971846,
+  "nodes": 1099511627776,
+  "raw_hits": 24,
+  "states": [
+    [
+      "0xa13e63fd3e5d23ec",
+      "0x296da44468d51e41"
+    ],
+    [
+      "0xdbaede4e061c6204",
+      "0x4ff18cbb63ed7c4a"
+    ]
+  ]
+}

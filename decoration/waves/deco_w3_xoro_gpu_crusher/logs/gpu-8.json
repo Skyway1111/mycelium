@@ -1,0 +1,21 @@
+{
+  "engine": "gpu",
+  "target": 8,
+  "pair": [
+    "0x9569d422f834109f",
+    "0x2c3bc785ef6c0bda"
+  ],
+  "nanoseconds": 252395958,
+  "nodes": 52627362721,
+  "raw_hits": 2,
+  "states": [
+    [
+      "0xb62faceb61bb3044",
+      "0xb9fe42b1b1e09af8"
+    ],
+    [
+      "0xeeb649cc7cba67f8",
+      "0xe59d898d4870d5c4"
+    ]
+  ]
+}

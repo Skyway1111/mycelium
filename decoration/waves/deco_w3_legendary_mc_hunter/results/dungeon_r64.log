@@ -1,0 +1,1 @@
+feature=dungeon mode=box first=500000 trials=998400000 cutoff=3 hits=34395 seconds=99.076958 trials/s=10077015 threads=4

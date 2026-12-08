@@ -1,0 +1,2 @@
+feature=cactuswild mode=mine first=400000000 trials=3600000000 cutoff=7 hits=14945 seconds=73.532737 trials/s=48957786 threads=5
+feature=cactuswild mode=mine first=4000000000 trials=12000000000 cutoff=7 hits=50222 seconds=276.822947 trials/s=43349008 threads=5

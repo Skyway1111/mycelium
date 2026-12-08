@@ -1,0 +1,36 @@
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_Z6verifyPKyjPK12ColdFeaturesyy5QueueI3HitE' for 'sm_120'
+ptxas info    : Function properties for _Z6verifyPKyjPK12ColdFeaturesyy5QueueI3HitE
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 193 registers, used 0 barriers
+ptxas info    : Compile time = 52.868 ms
+ptxas info    : Compiling entry function '_Z12prepare_coldPKyjP12ColdFeatures' for 'sm_120'
+ptxas info    : Function properties for _Z12prepare_coldPKyjP12ColdFeatures
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 123 registers, used 0 barriers
+ptxas info    : Compile time = 50.808 ms
+ptxas info    : Compiling entry function '_Z6suffixPKjjPK8Features5QueueIyEPy' for 'sm_120'
+ptxas info    : Function properties for _Z6suffixPKjjPK8Features5QueueIyEPy
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 240 registers, used 0 barriers, 8192 bytes smem
+ptxas info    : Compile time = 65.598 ms
+ptxas info    : Compiling entry function '_Z8finish31PK4Packj5QueueIjE' for 'sm_120'
+ptxas info    : Function properties for _Z8finish31PK4Packj5QueueIjE
+    2648 bytes stack frame, 5576 bytes spill stores, 9336 bytes spill loads
+ptxas info    : Used 255 registers, used 0 barriers, 2648 bytes cumulative stack size
+ptxas info    : Compile time = 12382.059 ms
+ptxas info    : Compiling entry function '_Z8prefix31PKjj5QueueI4PackE' for 'sm_120'
+ptxas info    : Function properties for _Z8prefix31PKjj5QueueI4PackE
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 250 registers, used 0 barriers
+ptxas info    : Compile time = 144.344 ms
+ptxas info    : Compiling entry function '_Z8prefix24jj5QueueIjE' for 'sm_120'
+ptxas info    : Function properties for _Z8prefix24jj5QueueIjE
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 37 registers, used 0 barriers
+ptxas info    : Compile time = 14.751 ms
+ptxas info    : Compiling entry function '_Z16prepare_featuresPKjjP8Features' for 'sm_120'
+ptxas info    : Function properties for _Z16prepare_featuresPKjjP8Features
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 122 registers, used 0 barriers
+ptxas info    : Compile time = 92.289 ms

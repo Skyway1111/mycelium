@@ -1,0 +1,17 @@
+{
+  "engine": "collector",
+  "target": 4,
+  "pair": [
+    "0x12c6b4194fc93b8c",
+    "0x92fce8568f7e5930"
+  ],
+  "nanoseconds": 104775047450,
+  "nodes": 1099511627776,
+  "raw_hits": 16,
+  "states": [
+    [
+      "0xd67e8b24aa5e82b2",
+      "0x85ee92ff6a1bd003"
+    ]
+  ]
+}

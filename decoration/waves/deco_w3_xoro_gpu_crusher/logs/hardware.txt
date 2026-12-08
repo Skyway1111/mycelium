@@ -1,0 +1,15 @@
+name, driver_version, compute_cap, memory.total [MiB], power.limit [W], clocks.max.sm [MHz]
+NVIDIA GeForce RTX 5080, 620.73.04, 12.0, 16303 MiB, 400.00 W, 3157 MHz
+nvcc: NVIDIA (R) Cuda compiler driver
+Copyright (c) 2005-2026 NVIDIA Corporation
+Built on Mon_Oct_12_19:25:48_PDT_2026
+Cuda compilation tools, release 13.5, V13.5.37
+Build cuda_13.5.r13.5/compiler.39125733_0
+g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)
+CPU(s):                                  16
+Model name:                              AMD Ryzen 7 7800X3D 8-Core Processor
+87580542c0a70bf5fd5da653db07eaf23903d4e5efa0eb11d3ce299a08e8cff1  ../../ref/from2nextlongs.cu
+01ccc33515b8b8956f86c7904ce95bdffad3db02e6a68171af550a6915e03238  reference
+8c491423fbc4e9be3da92d0fc66818b4411947252e0a9f0eeebbdf17f2dfc979  gpu.inc
+abfe50635bb6e00a694898bf8feaae90a0f3cdcee0890a793197e1bc741e5bd1  xoro2_gpu
+4e8412fab91f6dcda8c5c40161d84766123c689a9904a1778ea7a1c600a3f779  ../deco_w2_xoro_sub38_crusher/xoro2_solver

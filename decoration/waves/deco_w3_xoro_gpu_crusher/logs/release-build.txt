@@ -1,0 +1,37 @@
+/usr/local/cuda/bin/nvcc -frandom-seed=5080 -std=c++20 -O3 -arch=sm_120 -Xptxas=-v xoro2_gpu.cu -o xoro2_gpu
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_Z6verifyPKyjPK12ColdFeaturesyy5QueueI3HitE' for 'sm_120'
+ptxas info    : Function properties for _Z6verifyPKyjPK12ColdFeaturesyy5QueueI3HitE
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 186 registers, used 0 barriers
+ptxas info    : Compile time = 50.580 ms
+ptxas info    : Compiling entry function '_Z12prepare_coldPKyjP12ColdFeatures' for 'sm_120'
+ptxas info    : Function properties for _Z12prepare_coldPKyjP12ColdFeatures
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 124 registers, used 0 barriers
+ptxas info    : Compile time = 48.334 ms
+ptxas info    : Compiling entry function '_Z6suffixPKjjPK8Features5QueueIyEPy' for 'sm_120'
+ptxas info    : Function properties for _Z6suffixPKjjPK8Features5QueueIyEPy
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 240 registers, used 0 barriers, 8192 bytes smem
+ptxas info    : Compile time = 62.654 ms
+ptxas info    : Compiling entry function '_Z8finish31PK4Packj5QueueIjE' for 'sm_120'
+ptxas info    : Function properties for _Z8finish31PK4Packj5QueueIjE
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 157 registers, used 0 barriers
+ptxas info    : Compile time = 36.358 ms
+ptxas info    : Compiling entry function '_Z8prefix31PKjj5QueueI4PackE' for 'sm_120'
+ptxas info    : Function properties for _Z8prefix31PKjj5QueueI4PackE
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 250 registers, used 0 barriers
+ptxas info    : Compile time = 102.974 ms
+ptxas info    : Compiling entry function '_Z8prefix24jj5QueueIjE' for 'sm_120'
+ptxas info    : Function properties for _Z8prefix24jj5QueueIjE
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 39 registers, used 0 barriers
+ptxas info    : Compile time = 6.869 ms
+ptxas info    : Compiling entry function '_Z16prepare_featuresPKjjP8Features' for 'sm_120'
+ptxas info    : Function properties for _Z16prepare_featuresPKjjP8Features
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 124 registers, used 0 barriers
+ptxas info    : Compile time = 42.972 ms

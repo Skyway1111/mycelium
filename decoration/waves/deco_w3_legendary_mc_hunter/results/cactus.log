@@ -1,0 +1,1 @@
+feature=cactus mode=mine first=0 trials=400000000 cutoff=6 hits=19132 seconds=23.056070 trials/s=17349011 threads=6

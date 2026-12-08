@@ -1,0 +1,1 @@
+feature=fossil mode=box first=0 trials=99840000 cutoff=22 hits=820 seconds=0.357938 trials/s=278931068 threads=3

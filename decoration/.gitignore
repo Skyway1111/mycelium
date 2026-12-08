@@ -1,6 +1,7 @@
 # Build directories and compiled artifacts
 build/
 .build/
+scratch/
 __pycache__/
 *.o
 *.obj
@@ -23,5 +24,9 @@ waves/*/cuts
 waves/*/collisions
 waves/*/search
 waves/*/xoro2_gpu
+waves/*/collector
+waves/*/reference
+waves/*/cpu_solver
+waves/*/validate
 waves/*/feature_miner
 waves/*/solver

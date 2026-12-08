@@ -1,0 +1,21 @@
+{
+  "engine": "cpu",
+  "target": 0,
+  "pair": [
+    "0xd8e2ccd2b51b1139",
+    "0x5fe7c3ca0e577218"
+  ],
+  "nanoseconds": 153820148090,
+  "nodes": 62733861853,
+  "raw_hits": 2,
+  "states": [
+    [
+      "0xc936bbf7b4ee3280",
+      "0xa625cbde537f4d96"
+    ],
+    [
+      "0xf2bb1e7ff692b4cf",
+      "0x3b7a5493e096aa75"
+    ]
+  ]
+}
