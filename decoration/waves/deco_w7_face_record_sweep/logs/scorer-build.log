@@ -1,0 +1,6 @@
+g++ -O3 -std=c++20 -ffp-contract=off -march=native -fopenmp score.cpp .build/biome.o .build/biomenoise.o .build/biomes.o .build/generator.o .build/layers.o .build/noise.o -o .build/score
+In file included from score.cpp:2:
+../deco_w5_world_record_diamonds/score.cpp: In function ‘int wave5_cli(int, char**)’:
+../deco_w5_world_record_diamonds/score.cpp:135:1: warning: control reaches end of non-void function [-Wreturn-type]
+  135 | }
+      | ^

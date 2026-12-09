@@ -13,6 +13,9 @@ __pycache__/
 *.jar
 *.pyc
 
+# Large raw intermediate dumps
+waves/*/results/scored_realizations.tsv.gz
+
 # Standalone compiled executables in wave directories
 waves/*/xoro2_solver
 waves/*/packed_solver

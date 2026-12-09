@@ -1,0 +1,6 @@
+.build/
+__pycache__/
+!logs/
+!logs/*.tsv
+!logs/*.log
+!logs/*.err

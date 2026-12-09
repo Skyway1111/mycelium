@@ -1,0 +1,61 @@
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_Z5firstILb0ELb0EEvmjPmPj' for 'sm_120'
+ptxas info    : Function properties for _Z5firstILb0ELb0EEvmjPmPj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 28 registers, used 0 barriers
+ptxas info    : Compile time = 10.564 ms
+ptxas info    : Compiling entry function '_Z5firstILb1ELb1EEvmjPmPj' for 'sm_120'
+ptxas info    : Function properties for _Z5firstILb1ELb1EEvmjPmPj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 34 registers, used 0 barriers
+ptxas info    : Compile time = 6.771 ms
+ptxas info    : Compiling entry function '_Z11compactWestILi8ELb0ELb0EEvmjPmPj' for 'sm_120'
+ptxas info    : Function properties for _Z11compactWestILi8ELb0ELb0EEvmjPmPj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers, 2048 bytes smem
+ptxas info    : Compile time = 17.770 ms
+ptxas info    : Compiling entry function '_Z11compactWestILi32ELb0ELb0EEvmjPmPj' for 'sm_120'
+ptxas info    : Function properties for _Z11compactWestILi32ELb0ELb0EEvmjPmPj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers, 8192 bytes smem
+ptxas info    : Compile time = 18.046 ms
+ptxas info    : Compiling entry function '_Z11compactWestILi8ELb1ELb1EEvmjPmPj' for 'sm_120'
+ptxas info    : Function properties for _Z11compactWestILi8ELb1ELb1EEvmjPmPj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers, 18432 bytes smem
+ptxas info    : Compile time = 17.210 ms
+ptxas info    : Compiling entry function '_Z11compactWestILi32ELb1ELb0EEvmjPmPj' for 'sm_120'
+ptxas info    : Function properties for _Z11compactWestILi32ELb1ELb0EEvmjPmPj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers, 8192 bytes smem
+ptxas info    : Compile time = 18.021 ms
+ptxas info    : Compiling entry function '_Z5firstILb1ELb0EEvmjPmPj' for 'sm_120'
+ptxas info    : Function properties for _Z5firstILb1ELb0EEvmjPmPj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 38 registers, used 0 barriers
+ptxas info    : Compile time = 11.145 ms
+ptxas info    : Compiling entry function '_Z10locateWestPKmPKjP3HitPjb' for 'sm_120'
+ptxas info    : Function properties for _Z10locateWestPKmPKjP3HitPjb
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 100 registers, used 0 barriers
+ptxas info    : Compile time = 114.988 ms
+ptxas info    : Compiling entry function '_Z6locatePK9CandidatePKjP3HitPj' for 'sm_120'
+ptxas info    : Function properties for _Z6locatePK9CandidatePKjP3HitPj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 46 registers, used 0 barriers
+ptxas info    : Compile time = 41.878 ms
+ptxas info    : Compiling entry function '_Z6refinePKmPKjP9CandidatePji' for 'sm_120'
+ptxas info    : Function properties for _Z6refinePKmPKjP9CandidatePji
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 42 registers, used 0 barriers
+ptxas info    : Compile time = 57.026 ms
+ptxas info    : Compiling entry function '_Z12fossilSearchmjPmPj' for 'sm_120'
+ptxas info    : Function properties for _Z12fossilSearchmjPmPj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 36 registers, used 0 barriers
+ptxas info    : Compile time = 19.480 ms
+ptxas info    : Compiling entry function '_Z11rarityPairsmjPmPj' for 'sm_120'
+ptxas info    : Function properties for _Z11rarityPairsmjPmPj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 26 registers, used 0 barriers
+ptxas info    : Compile time = 5.124 ms
