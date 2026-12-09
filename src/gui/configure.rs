@@ -15,9 +15,10 @@ use crate::wr_sync::{
     WrSyncReport, OFFICIAL_SPREADSHEET_URL,
 };
 use crate::gui::history::{
-    BiomeRuleConfig, ChannelTuningConfig, EngineMode, ScopeKind, SearchHistory, SearchPreset,
-    SessionConfig, UlbTuningConfig,
+    BiomeRuleConfig, ChannelTuningConfig, EngineMode, LavaTuningConfig, ScopeKind, SearchHistory,
+    SearchPreset, SessionConfig, UlbTuningConfig,
 };
+use crate::lava_verify::{WR_VIDEO_LENGTH, WR_VIDEO_OPEN, WR_VIDEO_SQUARE80, WR_VIDEO_VOLUME};
 use crate::gui::theme::{
     text_field,
     biome_color, dim, fmt_area, fmt_seeds, group_label, inset, link, page_header, panel,
@@ -55,6 +56,8 @@ pub struct ConfigureState {
     pub ulb_preset: String,
     pub ulb_tuning: UlbTuningConfig,
     pub ulb_min_area_text: String,
+    pub lava_preset: String,
+    pub lava_tuning: LavaTuningConfig,
 
     // Presets
     pub active_preset_id: Option<String>,
@@ -116,6 +119,8 @@ impl ConfigureState {
             ulb_preset: "whale".to_string(),
             ulb_min_area_text: fmt_compact_input(ulb_tuning.min_report_area),
             ulb_tuning,
+            lava_preset: "balanced".to_string(),
+            lava_tuning: LavaTuningConfig::from_preset_name("balanced"),
             active_preset_id: Some("builtin_fleet_lb_all".to_string()),
             show_save_preset: false,
             save_preset_name: String::new(),
@@ -173,6 +178,7 @@ impl ConfigureState {
             return false;
         }
         match self.engine {
+            EngineMode::LavaSea => Some(self.lava_tuning) == p.lava_tuning,
             EngineMode::UlbMushroom => Some(self.ulb_tuning) == p.ulb_tuning,
             EngineMode::Fleet => {
                 self.large_biomes == p.large_biomes
@@ -198,6 +204,7 @@ impl ConfigureState {
     /// What is being searched, in plain words. Also the default session name.
     fn describe(&self) -> String {
         match self.engine {
+            EngineMode::LavaSea => format!("Lava Sea · {} · q < {:.4}", self.lava_preset, self.lava_tuning.q_max),
             EngineMode::UlbMushroom => format!("Mushroom Fields · Large Biomes · unbounded · p < {:.2}", self.ulb_tuning.q_max),
             EngineMode::Fleet => {
                 let b = match self.selected_biomes.len() {
@@ -242,6 +249,14 @@ impl ConfigureState {
             .ulb_tuning
             .unwrap_or_else(|| UlbTuningConfig::from_preset_name(&self.ulb_preset));
         self.ulb_min_area_text = fmt_compact_input(self.ulb_tuning.min_report_area);
+        self.lava_preset = if preset.lava_preset.is_empty() {
+            "balanced".to_string()
+        } else {
+            preset.lava_preset.clone()
+        };
+        self.lava_tuning = preset
+            .lava_tuning
+            .unwrap_or_else(|| LavaTuningConfig::from_preset_name(&self.lava_preset));
         if let Some(first_rule) = self.biome_rules.keys().next().cloned() {
             self.select_rule_biome(&first_rule);
         } else if let Some(first_b) = self.selected_biomes.iter().next().cloned() {
@@ -314,20 +329,22 @@ impl ConfigureState {
             name,
             description,
             tag: match self.engine {
+                EngineMode::LavaSea => "LAVA".to_string(),
                 EngineMode::UlbMushroom => "ULB".to_string(),
                 EngineMode::Fleet if self.scope.is_origin_only() => "(0,0)".to_string(),
                 EngineMode::Fleet => "CUSTOM".to_string(),
             },
             builtin: false,
             engine: self.engine,
-            large_biomes: if self.engine == EngineMode::UlbMushroom {
-                true
-            } else {
-                self.large_biomes
+            large_biomes: match self.engine {
+                EngineMode::UlbMushroom => true,
+                EngineMode::LavaSea => false,
+                EngineMode::Fleet => self.large_biomes,
             },
             scope: self.effective_scope(),
             selected_biomes: match self.engine {
                 EngineMode::UlbMushroom => vec!["mushroom_fields".to_string()],
+                EngineMode::LavaSea => Vec::new(),
                 EngineMode::Fleet => self.selected_biomes.iter().cloned().collect(),
             },
             biome_rules: clean_rules,
@@ -335,6 +352,12 @@ impl ConfigureState {
             ulb_preset: self.ulb_preset.clone(),
             ulb_tuning: if self.engine == EngineMode::UlbMushroom {
                 Some(self.ulb_tuning)
+            } else {
+                None
+            },
+            lava_preset: self.lava_preset.clone(),
+            lava_tuning: if self.engine == EngineMode::LavaSea {
+                Some(self.lava_tuning)
             } else {
                 None
             },
@@ -347,9 +370,15 @@ impl ConfigureState {
         self.ulb_min_area_text = fmt_compact_input(self.ulb_tuning.min_report_area);
     }
 
+    pub fn set_lava_template(&mut self, key: &str) {
+        self.lava_preset = key.to_string();
+        self.lava_tuning = LavaTuningConfig::from_preset_name(key);
+    }
+
     pub fn effective_scope(&self) -> ScopeKind {
         match self.engine {
             EngineMode::UlbMushroom => ScopeKind::Unbounded,
+            EngineMode::LavaSea => ScopeKind::Bounded30M,
             EngineMode::Fleet => self.scope,
         }
     }
@@ -363,6 +392,14 @@ impl ConfigureState {
             .ulb_tuning
             .unwrap_or_else(|| UlbTuningConfig::from_preset_name(&cfg.ulb_preset));
         self.ulb_min_area_text = fmt_compact_input(self.ulb_tuning.min_report_area);
+        self.lava_preset = if cfg.lava_preset.is_empty() {
+            "balanced".to_string()
+        } else {
+            cfg.lava_preset.clone()
+        };
+        self.lava_tuning = cfg
+            .lava_tuning
+            .unwrap_or_else(|| LavaTuningConfig::from_preset_name(&self.lava_preset));
         self.channel_tuning = cfg.channel_tuning.clone();
         self.active_preset_id = None;
         if cfg.base_seed == 0 {
@@ -436,6 +473,7 @@ impl ConfigureState {
 
     pub fn active_channels(&self) -> Vec<(String, usize)> {
         match self.engine {
+            EngineMode::LavaSea => vec![("LAVA_SEA".to_string(), 4)],
             EngineMode::UlbMushroom => vec![("ULB_MUSHROOM".to_string(), 1)],
             EngineMode::Fleet => {
                 let focus: Option<Vec<String>> = if self.selected_biomes.is_empty() {
@@ -497,10 +535,12 @@ impl ConfigureState {
     pub fn dedup_config(&self, base_seed: u64) -> SessionConfig {
         let selected_biomes: Vec<String> = match self.engine {
             EngineMode::UlbMushroom => vec!["mushroom_fields".to_string()],
+            EngineMode::LavaSea => Vec::new(),
             EngineMode::Fleet => self.selected_biomes.iter().cloned().collect(),
         };
         let large = match self.engine {
             EngineMode::UlbMushroom => true,
+            EngineMode::LavaSea => false,
             EngineMode::Fleet => self.large_biomes,
         };
         let scope = self.effective_scope();
@@ -534,6 +574,12 @@ impl ConfigureState {
             } else {
                 None
             },
+            lava_preset: self.lava_preset.clone(),
+            lava_tuning: if self.engine == EngineMode::LavaSea {
+                Some(self.lava_tuning)
+            } else {
+                None
+            },
             gpu_indices: Vec::new(),
             cpu_threads: self.cpu_threads,
             slice_secs: self.slice_secs,
@@ -545,10 +591,12 @@ impl ConfigureState {
         let (range_start, range_end) = self.resolved_range()?;
         let selected_biomes: Vec<String> = match self.engine {
             EngineMode::UlbMushroom => vec!["mushroom_fields".to_string()],
+            EngineMode::LavaSea => Vec::new(),
             EngineMode::Fleet => self.selected_biomes.iter().cloned().collect(),
         };
         let large = match self.engine {
             EngineMode::UlbMushroom => true,
+            EngineMode::LavaSea => false,
             EngineMode::Fleet => self.large_biomes,
         };
         let scope = self.effective_scope();
@@ -588,6 +636,12 @@ impl ConfigureState {
                 ulb_preset: self.ulb_preset.clone(),
                 ulb_tuning: if self.engine == EngineMode::UlbMushroom {
                     Some(self.ulb_tuning)
+                } else {
+                    None
+                },
+                lava_preset: self.lava_preset.clone(),
+                lava_tuning: if self.engine == EngineMode::LavaSea {
+                    Some(self.lava_tuning)
                 } else {
                     None
                 },
@@ -685,6 +739,7 @@ pub fn render_configure(
             ui.vertical(|ui| match state.engine {
                 EngineMode::Fleet => render_biome_panel(ui, state, history),
                 EngineMode::UlbMushroom => render_ulb_panel(ui, state),
+                EngineMode::LavaSea => render_lava_panel(ui, state),
             });
         });
     });
@@ -889,25 +944,29 @@ fn render_setup_panel(ui: &mut Ui, state: &mut ConfigureState, history: &SearchH
         ui.separator();
         ui.add_space(4.0);
 
-        // Need-to-know: only surface the Mushroom specialist engine toggle when Mushroom Fields is focused (or already active)
-        let show_engine_toggle = state.engine == EngineMode::UlbMushroom
-            || (state.selected_biomes.len() == 1 && state.selected_biomes.contains("mushroom_fields"));
-        if show_engine_toggle {
-            form_row(ui, "Engine", |ui| {
-                if segmented(
-                    ui,
-                    &mut state.engine,
-                    &[
-                        (EngineMode::Fleet, "Standard", "General Overworld hunter (bounded or unbounded)"),
-                        (EngineMode::UlbMushroom, "Mushroom specialist", "Dedicated Large Biomes Mushroom Fields hunter (~135 B/s)"),
-                    ],
-                ) && state.engine == EngineMode::UlbMushroom
-                {
-                    state.large_biomes = true;
-                    state.scope = ScopeKind::Unbounded;
+        form_row(ui, "Engine", |ui| {
+            if segmented(
+                ui,
+                &mut state.engine,
+                &[
+                    (EngineMode::Fleet, "Biomes", "General Overworld biome hunter (bounded, unbounded, or spawn)"),
+                    (EngineMode::UlbMushroom, "Mushroom", "Dedicated Large Biomes Mushroom Fields hunter (~135 B/s)"),
+                    (EngineMode::LavaSea, "Lava Sea", "Underground Lava Sea WR hunter (Y = -63..-55, ~60–96 B/s)"),
+                ],
+            ) {
+                match state.engine {
+                    EngineMode::UlbMushroom => {
+                        state.large_biomes = true;
+                        state.scope = ScopeKind::Unbounded;
+                    }
+                    EngineMode::LavaSea => {
+                        state.large_biomes = false;
+                        state.scope = ScopeKind::Bounded30M;
+                    }
+                    EngineMode::Fleet => {}
                 }
-            });
-        }
+            }
+        });
 
         match state.engine {
             EngineMode::Fleet => {
@@ -995,6 +1054,27 @@ fn render_setup_panel(ui: &mut Ui, state: &mut ConfigureState, history: &SearchH
                         state.set_ulb_template(k);
                     }
                     ui.label(small("Fine-tune individual gates on the right."));
+                });
+            }
+            EngineMode::LavaSea => {
+                form_row(ui, "Template", |ui| {
+                    let mut k: &str = match state.lava_preset.as_str() {
+                        "strict" => "strict",
+                        "wide" => "wide",
+                        _ => "balanced",
+                    };
+                    if segmented(
+                        ui,
+                        &mut k,
+                        &[
+                            ("balanced", "Balanced", "q < 0.0090 · 6-phase Neyman-Pearson · ~60 B/s"),
+                            ("strict", "Strict", "q < 0.0075 · tighter gates for 600K+ volume · ~96 B/s"),
+                            ("wide", "Wide CRT-2", "CRT radius 2 + 4-phase bypass · recovers 631K & long rivers"),
+                        ],
+                    ) {
+                        state.set_lava_template(k);
+                    }
+                    ui.label(small("Hunts Volume, Open Lava, Length & ≥80% Square WRs at Y = -63..-55."));
                 });
             }
         }
@@ -1649,6 +1729,132 @@ fn render_ulb_panel(ui: &mut Ui, state: &mut ConfigureState) {
                     if link(ui, &fmt_compact_input(v)).clicked() {
                         t.min_report_area = v;
                         state.ulb_min_area_text = fmt_compact_input(v);
+                    }
+                }
+            });
+            ui.end_row();
+        });
+    });
+}
+
+fn render_lava_panel(ui: &mut Ui, state: &mut ConfigureState) {
+    let base = LavaTuningConfig::from_preset_name(&state.lava_preset);
+    panel().show(ui, |ui| {
+        let dirty = state.lava_tuning != base;
+        let mut reset = false;
+        panel_title(ui, "Lava Sea gates", |ui| {
+            if dirty {
+                reset = ui.button("Reset to template").clicked();
+                ui.label(RichText::new("modified").size(FS_SMALL).color(WARN));
+            }
+        });
+        if reset {
+            let key = state.lava_preset.clone();
+            state.set_lava_template(&key);
+        }
+        ui.label(small(
+            "6-phase Neyman-Pearson LUT + sparse Oct-0/1 monopole torus + CRT flood-fill + exact vanilla 3D verifier.",
+        ));
+        ui.add_space(6.0);
+
+        inset().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.label(small("Targets (YouTube WRs):"));
+                ui.label(RichText::new(format!("Vol > {}", fmt_area(WR_VIDEO_VOLUME))).size(FS_SMALL).color(WARN));
+                ui.label(small("·"));
+                ui.label(RichText::new(format!("Open > {}", fmt_area(WR_VIDEO_OPEN))).size(FS_SMALL).color(WARN));
+                ui.label(small("·"));
+                ui.label(RichText::new(format!("Len > {:.0}b", WR_VIDEO_LENGTH)).size(FS_SMALL).color(WARN));
+                ui.label(small("·"));
+                ui.label(RichText::new(format!("Sq80 > {}×{}", WR_VIDEO_SQUARE80, WR_VIDEO_SQUARE80)).size(FS_SMALL).color(WARN));
+            });
+        });
+        ui.add_space(10.0);
+
+        let t = &mut state.lava_tuning;
+        let drag_f = |ui: &mut Ui, v: &mut f32, speed: f64, lo: f32, hi: f32, dec: usize| {
+            ui.add(egui::DragValue::new(v).speed(speed).range(lo..=hi).fixed_decimals(dec));
+        };
+
+        group_label(ui, "Stage 0 · 6-phase Neyman-Pearson gate");
+        egui::Grid::new("lava_s0").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
+            ui.label(dim("q_max <"));
+            ui.horizontal(|ui| {
+                drag_f(ui, &mut t.q_max, 0.0002, 0.0020, 0.0400, 4);
+                ui.spacing_mut().item_spacing.x = 12.0;
+                for v in [0.0075f32, 0.0090, 0.0105, 0.0140] {
+                    if link(ui, &format!("{v:.4}")).clicked() {
+                        t.q_max = v;
+                    }
+                }
+            });
+            ui.end_row();
+            ui.label(dim("Core 4-phase bypass"));
+            ui.horizontal(|ui| {
+                drag_f(ui, &mut t.core_q_fraction, 0.01, 0.0, 0.80, 2);
+                ui.label(small("0 = off · 0.36 = bypass cave_layer when cc0+cc1 are ultra-tight"));
+            });
+            ui.end_row();
+            ui.label(dim("Phase weights"));
+            ui.horizontal(|ui| {
+                ui.label(small("cc0"));
+                drag_f(ui, &mut t.w_cc0, 0.05, 0.0, 10.0, 2);
+                ui.label(small("cc1"));
+                drag_f(ui, &mut t.w_cc1, 0.05, 0.0, 10.0, 2);
+                ui.label(small("cl0"));
+                drag_f(ui, &mut t.w_cl, 0.05, 0.0, 5.0, 2);
+            });
+            ui.end_row();
+        });
+        ui.add_space(10.0);
+
+        group_label(ui, "Stages 2–3 · Sparse monopole torus & CRT");
+        egui::Grid::new("lava_s23").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
+            ui.label(dim("CRT radius"));
+            segmented(
+                ui,
+                &mut t.crt_rad,
+                &[
+                    (1, "±1 (9 tiles)", "Fastest (~60–96 B/s)"),
+                    (2, "±2 (25 tiles)", "Wider spatial reach for split peaks & long rivers"),
+                ],
+            );
+            ui.end_row();
+            ui.label(dim("Peak / sum gates"));
+            ui.horizontal(|ui| {
+                ui.label(small("hi"));
+                drag_f(ui, &mut t.hi_cut, 0.01, 0.40, 1.20, 2);
+                ui.label(small("lo"));
+                drag_f(ui, &mut t.lo_cut, 0.01, 0.30, 1.10, 2);
+                ui.label(small("sum"));
+                drag_f(ui, &mut t.sum_min, 0.01, 0.80, 2.20, 2);
+                ui.label(small("ab01"));
+                drag_f(ui, &mut t.ab01_cut, 0.01, 0.40, 1.50, 2);
+            });
+            ui.end_row();
+        });
+        ui.add_space(10.0);
+
+        group_label(ui, "GPU emission & batch size");
+        egui::Grid::new("lava_emit").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
+            ui.label(dim("Min GPU vol / span / sq"));
+            ui.horizontal(|ui| {
+                ui.label(small("vol"));
+                drag_f(ui, &mut t.min_gpu_vol, 5000.0, 150_000.0, 900_000.0, 0);
+                ui.label(small("span"));
+                drag_f(ui, &mut t.min_gpu_span, 10.0, 400.0, 1600.0, 0);
+                ui.label(small("sq"));
+                drag_f(ui, &mut t.min_gpu_sq, 8.0, 160.0, 640.0, 0);
+            });
+            ui.end_row();
+            ui.label(dim("Batch size (M seeds)"));
+            ui.horizontal(|ui| {
+                ui.add(egui::DragValue::new(&mut t.batch_m).speed(8).range(16..=2048));
+                ui.spacing_mut().item_spacing.x = 12.0;
+                for v in [67u32, 268, 536, 1073] {
+                    if link(ui, &format!("{v}M")).clicked() {
+                        t.batch_m = v;
                     }
                 }
             });

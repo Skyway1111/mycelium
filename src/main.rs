@@ -9,11 +9,13 @@ mod crt;
 mod engine_control;
 mod fleet;
 mod gpu_crt;
+mod gpu_lava;
 mod gpu_mushroom;
 mod gpu_ulb;
 #[cfg(feature = "gui")]
 mod gui;
 mod kernels;
+mod lava_verify;
 mod mc_verify;
 mod noise;
 mod rng;
@@ -58,6 +60,8 @@ USAGE:
   mycelium dashboard [OPTIONS]           Live multi-pod / local-log tabbed Biome Records web dashboard (Overall & 0,0)
   mycelium ulb <hunt|verify|profile|measure|audit> [OPTIONS]
                                          Specialized ULB Mushroom Island white-whale engine (`ulb --help`)
+  mycelium lava <hunt|verify|profile|measure> [OPTIONS]
+                                         Blazing-fast GPU Overworld Underground Lava Sea WR hunter (`lava --help`)
 
 DASHBOARD OPTIONS:
   --http <addr:port>      Bind address (default: 127.0.0.1:8088)
@@ -763,6 +767,148 @@ fn cmd_ulb(args: &[String]) -> Result<(), String> {
     }
 }
 
+const LAVA_USAGE: &str = "mycelium lava — Blazing-Fast RTX GPU Overworld Underground Lava Sea WR Hunter
+                6-Phase Neyman-Pearson PTX LUT + Sparse Monopole Torus CRT + 16x16 Bitboard Flood-Fill + Exact 3D Verifier
+
+USAGE:
+  mycelium lava hunt [OPTIONS]               Hunt Volume, Open Lava, Length & >=80%-Open Square WRs
+  mycelium lava verify [OPTIONS]             Measure references and verify GPU spatial scan & Stage-0 replay
+  mycelium lava profile [OPTIONS]            Hardware-timed per-kernel GPU breakdown on the RTX 5080
+  mycelium lava measure <seed> <x> <z> [--all-copies]
+                                             Exact vanilla 1.18-26.3 3D flood-fill measurement
+
+OPTIONS:
+  --preset <balanced|strict|wide>  balanced (default, 6-phase Neyman-Pearson), strict (tighter), wide (CRT_RAD=2 + 4-phase bypass)
+  --gpus <all|0,1,...>         OpenCL GPU indices to use (default: all)
+  --q-max <float>              Seed phase threshold (balanced default: 0.0090)
+  --crt-rad <1|2>              Mod-331 CRT offset radius (default: 1)
+  --sum-min <float>            CRT A01+B01 sum gate (default: 1.52)
+  --ab01 <float>               Spatial plateau/spine score gate (default: 0.92)
+  --min-gpu-vol <float>        Minimum GPU estimated volume to emit to CPU (default: 460000)
+  --min-gpu-span <float>       Minimum GPU estimated length to emit to CPU (default: 900)
+  --min-gpu-sq <float>         Minimum GPU estimated square side to emit to CPU (default: 384)
+  --batch-m <int>              Millions of raw seeds per GPU batch (balanced default: 536)
+  --start <seed>               Starting 64-bit seed (default: random)
+  --threads <N>                CPU verifier threads (default: all logical cores)
+  --secs <N>                   Stop after N seconds (default: run forever)
+  --refresh <secs>             Terminal status print interval in seconds (default: 5)
+  --out <file>                 Append verified WR hits to file (default: lava_hits.log)
+  --http <addr>                Serve live web dashboard on addr (e.g. 0.0.0.0:8080)
+";
+
+fn cmd_lava(args: &[String]) -> Result<(), String> {
+    let Some((sub, rest)) = args.split_first() else {
+        println!("{LAVA_USAGE}");
+        return Ok(());
+    };
+    if matches!(sub.as_str(), "-h" | "--help") {
+        println!("{LAVA_USAGE}");
+        return Ok(());
+    }
+    if sub == "measure" {
+        let mut pos = Vec::new();
+        let mut all_copies = false;
+        let mut rad = 768i32;
+        let mut a = Args::new(rest);
+        while let Some(tok) = a.next() {
+            match tok {
+                "--all-copies" => all_copies = true,
+                "--radius" => rad = a.val(tok),
+                t if t.starts_with("--") => die(format!("unknown lava measure arg: {t}")),
+                t => pos.push(t),
+            }
+        }
+        if pos.len() < 3 {
+            die("usage: mycelium lava measure <seed> <x> <z> [--all-copies]");
+        }
+        let seed: i64 = pos[0].parse().unwrap_or_else(|_| die("invalid seed"));
+        let x: i32 = pos[1].parse().unwrap_or_else(|_| die("invalid x"));
+        let z: i32 = pos[2].parse().unwrap_or_else(|_| die("invalid z"));
+        let t0 = Instant::now();
+        if all_copies {
+            let res = lava_verify::measure_exact_all_copies(seed as u64, x, z, rad);
+            println!("Measured {} periodic copies in {:.2}s:", res.len(), t0.elapsed().as_secs_f64());
+            for r in res {
+                println!(
+                    "  /tp @s {:9} -53 {:9} | vol={:<8} open={:<7} surf={:<7} diam={:<7.1} sq80={}x{} (@ {},{}) bbox={}x{} clip={}",
+                    r.best_x, r.best_z, r.volume, r.open_lava, r.surf_m55, r.diameter,
+                    r.square80, r.square80, r.sq_x, r.sq_z, r.bbox_w, r.bbox_h, r.clipped
+                );
+            }
+        } else if let Some(r) = lava_verify::measure_exact(seed as u64, x, z, rad) {
+            println!(
+                "Seed: {}  /tp @s {} -53 {} ({:.2}s)\n  volume={} | open_lava={} | surf_m55={} | diameter={:.1} | square80={}x{} (@ {},{}) | bbox={}x{} | clipped={}",
+                r.seed, r.best_x, r.best_z, t0.elapsed().as_secs_f64(),
+                r.volume, r.open_lava, r.surf_m55, r.diameter, r.square80, r.square80,
+                r.sq_x, r.sq_z, r.bbox_w, r.bbox_h, r.clipped
+            );
+        } else {
+            println!("No lava sea found near ({}, {})", x, z);
+        }
+        return Ok(());
+    }
+
+    let preset = rest.iter().position(|a| a == "--preset").and_then(|i| rest.get(i + 1));
+    let mut cfg = match preset.map(String::as_str) {
+        None | Some("balanced") => gpu_lava::LavaConfig::balanced(),
+        Some("strict") => gpu_lava::LavaConfig::strict(),
+        Some("wide") => gpu_lava::LavaConfig::wide(),
+        Some(other) => die(format!("unknown lava preset '{other}', use balanced, wide, or strict")),
+    };
+    let (mut gpus, mut start, mut threads, mut secs, mut out, mut refresh, mut http_bind) = (
+        None,
+        random_seed(),
+        all_threads(),
+        None,
+        "lava_hits.log".to_string(),
+        5.0f64,
+        None,
+    );
+    let mut a = Args::new(rest);
+    while let Some(f) = a.next() {
+        match f {
+            "--preset" => { a.str(f); }
+            "--gpus" => gpus = gpu_filter(a.str(f)),
+            "--q-max" => cfg.q_max = a.val(f),
+            "--crt-rad" => cfg.crt_rad = a.val(f),
+            "--sum-min" => cfg.sum_min = a.val(f),
+            "--ab01" => cfg.ab01_cut = a.val(f),
+            "--min-gpu-vol" => cfg.min_gpu_vol = a.val(f),
+            "--min-gpu-span" => cfg.min_gpu_span = a.val(f),
+            "--min-gpu-sq" => cfg.min_gpu_sq = a.val(f),
+            "--batch-m" => cfg.batch_seeds = a.val::<u64>(f) * 1_000_000,
+            "--start" => start = a.seed(f),
+            "--threads" => threads = a.val(f),
+            "--secs" => secs = Some(a.val::<f64>(f)),
+            "--refresh" => refresh = a.val(f),
+            "--out" => out = a.str(f).to_string(),
+            "--http" => http_bind = Some(a.str(f).to_string()),
+            other => die(format!("unknown lava arg: {other}")),
+        }
+    }
+    match sub.as_str() {
+        "verify" => gpu_lava::verify_lava_records(&cfg),
+        "profile" => gpu_lava::profile_lava_gpu(&cfg, secs.unwrap_or(5.0), start),
+        "hunt" => gpu_lava::run_lava_hunt(
+            cfg,
+            gpu_lava::LavaRun {
+                gpu_filter: gpus,
+                start_seed: start,
+                cpu_threads: threads,
+                max_seconds: secs,
+                out_path: out,
+                refresh_secs: refresh,
+                http_bind,
+                control: None,
+            },
+        ),
+        other => {
+            println!("{LAVA_USAGE}");
+            Err(format!("Unknown lava command: {other}"))
+        }
+    }
+}
+
 fn main() {
     let _ = wr_sync::load_persisted_wrs();
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -791,6 +937,7 @@ fn main() {
         "dashboard" => cmd_dashboard(rest),
         "gui" => cmd_gui(),
         "ulb" => cmd_ulb(rest),
+        "lava" => cmd_lava(rest),
         other => {
             println!("{USAGE}");
             Err(format!("Unknown command: {other}"))

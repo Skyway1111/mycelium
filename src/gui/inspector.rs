@@ -11,8 +11,12 @@ use crate::gui::monitor::InspectRequest;
 use crate::gui::theme::{
     text_field,
     biome_color, dim, fmt_area, link, mono, page_header, panel, panel_title, parse_seed_u64,
-    primary_button, segmented, small, BAD, BG_INPUT, BORDER, CTRL_H, GAP, TEXT, TEXT_DIM,
-    WARN,
+    primary_button, segmented, slug_swatch, small, BAD, BG_INPUT, BORDER, CTRL_H, GAP, TEXT,
+    TEXT_DIM, WARN,
+};
+use crate::lava_verify::{
+    measure_exact as measure_lava_exact, LavaExactResult, WR_VIDEO_LENGTH, WR_VIDEO_OPEN,
+    WR_VIDEO_SQUARE80, WR_VIDEO_VOLUME,
 };
 use crate::mc_verify::{
     biome_at_quart, biome_grid_quart, init_mc_lut, measure_exact, ExactBiomeHit, DIM_OVERWORLD,
@@ -42,6 +46,11 @@ struct ExactResult {
     elapsed_secs: f64,
 }
 
+struct LavaInspectResult {
+    res: Option<LavaExactResult>,
+    elapsed_secs: f64,
+}
+
 pub struct InspectorState {
     pub seed_text: String,
     pub x_text: String,
@@ -56,12 +65,15 @@ pub struct InspectorState {
     map_gen: Arc<std::sync::atomic::AtomicU64>,
     exact_pending: Arc<Mutex<Option<ExactResult>>>,
     exact_busy: Arc<std::sync::atomic::AtomicBool>,
+    lava_pending: Arc<Mutex<Option<LavaInspectResult>>>,
+    lava_busy: Arc<std::sync::atomic::AtomicBool>,
 
     texture: Option<TextureHandle>,
     last_map: Option<(u64, i64, i64, i32, bool, i32, Vec<i32>, f64)>,
     /// Biomes on the current map, most common first: (id, pixel count).
     legend: Vec<(i32, usize)>,
     last_exact: Option<ExactResult>,
+    last_lava: Option<LavaInspectResult>,
     error_msg: Option<String>,
 }
 
@@ -80,10 +92,13 @@ impl Default for InspectorState {
             map_gen: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             exact_pending: Arc::new(Mutex::new(None)),
             exact_busy: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            lava_pending: Arc::new(Mutex::new(None)),
+            lava_busy: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             texture: None,
             last_map: None,
             legend: Vec::new(),
             last_exact: None,
+            last_lava: None,
             error_msg: None,
         }
     }
@@ -97,15 +112,26 @@ impl InspectorState {
         self.y_text = req.y.to_string();
         self.large_biomes = req.large_biomes;
         self.bounded = req.bounded;
-        self.blocks_per_px = if req.large_biomes { 128 } else { 32 };
+        self.blocks_per_px = if req.y <= -48 {
+            16
+        } else if req.large_biomes {
+            128
+        } else {
+            32
+        };
         self.last_exact = None;
+        self.last_lava = None;
         self.error_msg = None;
         self.trigger_map_render(ctx);
+        if req.y <= -48 {
+            self.trigger_lava_measure(ctx);
+        }
     }
 
     pub fn is_busy(&self) -> bool {
         self.map_busy.load(std::sync::atomic::Ordering::Relaxed)
             || self.exact_busy.load(std::sync::atomic::Ordering::Relaxed)
+            || self.lava_busy.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     fn parsed_inputs(&self) -> Result<(u64, i64, i64, i32), String> {
@@ -267,6 +293,38 @@ impl InspectorState {
         });
     }
 
+    pub fn trigger_lava_measure(&mut self, ctx: &egui::Context) {
+        let (seed, cx, cz, _) = match self.parsed_inputs() {
+            Ok(v) => v,
+            Err(e) => {
+                self.error_msg = Some(e);
+                return;
+            }
+        };
+        if self.lava_busy.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        self.error_msg = None;
+        let pending = Arc::clone(&self.lava_pending);
+        let busy = Arc::clone(&self.lava_busy);
+        let ctx_clone = ctx.clone();
+
+        busy.store(true, std::sync::atomic::Ordering::SeqCst);
+        thread::spawn(move || {
+            let t0 = Instant::now();
+            let res = measure_lava_exact(seed, cx as i32, cz as i32, 768);
+            let out = LavaInspectResult {
+                res,
+                elapsed_secs: t0.elapsed().as_secs_f64(),
+            };
+            if let Ok(mut g) = pending.lock() {
+                *g = Some(out);
+            }
+            busy.store(false, std::sync::atomic::Ordering::SeqCst);
+            ctx_clone.request_repaint();
+        });
+    }
+
     fn poll_async(&mut self, ctx: &egui::Context) {
         if let Ok(mut g) = self.map_pending.lock() {
             if let Some(res) = g.take() {
@@ -295,6 +353,11 @@ impl InspectorState {
                 self.last_exact = Some(res);
             }
         }
+        if let Ok(mut g) = self.lava_pending.lock() {
+            if let Some(res) = g.take() {
+                self.last_lava = Some(res);
+            }
+        }
     }
 }
 
@@ -303,18 +366,19 @@ pub fn render_inspector(ui: &mut Ui, state: &mut InspectorState) {
     state.poll_async(&ctx);
     let map_busy = state.map_busy.load(std::sync::atomic::Ordering::Relaxed);
     let exact_busy = state.exact_busy.load(std::sync::atomic::Ordering::Relaxed);
+    let lava_busy = state.lava_busy.load(std::sync::atomic::Ordering::Relaxed);
     if state.texture.is_none() && !map_busy && state.error_msg.is_none() {
         state.trigger_map_render(&ctx);
     }
 
-    page_header(ui, "Seed map", "Preview biomes around any coordinate, then measure the exact size of the biome under the crosshair.", |_| {});
+    page_header(ui, "Seed map", "Preview biomes around any coordinate, then measure exact biome area or underground Lava Sea 3D volume.", |_| {});
 
     let left_w = (ui.available_width() * 0.34).clamp(340.0, 420.0);
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(Vec2::new(left_w, 0.0), egui::Layout::top_down(egui::Align::LEFT), |ui| {
                 ui.set_width(left_w);
-                panel().show(ui, |ui| render_location(ui, state, &ctx, map_busy, exact_busy));
+                panel().show(ui, |ui| render_location(ui, state, &ctx, map_busy, exact_busy, lava_busy));
             });
             ui.add_space(GAP);
             ui.vertical(|ui| panel().show(ui, |ui| render_map(ui, state, &ctx, map_busy)));
@@ -322,7 +386,7 @@ pub fn render_inspector(ui: &mut Ui, state: &mut InspectorState) {
     });
 }
 
-fn render_location(ui: &mut Ui, state: &mut InspectorState, ctx: &egui::Context, map_busy: bool, exact_busy: bool) {
+fn render_location(ui: &mut Ui, state: &mut InspectorState, ctx: &egui::Context, map_busy: bool, exact_busy: bool, lava_busy: bool) {
     panel_title(ui, "Location", |_| {});
     let mut rerender = false;
     let field = |ui: &mut Ui, t: &mut String, w: f32| {
@@ -343,7 +407,7 @@ fn render_location(ui: &mut Ui, state: &mut InspectorState, ctx: &egui::Context,
         ui.horizontal(|ui| {
             rerender |= field(ui, &mut state.y_text, 60.0);
             ui.spacing_mut().item_spacing.x = 12.0;
-            for (lbl, y) in [("surface", "256"), ("caves", "0"), ("lush", "-12"), ("deep", "-64")] {
+            for (lbl, y) in [("surface", "256"), ("caves", "0"), ("lava", "-53"), ("deep", "-64")] {
                 if link(ui, lbl).on_hover_text(format!("Y = {y}")).clicked() {
                     state.y_text = y.to_string();
                     rerender = true;
@@ -370,7 +434,7 @@ fn render_location(ui: &mut Ui, state: &mut InspectorState, ctx: &egui::Context,
     }
 
     ui.add_space(8.0);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let lbl = if exact_busy { "Measuring…" } else { "Measure biome" };
         if primary_button(ui, lbl, !exact_busy)
             .on_hover_text("Exact 1:4 flood-fill of the biome at X / Z (can take a few seconds)")
@@ -378,12 +442,66 @@ fn render_location(ui: &mut Ui, state: &mut InspectorState, ctx: &egui::Context,
         {
             state.trigger_exact_measure(ctx);
         }
+        let lava_lbl = if lava_busy { "Measuring lava…" } else { "Measure lava sea" };
+        if ui
+            .add_enabled(!lava_busy, egui::Button::new(lava_lbl))
+            .on_hover_text("Exact vanilla 1.18–26.3 3D flood-fill of the underground Lava Sea (Y = -63..-55) near X / Z")
+            .clicked()
+        {
+            state.trigger_lava_measure(ctx);
+        }
         if ui.add_enabled(!map_busy, egui::Button::new(if map_busy { "Rendering…" } else { "Refresh map" })).clicked() {
             state.trigger_map_render(ctx);
         }
     });
     if let Some(err) = &state.error_msg {
         ui.label(RichText::new(err).color(BAD));
+    }
+
+    if let Some(lres) = &state.last_lava {
+        ui.add_space(GAP);
+        ui.separator();
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(Vec2::new(4.0, 16.0), Sense::hover());
+            ui.painter().rect_filled(r, CornerRadius::same(1), slug_swatch("lava_volume"));
+            ui.label(RichText::new("Lava Sea (exact 3D)").size(15.0).strong());
+        });
+        if let Some(l) = &lres.res {
+            let any_wr = l.volume > WR_VIDEO_VOLUME
+                || l.open_lava > WR_VIDEO_OPEN
+                || l.diameter > WR_VIDEO_LENGTH
+                || l.square80 > WR_VIDEO_SQUARE80;
+            ui.label(
+                RichText::new(format!("{} blocks", l.volume))
+                    .font(egui::FontId::monospace(20.0))
+                    .color(if any_wr { WARN } else { TEXT }),
+            );
+            egui::Grid::new("lava_exact_kv").num_columns(2).spacing([16.0, 3.0]).show(ui, |ui| {
+                for (k, v, wr) in [
+                    ("Volume", format!("{} ({:.1}% WR)", l.volume, 100.0 * l.volume as f64 / WR_VIDEO_VOLUME as f64), l.volume > WR_VIDEO_VOLUME),
+                    ("Open lava", format!("{} ({:.1}% WR)", l.open_lava, 100.0 * l.open_lava as f64 / WR_VIDEO_OPEN as f64), l.open_lava > WR_VIDEO_OPEN),
+                    ("Length", format!("{:.1}b ({:.1}% WR)", l.diameter, 100.0 * l.diameter / WR_VIDEO_LENGTH), l.diameter > WR_VIDEO_LENGTH),
+                    ("≥80% Square", format!("{}×{} ({:.1}% WR)", l.square80, l.square80, 100.0 * l.square80 as f64 / WR_VIDEO_SQUARE80 as f64), l.square80 > WR_VIDEO_SQUARE80),
+                    ("Surface Y=-55", format!("{} · bbox {}×{}", l.surf_m55, l.bbox_w, l.bbox_h), false),
+                    ("Took", format!("{:.2}s{}", lres.elapsed_secs, if l.clipped != 0 { " (clipped)" } else { "" }), false),
+                ] {
+                    ui.label(dim(k));
+                    ui.label(mono(v).color(if wr { WARN } else { TEXT_DIM }));
+                    ui.end_row();
+                }
+            });
+            ui.horizontal(|ui| {
+                if ui.button("Copy seed").clicked() {
+                    ui.ctx().copy_text(l.seed.to_string());
+                }
+                if ui.button("Copy /tp (-53)").clicked() {
+                    ui.ctx().copy_text(format!("/tp @s {} -53 {}", l.best_x, l.best_z));
+                }
+            });
+        } else {
+            ui.label(dim(format!("No underground lava sea found near X / Z ({:.2}s).", lres.elapsed_secs)));
+        }
     }
 
     let Some(res) = &state.last_exact else { return };

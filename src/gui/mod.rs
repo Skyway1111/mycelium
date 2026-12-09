@@ -21,6 +21,7 @@ use crate::engine_control::{
     next_unsearched_offset, LiveSearchSnapshot, SearchControl, SearchPhase,
 };
 use crate::fleet::{list_opencl_gpus, run_fleet, FleetConfig};
+use crate::gpu_lava::{run_lava_hunt, LavaConfig, LavaRun};
 use crate::gpu_ulb::{run_ulb_hunt, UlbRun};
 use crate::gui::configure::{render_configure, render_wr_sync_window, ConfigureAction, ConfigureState};
 use crate::gui::history::{EngineMode, ScopeKind, SearchHistory, SessionConfig, SessionStatus};
@@ -259,6 +260,28 @@ impl MyceliumApp {
                         control: Some(Arc::clone(&ctrl_worker)),
                     };
                     run_ulb_hunt(ucfg, run).map(|_| ())
+                }
+                EngineMode::LavaSea => {
+                    let lcfg = if let Some(lt) = cfg.lava_tuning {
+                        lt.to_lava()
+                    } else {
+                        match cfg.lava_preset.as_str() {
+                            "strict" => LavaConfig::strict(),
+                            "wide" => LavaConfig::wide(),
+                            _ => LavaConfig::balanced(),
+                        }
+                    };
+                    let run = LavaRun {
+                        gpu_filter,
+                        start_seed: cfg.base_seed,
+                        cpu_threads: cfg.cpu_threads,
+                        max_seconds,
+                        out_path: log_path,
+                        refresh_secs: 5.0,
+                        http_bind: None,
+                        control: Some(Arc::clone(&ctrl_worker)),
+                    };
+                    run_lava_hunt(lcfg, run)
                 }
             };
 
@@ -814,6 +837,12 @@ impl eframe::App for MyceliumApp {
                                     self.configure.selected_biomes.insert(slug);
                                     self.configure.channel_tuning.clear();
                                 }
+                                self.page = NavPage::Configure;
+                            }
+                            RecordsAction::HuntLava => {
+                                self.configure.engine = EngineMode::LavaSea;
+                                self.configure.large_biomes = false;
+                                self.configure.scope = ScopeKind::Bounded30M;
                                 self.page = NavPage::Configure;
                             }
                             RecordsAction::Inspect(req) => {

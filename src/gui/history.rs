@@ -9,14 +9,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::biomes::{find_biome, BiomeSpec, ALL_BIOMES};
+use crate::biomes::{find_biome, ALL_BIOMES};
 use crate::fleet::parse_log_line;
+use crate::gpu_lava::{parse_lava_log_line, LavaConfig};
 use crate::gpu_ulb::parse_hit_line;
 use crate::engine_control::{
     Fnv,
     merge_intervals, next_unsearched_offset, overlap_seeds, subtract_intervals, total_covered_seeds,
     BiomeRule, ChannelTuning, LiveSearchSnapshot, SearchPhase, SearchScope,
 };
+use crate::lava_verify::{WR_VIDEO_LENGTH, WR_VIDEO_OPEN, WR_VIDEO_SQUARE80, WR_VIDEO_VOLUME};
 use crate::ulb_crt::UlbConfig;
 
 pub const HISTORY_FILE: &str = "mycelium_gui_history.json";
@@ -250,6 +252,82 @@ impl Default for UlbTuningConfig {
     }
 }
 
+/// Complete serializable mirror of every live `LavaConfig` Stage-0..Stage-3 gate.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LavaTuningConfig {
+    pub q_max: f32,
+    pub core_q_fraction: f32,
+    pub w_cc0: f32,
+    pub w_cc1: f32,
+    pub w_cl: f32,
+    pub crt_rad: i32,
+    pub hi_cut: f32,
+    pub lo_cut: f32,
+    pub sum_min: f32,
+    pub ab01_cut: f32,
+    pub min_gpu_vol: f32,
+    pub min_gpu_span: f32,
+    pub min_gpu_sq: f32,
+    pub batch_m: u32,
+}
+
+impl LavaTuningConfig {
+    pub fn from_lava(c: &LavaConfig) -> Self {
+        Self {
+            q_max: c.q_max,
+            core_q_fraction: c.core_q_fraction,
+            w_cc0: c.w_cc0,
+            w_cc1: c.w_cc1,
+            w_cl: c.w_cl,
+            crt_rad: c.crt_rad,
+            hi_cut: c.hi_cut,
+            lo_cut: c.lo_cut,
+            sum_min: c.sum_min,
+            ab01_cut: c.ab01_cut,
+            min_gpu_vol: c.min_gpu_vol,
+            min_gpu_span: c.min_gpu_span,
+            min_gpu_sq: c.min_gpu_sq,
+            batch_m: (c.batch_seeds / 1_000_000).max(1) as u32,
+        }
+    }
+
+    pub fn from_preset_name(name: &str) -> Self {
+        let cfg = match name {
+            "strict" => LavaConfig::strict(),
+            "wide" => LavaConfig::wide(),
+            _ => LavaConfig::balanced(),
+        };
+        Self::from_lava(&cfg)
+    }
+
+    pub fn to_lava(self) -> LavaConfig {
+        let mut cfg = LavaConfig::balanced();
+        cfg.q_max = self.q_max.max(0.001);
+        cfg.core_q_fraction = self.core_q_fraction.clamp(0.0, 1.0);
+        cfg.w_cc0 = self.w_cc0.max(0.0);
+        cfg.w_cc1 = self.w_cc1.max(0.0);
+        cfg.w_cc2 = 0.0;
+        cfg.w_cl = self.w_cl.max(0.0);
+        cfg.crt_rad = self.crt_rad.clamp(1, 2);
+        cfg.hi_cut = self.hi_cut;
+        cfg.lo_cut = self.lo_cut;
+        cfg.sum_min = self.sum_min;
+        cfg.ab01_cut = self.ab01_cut;
+        cfg.min_gpu_vol = self.min_gpu_vol.max(100_000.0);
+        cfg.min_gpu_span = self.min_gpu_span.max(300.0);
+        cfg.min_gpu_sq = self.min_gpu_sq.max(128.0);
+        let raw_b = (self.batch_m.max(8) as u64) * 1_000_000;
+        cfg.batch_seeds = ((raw_b / 16384).max(1)) * 16384;
+        cfg
+    }
+}
+
+impl Default for LavaTuningConfig {
+    fn default() -> Self {
+        Self::from_lava(&LavaConfig::balanced())
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SearchPreset {
     pub id: String,
@@ -272,6 +350,10 @@ pub struct SearchPreset {
     pub ulb_preset: String,
     #[serde(default)]
     pub ulb_tuning: Option<UlbTuningConfig>,
+    #[serde(default)]
+    pub lava_preset: String,
+    #[serde(default)]
+    pub lava_tuning: Option<LavaTuningConfig>,
 }
 
 pub fn builtin_presets() -> Vec<SearchPreset> {
@@ -295,6 +377,57 @@ pub fn builtin_presets() -> Vec<SearchPreset> {
 
     vec![
         SearchPreset {
+            id: "builtin_lava_balanced".into(),
+            name: "Lava Sea · Balanced (60 B/s)".into(),
+            description: "Neyman-Pearson 6-phase + sparse monopole GPU scanner for Volume, Open Lava, Length & ≥80% Square WRs.".into(),
+            tag: "LAVA".into(),
+            builtin: true,
+            engine: EngineMode::LavaSea,
+            large_biomes: false,
+            scope: ScopeKind::Bounded30M,
+            selected_biomes: Vec::new(),
+            biome_rules: BTreeMap::new(),
+            channel_tuning: BTreeMap::new(),
+            ulb_preset: "whale".into(),
+            ulb_tuning: None,
+            lava_preset: "balanced".into(),
+            lava_tuning: Some(LavaTuningConfig::from_preset_name("balanced")),
+        },
+        SearchPreset {
+            id: "builtin_lava_strict".into(),
+            name: "Lava Sea · Strict Volume (96 B/s)".into(),
+            description: "Tighter phase & spatial gates (q_max=0.0075, sum=1.56) tuned for 600K+ volume world records.".into(),
+            tag: "LAVA".into(),
+            builtin: true,
+            engine: EngineMode::LavaSea,
+            large_biomes: false,
+            scope: ScopeKind::Bounded30M,
+            selected_biomes: Vec::new(),
+            biome_rules: BTreeMap::new(),
+            channel_tuning: BTreeMap::new(),
+            ulb_preset: "whale".into(),
+            ulb_tuning: None,
+            lava_preset: "strict".into(),
+            lava_tuning: Some(LavaTuningConfig::from_preset_name("strict")),
+        },
+        SearchPreset {
+            id: "builtin_lava_wide".into(),
+            name: "Lava Sea · Wide CRT-2 (631K recall)".into(),
+            description: "Deep-reach CRT radius 2 + 4-phase core bypass (recovers noisy-cl0 mega-lakes & long rivers).".into(),
+            tag: "LAVA".into(),
+            builtin: true,
+            engine: EngineMode::LavaSea,
+            large_biomes: false,
+            scope: ScopeKind::Bounded30M,
+            selected_biomes: Vec::new(),
+            biome_rules: BTreeMap::new(),
+            channel_tuning: BTreeMap::new(),
+            ulb_preset: "whale".into(),
+            ulb_tuning: None,
+            lava_preset: "wide".into(),
+            lava_tuning: Some(LavaTuningConfig::from_preset_name("wide")),
+        },
+        SearchPreset {
             id: "builtin_ulb_wr".into(),
             name: "Mushroom · WR turbo (p < 1.15)".into(),
             description: "Fast 200M+ ULB Mushroom Whale preset: Stage-0 p < 1.15, A04 ≥ 40, A+B ≥ 89, ≥ 175M.".into(),
@@ -308,6 +441,8 @@ pub fn builtin_presets() -> Vec<SearchPreset> {
             channel_tuning: BTreeMap::new(),
             ulb_preset: "wr".into(),
             ulb_tuning: Some(UlbTuningConfig::from_ulb(UlbConfig::wr())),
+            lava_preset: "balanced".into(),
+            lava_tuning: None,
         },
         SearchPreset {
             id: "builtin_ulb_whale".into(),
@@ -323,6 +458,8 @@ pub fn builtin_presets() -> Vec<SearchPreset> {
             channel_tuning: BTreeMap::new(),
             ulb_preset: "whale".into(),
             ulb_tuning: Some(UlbTuningConfig::from_ulb(UlbConfig::white_whale())),
+            lava_preset: "balanced".into(),
+            lava_tuning: None,
         },
         SearchPreset {
             id: "builtin_ulb_wide".into(),
@@ -338,6 +475,8 @@ pub fn builtin_presets() -> Vec<SearchPreset> {
             channel_tuning: BTreeMap::new(),
             ulb_preset: "wide".into(),
             ulb_tuning: Some(UlbTuningConfig::from_ulb(UlbConfig::wide())),
+            lava_preset: "balanced".into(),
+            lava_tuning: None,
         },
         SearchPreset {
             id: "builtin_ulb_ultra".into(),
@@ -353,6 +492,8 @@ pub fn builtin_presets() -> Vec<SearchPreset> {
             channel_tuning: BTreeMap::new(),
             ulb_preset: "wr".into(),
             ulb_tuning: Some(ultra_ulb),
+            lava_preset: "balanced".into(),
+            lava_tuning: None,
         },
         SearchPreset {
             id: "builtin_fleet_sb_all".into(),
@@ -368,6 +509,8 @@ pub fn builtin_presets() -> Vec<SearchPreset> {
             channel_tuning: BTreeMap::new(),
             ulb_preset: "whale".into(),
             ulb_tuning: None,
+            lava_preset: "balanced".into(),
+            lava_tuning: None,
         },
         SearchPreset {
             id: "builtin_fleet_lb_all".into(),
@@ -383,6 +526,8 @@ pub fn builtin_presets() -> Vec<SearchPreset> {
             channel_tuning: BTreeMap::new(),
             ulb_preset: "whale".into(),
             ulb_tuning: None,
+            lava_preset: "balanced".into(),
+            lava_tuning: None,
         },
         SearchPreset {
             id: "builtin_origin_turbo".into(),
@@ -398,6 +543,8 @@ pub fn builtin_presets() -> Vec<SearchPreset> {
             channel_tuning: BTreeMap::new(),
             ulb_preset: "whale".into(),
             ulb_tuning: None,
+            lava_preset: "balanced".into(),
+            lava_tuning: None,
         },
         SearchPreset {
             id: "builtin_giant_forest".into(),
@@ -413,6 +560,8 @@ pub fn builtin_presets() -> Vec<SearchPreset> {
             channel_tuning: BTreeMap::new(),
             ulb_preset: "whale".into(),
             ulb_tuning: None,
+            lava_preset: "balanced".into(),
+            lava_tuning: None,
         },
         SearchPreset {
             id: "builtin_caves_lb".into(),
@@ -428,6 +577,8 @@ pub fn builtin_presets() -> Vec<SearchPreset> {
             channel_tuning: BTreeMap::new(),
             ulb_preset: "whale".into(),
             ulb_tuning: None,
+            lava_preset: "balanced".into(),
+            lava_tuning: None,
         },
     ]
 }
@@ -436,6 +587,7 @@ pub fn builtin_presets() -> Vec<SearchPreset> {
 pub enum EngineMode {
     Fleet,
     UlbMushroom,
+    LavaSea,
 }
 
 impl EngineMode {
@@ -443,6 +595,7 @@ impl EngineMode {
         match self {
             EngineMode::Fleet => "Standard",
             EngineMode::UlbMushroom => "Mushroom specialist",
+            EngineMode::LavaSea => "Lava Sea specialist",
         }
     }
 }
@@ -491,6 +644,10 @@ pub struct SessionConfig {
     pub ulb_preset: String,
     #[serde(default)]
     pub ulb_tuning: Option<UlbTuningConfig>,
+    #[serde(default)]
+    pub lava_preset: String,
+    #[serde(default)]
+    pub lava_tuning: Option<LavaTuningConfig>,
     pub gpu_indices: Vec<usize>,
     pub cpu_threads: usize,
     pub slice_secs: f64,
@@ -516,6 +673,7 @@ impl SessionConfig {
         h.u64(match self.engine {
             EngineMode::Fleet => 1,
             EngineMode::UlbMushroom => 2,
+            EngineMode::LavaSea => 3,
         });
         h.u64(self.large_biomes as u64);
         h.u64(match self.resolved_scope() {
@@ -529,9 +687,28 @@ impl SessionConfig {
         h.u64(match self.engine {
             EngineMode::Fleet => crate::gpu_crt::engine_fingerprint(self.large_biomes),
             EngineMode::UlbMushroom => crate::gpu_ulb::engine_fingerprint(),
+            EngineMode::LavaSea => crate::gpu_lava::engine_fingerprint(),
         });
 
         match self.engine {
+            EngineMode::LavaSea => {
+                let lt = self
+                    .lava_tuning
+                    .unwrap_or_else(|| LavaTuningConfig::from_preset_name(&self.lava_preset));
+                h.opt_f32(Some(lt.q_max));
+                h.opt_f32(Some(lt.core_q_fraction));
+                h.opt_f32(Some(lt.w_cc0));
+                h.opt_f32(Some(lt.w_cc1));
+                h.opt_f32(Some(lt.w_cl));
+                h.u64(lt.crt_rad as u64);
+                h.opt_f32(Some(lt.hi_cut));
+                h.opt_f32(Some(lt.lo_cut));
+                h.opt_f32(Some(lt.sum_min));
+                h.opt_f32(Some(lt.ab01_cut));
+                h.opt_f32(Some(lt.min_gpu_vol));
+                h.opt_f32(Some(lt.min_gpu_span));
+                h.opt_f32(Some(lt.min_gpu_sq));
+            }
             EngineMode::UlbMushroom => {
                 let ut = self
                     .ulb_tuning
@@ -606,6 +783,12 @@ impl SessionConfig {
             format!("base {}", self.base_seed as i64)
         };
         match self.engine {
+            EngineMode::LavaSea => {
+                let lt = self
+                    .lava_tuning
+                    .unwrap_or_else(|| LavaTuningConfig::from_preset_name(&self.lava_preset));
+                format!("Lava Sea · q<{:.4} · r{} · {stream}", lt.q_max, lt.crt_rad)
+            }
             EngineMode::UlbMushroom => {
                 let ut = self
                     .ulb_tuning
@@ -1085,20 +1268,32 @@ impl SearchHistory {
             .fold(0u64, |a, b| a.saturating_add(b))
     }
 
-    /// Import an existing `mycelium fleet` or `mycelium ulb` log file into history!
+    /// Best recorded find for a Lava Sea WR category (`lava_volume`, `lava_open`, `lava_length`, `lava_square80`).
+    pub fn best_lava_find(&self, slug: &str) -> Option<&RecordedFind> {
+        self.sessions
+            .iter()
+            .flat_map(|s| s.finds.iter())
+            .filter(|f| f.biome_slug == slug)
+            .max_by_key(|f| f.area)
+    }
+
+    /// Import an existing `mycelium fleet`, `mycelium ulb`, or `mycelium lava` log file into history!
     pub fn import_log_file(&mut self, path: &Path) -> Result<(u64, usize), String> {
         let content = std::fs::read_to_string(path)
             .map_err(|e| format!("Failed to read {}: {}", path.display(), e))?;
         let mut best_map: HashMap<(String, bool, bool), RecordedFind> = HashMap::new();
         let mut detected_large = true;
         let mut is_ulb = false;
-        let mut keep = |spec: &BiomeSpec, lb: bool, origin: bool, area: u64, seed: i64, (x, z, y): (i64, i64, i32), (width, height): (i64, i64), t: f64| {
-            let wr = spec.wr_target(lb, origin);
-            let key = (spec.slug.to_string(), lb, origin);
+        let mut is_lava = false;
+        let mut keep = |slug: &str, name: &str, wr: u64, lb: bool, origin: bool, area: u64, seed: i64, (x, z, y): (i64, i64, i32), (width, height): (i64, i64), t: f64| {
+            if area == 0 {
+                return;
+            }
+            let key = (slug.to_string(), lb, origin);
             if best_map.get(&key).map_or(true, |old| area > old.area) {
                 best_map.insert(key, RecordedFind {
-                    biome_slug: spec.slug.to_string(),
-                    biome_name: spec.name.to_string(),
+                    biome_slug: slug.to_string(),
+                    biome_name: name.to_string(),
                     large_biomes: lb,
                     is_origin: origin,
                     is_wr: area > wr,
@@ -1118,10 +1313,18 @@ impl SearchHistory {
         for line in content.lines() {
             if let Some(f) = parse_log_line(line) {
                 detected_large = f.large;
-                keep(&ALL_BIOMES[f.bidx], f.large, f.origin, f.area, f.seed, (f.x, f.z, f.y), (f.width, f.height), f.t);
+                let spec = &ALL_BIOMES[f.bidx];
+                keep(spec.slug, spec.name, spec.wr_target(f.large, f.origin), f.large, f.origin, f.area, f.seed, (f.x, f.z, f.y), (f.width, f.height), f.t);
             } else if let (Some((seed, x, z, area, w, h)), Some(spec)) = (parse_hit_line(line), find_biome("mushroom_fields")) {
                 is_ulb = true;
-                keep(spec, true, false, area, seed, (x, z, 256), (w, h), 0.0);
+                keep(spec.slug, spec.name, spec.wr_target(true, false), true, false, area, seed, (x, z, 256), (w, h), 0.0);
+            } else if let Some(l) = parse_lava_log_line(line) {
+                is_lava = true;
+                detected_large = false;
+                keep("lava_volume", "Lava Sea · Volume", WR_VIDEO_VOLUME, false, false, l.volume, l.seed, (l.x, l.z, -53), (l.bbox_w, l.bbox_h), l.elapsed_secs);
+                keep("lava_open", "Lava Sea · Open Lava", WR_VIDEO_OPEN, false, false, l.open_lava, l.seed, (l.x, l.z, -53), (l.bbox_w, l.bbox_h), l.elapsed_secs);
+                keep("lava_length", "Lava Sea · Length", WR_VIDEO_LENGTH as u64, false, false, l.diameter.round() as u64, l.seed, (l.x, l.z, -53), (l.bbox_w, l.bbox_h), l.elapsed_secs);
+                keep("lava_square80", "Lava Sea · ≥80% Square", WR_VIDEO_SQUARE80 as u64, false, false, l.square80 as u64, l.seed, (l.sq_x, l.sq_z, -53), (l.bbox_w, l.bbox_h), l.elapsed_secs);
             }
         }
 
@@ -1139,6 +1342,14 @@ impl SearchHistory {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| path.display().to_string());
 
+        let engine = if is_lava {
+            EngineMode::LavaSea
+        } else if is_ulb {
+            EngineMode::UlbMushroom
+        } else {
+            EngineMode::Fleet
+        };
+
         self.sessions.insert(
             0,
             SearchSession {
@@ -1149,7 +1360,7 @@ impl SearchHistory {
                 elapsed_secs: 0.0,
                 status: SessionStatus::Imported,
                 config: SessionConfig {
-                    engine: if is_ulb { EngineMode::UlbMushroom } else { EngineMode::Fleet },
+                    engine,
                     large_biomes: detected_large,
                     unbounded: is_ulb,
                     scope: Some(if is_ulb { ScopeKind::Unbounded } else { ScopeKind::Bounded30M }),
@@ -1166,6 +1377,8 @@ impl SearchHistory {
                     auto_skip_searched: true,
                     ulb_preset: "whale".to_string(),
                     ulb_tuning: None,
+                    lava_preset: "balanced".to_string(),
+                    lava_tuning: None,
                     gpu_indices: Vec::new(),
                     cpu_threads: 8,
                     slice_secs: 15.0,

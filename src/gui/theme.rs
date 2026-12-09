@@ -406,6 +406,35 @@ pub fn fmt_area(a: u64) -> String {
     }
 }
 
+pub fn fmt_metric(slug: &str, value: u64) -> String {
+    if value == 0 {
+        return "-".to_string();
+    }
+    match slug {
+        "lava_square80" => format!("{value}×{value}"),
+        "lava_length" => format!("{value}b"),
+        _ => fmt_area(value),
+    }
+}
+
+pub fn fmt_tp(x: i64, y: i32, z: i64) -> String {
+    if y < 0 {
+        format!("/tp @s {x} {y} {z}")
+    } else {
+        format!("/tp @s {x} ~ {z}")
+    }
+}
+
+pub fn slug_swatch(slug: &str) -> Color32 {
+    match slug {
+        "lava_volume" => Color32::from_rgb(245, 108, 36),
+        "lava_open" => Color32::from_rgb(255, 148, 42),
+        "lava_length" => Color32::from_rgb(232, 76, 48),
+        "lava_square80" => Color32::from_rgb(245, 184, 58),
+        _ => crate::biomes::find_biome(slug).map_or(TEXT_FAINT, |b| biome_color(b.id)),
+    }
+}
+
 pub fn fmt_duration(secs: f64) -> String {
     let s = secs.max(0.0) as u64;
     let h = s / 3600;

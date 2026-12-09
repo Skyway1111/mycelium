@@ -11,9 +11,12 @@ use crate::engine_control::LiveSearchSnapshot;
 use crate::gui::history::{RecordedFind, SearchHistory};
 use crate::gui::monitor::InspectRequest;
 use crate::gui::theme::{
-    biome_color, cell, dim, fmt_area, link, page_header, panel, primary_button, segmented,
+    cell, dim, fmt_metric, link, page_header, panel, primary_button, segmented, slug_swatch,
     stat_strip, table_header, text_field, BG_RAISED, BORDER, FS_SMALL, GAP, GOOD, R_CTRL,
     ROW_H, TEXT, TEXT_DIM, TEXT_FAINT, WARN,
+};
+use crate::lava_verify::{
+    VIDEO_RECORDS, WR_VIDEO_LENGTH, WR_VIDEO_OPEN, WR_VIDEO_SQUARE80, WR_VIDEO_VOLUME,
 };
 use crate::mc_verify::DIM_OVERWORLD;
 use crate::sniper::sniper_profile;
@@ -25,6 +28,7 @@ pub enum RecordsCategory {
     LargeBiomesOrigin,
     DefaultWorld,
     DefaultWorldOrigin,
+    LavaSeas,
 }
 
 impl RecordsCategory {
@@ -36,12 +40,17 @@ impl RecordsCategory {
         matches!(self, RecordsCategory::LargeBiomesOrigin | RecordsCategory::DefaultWorldOrigin)
     }
 
+    pub fn is_lava(self) -> bool {
+        matches!(self, RecordsCategory::LavaSeas)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             RecordsCategory::LargeBiomes => "Large Biomes",
             RecordsCategory::LargeBiomesOrigin => "Large Biomes (0, 0)",
             RecordsCategory::DefaultWorld => "Default",
             RecordsCategory::DefaultWorldOrigin => "Default (0, 0)",
+            RecordsCategory::LavaSeas => "Lava Seas (Y = -53)",
         }
     }
 }
@@ -91,6 +100,7 @@ pub enum RecordsAction {
     None,
     OpenWrSync,
     SnipeBiome { slug: String, large: bool, origin: bool },
+    HuntLava,
     Inspect(InspectRequest),
 }
 
@@ -139,7 +149,10 @@ fn best_user_find(
 }
 
 struct RecordRow {
-    spec: &'static BiomeSpec,
+    slug: &'static str,
+    name: &'static str,
+    record_y: i32,
+    is_lava: bool,
     sheet_wr: u64,
     display_wr: u64,
     user_best: Option<UserBest>,
@@ -159,12 +172,15 @@ pub fn render_records(
     is_wr_syncing: bool,
 ) -> RecordsAction {
     let mut action = RecordsAction::None;
+    let is_lava = state.category.is_lava();
     let large = state.category.large();
     let origin = state.category.origin();
 
     let ov_cnt = wr_override_count();
     let meta_cnt = wr_meta_count();
-    let subtitle = if meta_cnt > 0 {
+    let subtitle = if is_lava {
+        "Overworld underground Lava Sea records (Y = -63..-55) · Volume, Open Lava, Length & ≥80% Square".to_string()
+    } else if meta_cnt > 0 {
         format!("Official Minecraft 26.3 Overworld records · {} · synced from spreadsheet", state.category.label())
     } else if ov_cnt > 0 {
         format!("Official Minecraft 26.3 Overworld records · {} · {ov_cnt} synced values", state.category.label())
@@ -187,8 +203,12 @@ pub fn render_records(
         }
     });
 
-    let mut all_rows = record_rows(history, live_snap, large, origin);
-    render_summary(ui, &all_rows);
+    let mut all_rows = if is_lava {
+        lava_record_rows(history, live_snap)
+    } else {
+        record_rows(history, live_snap, large, origin)
+    };
+    render_summary(ui, &all_rows, is_lava);
     ui.add_space(GAP);
 
     panel().show(ui, |ui| {
@@ -204,6 +224,7 @@ pub fn render_records(
                     (RecordsCategory::LargeBiomesOrigin, "Large (0, 0)", "Large Biomes covering spawn (0, 0)"),
                     (RecordsCategory::DefaultWorld, "Default", "Full ±30M Default world records"),
                     (RecordsCategory::DefaultWorldOrigin, "Default (0, 0)", "Default world covering spawn (0, 0)"),
+                    (RecordsCategory::LavaSeas, "Lava Seas", "Underground Overworld Lava Sea records (Y = -53)"),
                 ],
             );
             ui.add_space(8.0);
@@ -248,8 +269,8 @@ pub fn render_records(
             if q.is_empty() {
                 return true;
             }
-            r.spec.name.to_ascii_lowercase().contains(&q)
-                || r.spec.slug.contains(&q)
+            r.name.to_ascii_lowercase().contains(&q)
+                || r.slug.contains(&q)
                 || r.holder.to_ascii_lowercase().contains(&q)
                 || r.seed.map_or(false, |s| s.to_string().contains(&q))
         });
@@ -262,7 +283,7 @@ pub fn render_records(
                     .then_with(|| b.pct.total_cmp(&a.pct))
                     .then_with(|| b.display_wr.cmp(&a.display_wr))
             }),
-            RecordsSort::Name => all_rows.sort_by(|a, b| a.spec.name.cmp(b.spec.name)),
+            RecordsSort::Name => all_rows.sort_by(|a, b| a.name.cmp(b.name)),
         }
 
         let avail = (ui.available_width() - 16.0).max(600.0);
@@ -280,7 +301,7 @@ pub fn render_records(
             ui,
             &[
                 ("#", w_rank),
-                ("Biome", w_biome),
+                (if is_lava { "Category" } else { "Biome" }, w_biome),
                 ("Current WR", w_wr),
                 ("Your best", w_best),
                 ("WR seed", w_seed),
@@ -370,7 +391,71 @@ fn record_rows(history: &SearchHistory, live_snap: Option<&LiveSearchSnapshot>, 
             };
 
             RecordRow {
-                spec,
+                slug: spec.slug,
+                name: spec.name,
+                record_y: spec.record_y(large, origin),
+                is_lava: false,
+                sheet_wr,
+                display_wr,
+                user_best,
+                user_holds_wr,
+                pct,
+                seed,
+                coords,
+                holder,
+                date,
+            }
+        })
+        .collect()
+}
+
+fn lava_record_rows(history: &SearchHistory, live_snap: Option<&LiveSearchSnapshot>) -> Vec<RecordRow> {
+    let cats: [(&'static str, &'static str, u64, usize); 4] = [
+        ("lava_volume", "Lava Sea · Volume", WR_VIDEO_VOLUME, 0),
+        ("lava_open", "Lava Sea · Open Lava", WR_VIDEO_OPEN, 0),
+        ("lava_length", "Lava Sea · Length", WR_VIDEO_LENGTH as u64, 1),
+        ("lava_square80", "Lava Sea · ≥80% Square", WR_VIDEO_SQUARE80 as u64, 2),
+    ];
+    cats.into_iter()
+        .map(|(slug, name, sheet_wr, ref_idx)| {
+            let mut user_best = history.best_lava_find(slug).map(|f| UserBest {
+                area: f.area,
+                seed: f.seed,
+                x: f.x,
+                z: f.z,
+                y: f.y,
+                is_wr: f.is_wr,
+            });
+            if let Some(snap) = live_snap {
+                if let Some(e) = snap.biomes.iter().find(|e| e.slug == slug) {
+                    if e.area > 0 && user_best.as_ref().map_or(true, |b| e.area > b.area) {
+                        user_best = Some(UserBest {
+                            area: e.area,
+                            seed: e.seed,
+                            x: e.x,
+                            z: e.z,
+                            y: e.y,
+                            is_wr: e.is_wr,
+                        });
+                    }
+                }
+            }
+            let user_holds_wr = user_best.as_ref().map_or(false, |u| u.area > sheet_wr || u.is_wr);
+            let display_wr = user_best.as_ref().map_or(sheet_wr, |u| u.area.max(sheet_wr));
+            let pct = user_best.as_ref().map_or(0.0, |u| 100.0 * u.area as f64 / sheet_wr.max(1) as f64);
+            let vid = VIDEO_RECORDS.get(ref_idx);
+            let (seed, coords, holder, date) = if let Some(u) = user_best.as_ref().filter(|_| user_holds_wr) {
+                (Some(u.seed), Some((u.x, u.z)), "You (Mycelium)".to_string(), "found here".to_string())
+            } else if let Some(v) = vid {
+                (Some(v.seed), Some((v.x as i64, v.z as i64)), "YouTube WR".to_string(), String::new())
+            } else {
+                (None, None, "YouTube WR".to_string(), String::new())
+            };
+            RecordRow {
+                slug,
+                name,
+                record_y: -53,
+                is_lava: true,
                 sheet_wr,
                 display_wr,
                 user_best,
@@ -386,8 +471,7 @@ fn record_rows(history: &SearchHistory, live_snap: Option<&LiveSearchSnapshot>, 
 }
 
 /// Category summary strip: WRs beaten, biomes found, closest unbeaten, largest WR.
-fn render_summary(ui: &mut Ui, all_rows: &[RecordRow]) {
-    // Summary stats across all 56 biomes in the selected category
+fn render_summary(ui: &mut Ui, all_rows: &[RecordRow], is_lava: bool) {
     let total_biomes = all_rows.len();
     let my_wrs_cnt = all_rows.iter().filter(|r| r.user_holds_wr).count();
     let found_cnt = all_rows.iter().filter(|r| r.user_best.is_some()).count();
@@ -411,9 +495,13 @@ fn render_summary(ui: &mut Ui, all_rows: &[RecordRow]) {
                 if my_wrs_cnt > 0 { WARN } else { TEXT },
             ),
             (
-                "Biomes found",
+                if is_lava { "Categories found" } else { "Biomes found" },
                 format!("{found_cnt} / {total_biomes}"),
-                "biomes with a personal best recorded".into(),
+                if is_lava {
+                    "lava sea categories with a recorded best".into()
+                } else {
+                    "biomes with a personal best recorded".into()
+                },
                 if found_cnt > 0 { GOOD } else { TEXT },
             ),
             (
@@ -421,14 +509,14 @@ fn render_summary(ui: &mut Ui, all_rows: &[RecordRow]) {
                 closest_unbeat.map_or_else(|| "—".into(), |r| format!("{:.1}%", r.pct)),
                 closest_unbeat.map_or_else(
                     || "run a search to start tracking".into(),
-                    |r| format!("{} ({})", r.spec.name, r.user_best.as_ref().map_or_else(String::new, |u| fmt_area(u.area))),
+                    |r| format!("{} ({})", r.name, r.user_best.as_ref().map_or_else(String::new, |u| fmt_metric(r.slug, u.area))),
                 ),
                 TEXT,
             ),
             (
                 "Largest WR",
-                largest.map_or_else(|| "—".into(), |r| fmt_area(r.display_wr)),
-                largest.map_or_else(String::new, |r| r.spec.name.to_string()),
+                largest.map_or_else(|| "—".into(), |r| fmt_metric(r.slug, r.display_wr)),
+                largest.map_or_else(String::new, |r| r.name.to_string()),
                 TEXT,
             ),
         ],
@@ -476,8 +564,8 @@ fn render_record_row(ui: &mut Ui, idx: usize, r: &RecordRow, w: [f32; 8], state:
     cell(&mut child, w_biome, |ui| {
         ui.spacing_mut().item_spacing.x = 7.0;
         let (sw, _) = ui.allocate_exact_size(Vec2::new(4.0, 15.0), Sense::hover());
-        ui.painter().rect_filled(sw, CornerRadius::same(1), biome_color(r.spec.id));
-        let name_txt = RichText::new(r.spec.name).color(if r.user_holds_wr { Color32::WHITE } else { TEXT });
+        ui.painter().rect_filled(sw, CornerRadius::same(1), slug_swatch(r.slug));
+        let name_txt = RichText::new(r.name).color(if r.user_holds_wr { Color32::WHITE } else { TEXT });
         ui.label(if r.user_holds_wr { name_txt.strong() } else { name_txt });
         if r.user_holds_wr {
             let badge = ui.painter().layout_no_wrap(
@@ -493,7 +581,13 @@ fn render_record_row(ui: &mut Ui, idx: usize, r: &RecordRow, w: [f32; 8], state:
 
     // Current WR
     cell(&mut child, w_wr, |ui| {
-        let tip = if r.user_holds_wr && r.display_wr > r.sheet_wr {
+        let tip = if r.is_lava {
+            if r.user_holds_wr && r.display_wr > r.sheet_wr {
+                format!("Your WR: {}\nPrevious YouTube WR: {}", r.display_wr, r.sheet_wr)
+            } else {
+                format!("YouTube WR: {}", r.display_wr)
+            }
+        } else if r.user_holds_wr && r.display_wr > r.sheet_wr {
             format!(
                 "Your WR: {} blocks² ({} cells)\nPrevious spreadsheet WR: {} blocks²",
                 r.display_wr,
@@ -504,7 +598,7 @@ fn render_record_row(ui: &mut Ui, idx: usize, r: &RecordRow, w: [f32; 8], state:
             format!("{} blocks² ({} 1:4 cells)", r.display_wr, r.display_wr / 16)
         };
         ui.label(
-            RichText::new(fmt_area(r.display_wr))
+            RichText::new(fmt_metric(r.slug, r.display_wr))
                 .monospace()
                 .color(if r.user_holds_wr { WARN } else { TEXT })
                 .strong(),
@@ -523,7 +617,7 @@ fn render_record_row(ui: &mut Ui, idx: usize, r: &RecordRow, w: [f32; 8], state:
                 TEXT_DIM
             };
             ui.label(
-                RichText::new(format!("{} ({:.1}%)", fmt_area(u.area), r.pct))
+                RichText::new(format!("{} ({:.1}%)", fmt_metric(r.slug, u.area), r.pct))
                     .monospace()
                     .size(FS_SMALL)
                     .color(col),
@@ -551,7 +645,7 @@ fn render_record_row(ui: &mut Ui, idx: usize, r: &RecordRow, w: [f32; 8], state:
                 .on_hover_text("Click to copy seed");
             if resp.clicked() {
                 ui.ctx().copy_text(s.clone());
-                state.notify(format!("Copied {} seed: {s}", r.spec.name));
+                state.notify(format!("Copied {} seed: {s}", r.name));
             }
         } else {
             ui.label(RichText::new("—").color(TEXT_FAINT));
@@ -590,15 +684,22 @@ fn render_record_row(ui: &mut Ui, idx: usize, r: &RecordRow, w: [f32; 8], state:
         }
     });
 
-    // Actions: Snipe + Map
+    // Actions: Snipe/Hunt + Map
     cell(&mut child, w_actions, |ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
-        if link(ui, "Snipe")
-            .on_hover_text(format!("Load {} sniper preset in New search", r.spec.name))
+        if r.is_lava {
+            if link(ui, "Hunt")
+                .on_hover_text("Open Lava Sea hunter in New search")
+                .clicked()
+            {
+                *action = RecordsAction::HuntLava;
+            }
+        } else if link(ui, "Snipe")
+            .on_hover_text(format!("Load {} sniper preset in New search", r.name))
             .clicked()
         {
             *action = RecordsAction::SnipeBiome {
-                slug: r.spec.slug.to_string(),
+                slug: r.slug.to_string(),
                 large,
                 origin,
             };
@@ -609,16 +710,16 @@ fn render_record_row(ui: &mut Ui, idx: usize, r: &RecordRow, w: [f32; 8], state:
                 .clicked()
             {
                 let y = if r.user_holds_wr {
-                    r.user_best.as_ref().map_or(r.spec.record_y(large, origin), |u| u.y)
+                    r.user_best.as_ref().map_or(r.record_y, |u| u.y)
                 } else {
-                    r.spec.record_y(large, origin)
+                    r.record_y
                 };
                 *action = RecordsAction::Inspect(InspectRequest {
                     seed,
                     x,
                     z,
                     y,
-                    large_biomes: large,
+                    large_biomes: if r.is_lava { false } else { large },
                     bounded: true,
                 });
             }

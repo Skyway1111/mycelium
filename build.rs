@@ -12,6 +12,7 @@ fn main() {
         "csrc/mc_measure/noise.c",
         "csrc/mc_measure/terrainnoise.c",
         "csrc/mc_bridge.c",
+        "csrc/lava_bridge.c",
     ];
 
     for f in &c_files {

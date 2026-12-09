@@ -4,15 +4,14 @@ use std::collections::VecDeque;
 
 use eframe::egui::{self, Align, Color32, CornerRadius, FontId, Layout, Pos2, RichText, Sense, Shape, Stroke, Ui, Vec2};
 
-use crate::biomes::find_biome;
 use crate::engine_control::{LiveSearchSnapshot, SearchPhase};
 use crate::gui::theme::{
     dot,
     text_field,
-    biome_color, cell, dim, fmt_area, fmt_duration, fmt_seeds, group_label, link, mono,
-    page_header, panel, panel_title, primary_button, progress_bar, segmented, small, stat_strip,
-    table_header, table_row, ACCENT, BAD, BORDER, FS_SMALL, GAP, GOOD, TEXT, TEXT_DIM, TEXT_FAINT,
-    WARN,
+    cell, dim, fmt_duration, fmt_metric, fmt_seeds, fmt_tp, group_label, link, mono,
+    page_header, panel, panel_title, primary_button, progress_bar, segmented, slug_swatch, small,
+    stat_strip, table_header, table_row, ACCENT, BAD, BORDER, FS_SMALL, GAP, GOOD, TEXT, TEXT_DIM,
+    TEXT_FAINT, WARN,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,13 +152,18 @@ pub fn render_monitor(
         return action;
     }
 
+    let is_lava = snap.biomes.first().map_or(false, |b| b.slug.starts_with("lava_"));
     let title = if session_name.is_empty() { "Live search" } else { session_name };
-    let subtitle = format!(
-        "{} · {} · {}",
-        if snap.large_biomes { "Large Biomes" } else { "Default world" },
-        scope_text(snap),
-        snap.status_message
-    );
+    let subtitle = if is_lava {
+        format!("Lava Sea · Y = -53 · {}", snap.status_message)
+    } else {
+        format!(
+            "{} · {} · {}",
+            if snap.large_biomes { "Large Biomes" } else { "Default world" },
+            scope_text(snap),
+            snap.status_message
+        )
+    };
     page_header(ui, title, &subtitle, |ui| {
         if !snap.phase.is_active() && primary_button(ui, "New search", true).clicked() {
             action = MonitorAction::GoToConfigure;
@@ -190,7 +194,13 @@ pub fn render_monitor(
 
         let live_bps = if snap.phase == SearchPhase::Running { snap.inst_bps } else { snap.agg_bps };
         let is_orig = snap.scope.is_origin_only();
-        let (rec_val, rec_sub, rec_col) = if is_orig {
+        let (rec_val, rec_sub, rec_col) = if is_lava {
+            (
+                format!("{} / 4", snap.wr_broken),
+                "YouTube lava sea WRs".to_string(),
+                if snap.wr_broken > 0 { WARN } else { TEXT },
+            )
+        } else if is_orig {
             (
                 snap.orig_wr_broken.to_string(),
                 if snap.wr_broken > 0 {
@@ -207,13 +217,21 @@ pub fn render_monitor(
                 if snap.wr_broken + snap.orig_wr_broken > 0 { WARN } else { TEXT },
             )
         };
-        let (found_val, found_sub) = if is_orig {
+        let (found_lbl, found_val, found_sub) = if is_lava {
             (
+                "Categories",
+                format!("{} / {}", snap.populated, snap.total_biomes),
+                "Vol · Open · Len · Sq80".to_string(),
+            )
+        } else if is_orig {
+            (
+                "Biomes found",
                 format!("{} / {}", snap.orig_populated, snap.total_biomes),
                 "at spawn (0, 0)".to_string(),
             )
         } else {
             (
+                "Biomes found",
                 format!("{} / {}", snap.populated, snap.total_biomes),
                 format!("{} at spawn", snap.orig_populated),
             )
@@ -224,11 +242,15 @@ pub fn render_monitor(
                 ("Speed", format!("{live_bps:.2} B/s"), format!("avg {:.2} · peak {:.2}", snap.agg_bps, state.peak_bps), TEXT),
                 ("Seeds searched", fmt_seeds(snap.tot_raw), format!("in {}", fmt_duration(snap.elapsed_secs)), TEXT),
                 ("Records broken", rec_val, rec_sub, rec_col),
-                ("Biomes found", found_val, found_sub, TEXT),
+                (found_lbl, found_val, found_sub, TEXT),
                 (
-                    "Verified",
+                    if is_lava { "GPU hits" } else { "Verified" },
                     fmt_seeds(snap.crt_total),
-                    format!("{} exact · {} dropped", snap.verified_total, snap.cpu_dropped),
+                    if is_lava {
+                        format!("{} exact 3D verified", snap.verified_total)
+                    } else {
+                        format!("{} exact · {} dropped", snap.verified_total, snap.cpu_dropped)
+                    },
                     if snap.cpu_dropped > 0 { WARN } else { TEXT },
                 ),
             ],
@@ -353,7 +375,8 @@ fn render_hardware(ui: &mut Ui, snap: &LiveSearchSnapshot) {
             let frac = ch.target_seeds.map_or(ch.raw_seeds as f64 / total as f64, |t| ch.raw_seeds as f64 / t.max(1) as f64);
             ui.horizontal(|ui| {
                 ui.label(mono(&ch.name));
-                ui.label(small(format!("{} biomes", ch.biomes_count)));
+                let unit = if ch.name == "LAVA_SEA" { "categories" } else { "biomes" };
+                ui.label(small(format!("{} {unit}", ch.biomes_count)));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let s = if ch.exhausted { format!("{} · done", fmt_seeds(ch.raw_seeds)) } else { fmt_seeds(ch.raw_seeds) };
                     ui.label(small(s)).on_hover_text(format!("cursor {}", fmt_seeds(ch.cursor_offset)));
@@ -367,20 +390,28 @@ fn render_hardware(ui: &mut Ui, snap: &LiveSearchSnapshot) {
 
 fn render_leaderboard(ui: &mut Ui, state: &mut MonitorState, snap: &LiveSearchSnapshot) -> Option<InspectRequest> {
     let mut req = None;
+    let is_lava = snap.biomes.first().map_or(false, |b| b.slug.starts_with("lava_"));
+    if is_lava {
+        state.tab = LeaderboardTab::Overall;
+    }
     panel().show(ui, |ui| {
-        panel_title(ui, "Best per biome", |ui| {
-            ui.add(text_field(&mut state.search_query, 160.0, "Find biome…", false));
+        panel_title(ui, if is_lava { "Lava Sea WR categories" } else { "Best per biome" }, |ui| {
+            if !is_lava {
+                ui.add(text_field(&mut state.search_query, 160.0, "Find biome…", false));
+            }
         });
         ui.horizontal(|ui| {
-            segmented(
-                ui,
-                &mut state.tab,
-                &[
-                    (LeaderboardTab::Overall, "Anywhere", "Best region anywhere in the search area"),
-                    (LeaderboardTab::Origin00, "At spawn", "Best region covering block (0, 0)"),
-                ],
-            );
-            ui.add_space(8.0);
+            if !is_lava {
+                segmented(
+                    ui,
+                    &mut state.tab,
+                    &[
+                        (LeaderboardTab::Overall, "Anywhere", "Best region anywhere in the search area"),
+                        (LeaderboardTab::Origin00, "At spawn", "Best region covering block (0, 0)"),
+                    ],
+                );
+                ui.add_space(8.0);
+            }
             segmented(
                 ui,
                 &mut state.filter,
@@ -435,7 +466,7 @@ fn render_leaderboard(ui: &mut Ui, state: &mut MonitorState, snap: &LiveSearchSn
         let avail = ui.available_width() - 16.0;
         let seed_w = if avail > 780.0 { 170.0 } else { 0.0 }; // seed column only when it fits
         let name_w = (avail - (84.0 + 84.0 + 130.0 + 150.0) - seed_w).max(140.0);
-        let cols = [("BIOME", name_w), ("BEST", 84.0), ("RECORD", 84.0), ("% OF RECORD", 130.0), ("SEED", seed_w), ("", 150.0)];
+        let cols = [(if is_lava { "CATEGORY" } else { "BIOME" }, name_w), ("BEST", 84.0), ("RECORD", 84.0), ("% OF RECORD", 130.0), ("SEED", seed_w), ("", 150.0)];
         table_header(ui, &cols);
         egui::ScrollArea::vertical().id_salt("lb_scroll").max_height(420.0).min_scrolled_height(420.0).show(ui, |ui| {
             if rows.is_empty() {
@@ -452,18 +483,18 @@ fn render_leaderboard(ui: &mut Ui, state: &mut MonitorState, snap: &LiveSearchSn
                 let found = area > 0;
                 table_row(ui, i, false, |ui| {
                     cell(ui, cols[0].1, |ui| {
-                        let sw = find_biome(&b.slug).map_or(TEXT_FAINT, |s| biome_color(s.id));
+                        let sw = slug_swatch(&b.slug);
                         let (r, _) = ui.allocate_exact_size(Vec2::new(12.0, 14.0), Sense::hover());
                         ui.painter().rect_filled(egui::Rect::from_center_size(r.center(), Vec2::new(4.0, 14.0)), CornerRadius::same(1), sw);
                         ui.label(RichText::new(&b.name).color(if found { TEXT } else { TEXT_DIM }));
                     });
                     cell(ui, cols[1].1, |ui| {
-                        ui.label(mono(fmt_area(area)).color(if is_wr { WARN } else if found { TEXT } else { TEXT_FAINT }));
+                        ui.label(mono(fmt_metric(&b.slug, area)).color(if is_wr { WARN } else if found { TEXT } else { TEXT_FAINT }));
                     });
                     cell(ui, cols[2].1, |ui| {
                         let (t, c) = match b.min_area_rule {
-                            Some(m) => (format!("≥{}", fmt_area(m)), WARN),
-                            None => (fmt_area(wr), TEXT_DIM),
+                            Some(m) => (format!("≥{}", fmt_metric(&b.slug, m)), WARN),
+                            None => (fmt_metric(&b.slug, wr), TEXT_DIM),
                         };
                         ui.label(mono(t).color(c));
                     });
@@ -490,11 +521,12 @@ fn render_leaderboard(ui: &mut Ui, state: &mut MonitorState, snap: &LiveSearchSn
                                 ui.ctx().copy_text(seed.to_string());
                                 state.notify(format!("Copied seed {seed}"));
                             }
-                            if link(ui, "/tp").on_hover_text(format!("Copy /tp @s {x} ~ {z}")).clicked() {
-                                ui.ctx().copy_text(format!("/tp @s {x} ~ {z}"));
-                                state.notify(format!("Copied /tp @s {x} ~ {z}"));
+                            let tp = fmt_tp(x, y, z);
+                            if link(ui, "/tp").on_hover_text(format!("Copy {tp}")).clicked() {
+                                ui.ctx().copy_text(tp.clone());
+                                state.notify(format!("Copied {tp}"));
                             }
-                            if link(ui, "Map").on_hover_text("Open on the seed map").clicked() {
+                            if link(ui, "Map").on_hover_text("Inspect on Seed map").clicked() {
                                 req = Some(InspectRequest {
                                     seed,
                                     x,
@@ -537,7 +569,14 @@ fn render_finds(ui: &mut Ui, state: &mut MonitorState, snap: &LiveSearchSnapshot
                         ui.label(small(fmt_duration(ev.t)));
                     });
                 });
-                ui.label(mono(format!("{} · {:.1}% · ({}, {})", fmt_area(ev.area), ev.pct, ev.x, ev.z)).color(if ev.is_wr { WARN } else { TEXT_DIM }));
+                let slug_hint = if ev.name.contains("Square") {
+                    "lava_square80"
+                } else if ev.name.contains("Length") {
+                    "lava_length"
+                } else {
+                    ""
+                };
+                ui.label(mono(format!("{} · {:.1}% · ({}, {})", fmt_metric(slug_hint, ev.area), ev.pct, ev.x, ev.z)).color(if ev.is_wr { WARN } else { TEXT_DIM }));
                 ui.horizontal(|ui| {
                     ui.label(small(ev.seed.to_string()));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -553,7 +592,7 @@ fn render_finds(ui: &mut Ui, state: &mut MonitorState, snap: &LiveSearchSnapshot
                             });
                         }
                         if link(ui, "Copy").on_hover_text("Copy seed and /tp command").clicked() {
-                            ui.ctx().copy_text(format!("{} /tp @s {} ~ {}", ev.seed, ev.x, ev.z));
+                            ui.ctx().copy_text(format!("{} {}", ev.seed, fmt_tp(ev.x, ev.y, ev.z)));
                             state.notify("Copied seed and /tp");
                         }
                     });

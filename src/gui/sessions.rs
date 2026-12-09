@@ -4,14 +4,14 @@ use eframe::egui::{self, Align, Color32, CornerRadius, Layout, Pos2, RichText, S
 
 use crate::biomes::find_biome;
 use crate::gui::configure::paint_mini_coverage_bar;
-use crate::gui::history::{SearchHistory, SearchSession, SessionStatus};
+use crate::gui::history::{EngineMode, SearchHistory, SearchSession, SessionStatus};
 use crate::gui::monitor::InspectRequest;
 use crate::gui::theme::{
     text_field,
-    biome_color, cell, danger_button, dim, fmt_area, fmt_duration, fmt_seeds, fmt_unix_utc, link,
-    mono, page_header, panel, panel_title, primary_button, small, stat_strip, table_header,
-    table_row, ACCENT_SOFT, BAD, BG_RAISED, FS_SMALL, GAP, GOOD, R_CTRL, TEXT, TEXT_DIM,
-    TEXT_FAINT, WARN,
+    cell, danger_button, dim, fmt_duration, fmt_metric, fmt_seeds, fmt_tp, fmt_unix_utc, link,
+    mono, page_header, panel, panel_title, primary_button, slug_swatch, small, stat_strip,
+    table_header, table_row, ACCENT_SOFT, BAD, BG_RAISED, FS_SMALL, GAP, GOOD, R_CTRL, TEXT,
+    TEXT_DIM, TEXT_FAINT, WARN,
 };
 
 pub struct SessionsState {
@@ -239,10 +239,14 @@ fn render_detail(ui: &mut Ui, state: &mut SessionsState, s: &SearchSession, live
         });
 
         let c = &s.config;
-        let biomes = match c.selected_biomes.len() {
-            0 => "All 56".to_string(),
-            1 => find_biome(&c.selected_biomes[0]).map_or(c.selected_biomes[0].clone(), |b| b.name.to_string()),
-            n => format!("{n} biomes"),
+        let biomes = if c.engine == EngineMode::LavaSea {
+            "Lava Sea (4 WR categories)".to_string()
+        } else {
+            match c.selected_biomes.len() {
+                0 => "All 56".to_string(),
+                1 => find_biome(&c.selected_biomes[0]).map_or(c.selected_biomes[0].clone(), |b| b.name.to_string()),
+                n => format!("{n} biomes"),
+            }
         };
         let rows: [(&str, String); 8] = [
             ("Status", s.status.label().to_lowercase()),
@@ -298,7 +302,7 @@ fn render_detail(ui: &mut Ui, state: &mut SessionsState, s: &SearchSession, live
             for (i, f) in finds.into_iter().enumerate() {
                 table_row(ui, i, false, |ui| {
                     cell(ui, cols[0].1, |ui| {
-                        let sw = find_biome(&f.biome_slug).map_or(TEXT_FAINT, |b| biome_color(b.id));
+                        let sw = slug_swatch(&f.biome_slug);
                         let (r, _) = ui.allocate_exact_size(Vec2::new(12.0, 14.0), Sense::hover());
                         ui.painter().rect_filled(egui::Rect::from_center_size(r.center(), Vec2::new(4.0, 14.0)), CornerRadius::same(1), sw);
                         ui.label(&f.biome_name);
@@ -307,7 +311,7 @@ fn render_detail(ui: &mut Ui, state: &mut SessionsState, s: &SearchSession, live
                         }
                     });
                     cell(ui, cols[1].1, |ui| {
-                        ui.label(mono(fmt_area(f.area)).color(if f.is_wr { WARN } else { TEXT }));
+                        ui.label(mono(fmt_metric(&f.biome_slug, f.area)).color(if f.is_wr { WARN } else { TEXT }));
                     });
                     cell(ui, cols[2].1, |ui| {
                         ui.label(mono(format!("{:.1}%", f.pct)).color(if f.is_wr { WARN } else { TEXT_DIM }));
@@ -321,8 +325,9 @@ fn render_detail(ui: &mut Ui, state: &mut SessionsState, s: &SearchSession, live
                         if link(ui, "Seed").on_hover_text(format!("Copy seed {}", f.seed)).clicked() {
                             ui.ctx().copy_text(f.seed.to_string());
                         }
-                        if link(ui, "/tp").on_hover_text(format!("Copy /tp @s {} ~ {}", f.x, f.z)).clicked() {
-                            ui.ctx().copy_text(format!("/tp @s {} ~ {}", f.x, f.z));
+                        let tp = fmt_tp(f.x, f.y, f.z);
+                        if link(ui, "/tp").on_hover_text(format!("Copy {tp}")).clicked() {
+                            ui.ctx().copy_text(tp);
                         }
                         if link(ui, "Map").clicked() {
                             act = Some(SessionsAction::Inspect(InspectRequest {

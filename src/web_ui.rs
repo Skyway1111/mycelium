@@ -165,6 +165,33 @@ where
     })
 }
 
+pub fn spawn_lava_http_server<F>(bind_addr: String, out_path: String, stop: Arc<AtomicBool>, snapshot_json: Arc<F>) -> Result<thread::JoinHandle<()>, String>
+where
+    F: Fn() -> String + Send + Sync + 'static,
+{
+    use crate::lava_verify::{WR_VIDEO_LENGTH, WR_VIDEO_OPEN, WR_VIDEO_SQUARE80, WR_VIDEO_VOLUME};
+    let catalog = format!(
+        "[{{\"slug\":\"lava_volume\",\"name\":\"Lava Sea · Volume\",\"id\":-1,\"y\":-53,\"wr_sb\":{v},\"wr_sb_00\":0,\"wr_lb\":{v},\"wr_lb_00\":0}},\
+          {{\"slug\":\"lava_open\",\"name\":\"Lava Sea · Open Lava\",\"id\":-2,\"y\":-53,\"wr_sb\":{o},\"wr_sb_00\":0,\"wr_lb\":{o},\"wr_lb_00\":0}},\
+          {{\"slug\":\"lava_length\",\"name\":\"Lava Sea · Length\",\"id\":-3,\"y\":-53,\"wr_sb\":{l},\"wr_sb_00\":0,\"wr_lb\":{l},\"wr_lb_00\":0}},\
+          {{\"slug\":\"lava_square80\",\"name\":\"Lava Sea · >=80% Square\",\"id\":-4,\"y\":-53,\"wr_sb\":{q},\"wr_sb_00\":0,\"wr_lb\":{q},\"wr_lb_00\":0}}]",
+        v = WR_VIDEO_VOLUME,
+        o = WR_VIDEO_OPEN,
+        l = WR_VIDEO_LENGTH as u64,
+        q = WR_VIDEO_SQUARE80 as u64,
+    );
+    let config = "{\"default_large\":false,\"sources\":[{\"label\":\"lava\",\"url\":\"\",\"kind\":\"pod\"}]}";
+    spawn_server(&bind_addr, stop, move |path| match path {
+        "/" | "/index.html" => ok(HTML, DASHBOARD_HTML),
+        "/api/catalog" => ok(JSON, catalog.clone()),
+        "/api/config" => ok(JSON, config),
+        "/api/status" => ok(JSON, snapshot_json()),
+        "/api/log" => ok(TEXT, file_or(&out_path, b"(no verified lava hits logged yet)\n")),
+        "/health" => ok(TEXT, "ok\n"),
+        _ => not_found(),
+    })
+}
+
 /// Standalone multi-pod & local-log aggregator web dashboard (`mycelium dashboard`).
 pub fn run_dashboard_server(bind_addr: &str, pods: &[(String, String)], logs: &[(String, String)], default_large: bool) -> Result<(), String> {
     let listener = TcpListener::bind(bind_addr).map_err(|e| format!("Failed to bind dashboard on {}: {}", bind_addr, e))?;

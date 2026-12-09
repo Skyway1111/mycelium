@@ -51,6 +51,16 @@ pub const HASH_OFFSET: ForkHash = ForkHash {
     lo: 0x080518cf6af25384,
     hi: 0x3f3dfb40a54febd5,
 };
+#[allow(dead_code)]
+pub const HASH_CAVE_CHEESE: ForkHash = ForkHash {
+    lo: 0xb159093bc7baaa50,
+    hi: 0x53abc45424417c20,
+};
+#[allow(dead_code)]
+pub const HASH_CAVE_LAYER: ForkHash = ForkHash {
+    lo: 0x4dfe67be2ef51a83,
+    hi: 0x5a4ae8c4423e7206,
+};
 
 // MD5 hashes for "octave_-12" through "octave_0" (index = octave + 12)
 pub const HASH_OCTAVE: [ForkHash; 13] = [
@@ -184,39 +194,37 @@ pub const fn step_fork_state(f: ForkHash) -> ForkHash {
 
 /// Builds an exact 8 KiB (64 x 32 x 32 bit) Stage-0 lookup table indexed by:
 ///   a = (L >> 50) & 63, b = (L >> 34) & 31, c = (H >> 34) & 31 = (hxa >> 6) & 31.
-/// Works for ANY 2-octave (`ws[2] == 0.0`) or 3-octave (`ws[2] > 0.0`) noise channel,
-/// and for BOTH Extreme (`flat=false`, `yo ≈ 0.5`) and MidBandFlat (`flat=true`, `yo ≈ 0 or 1`)
-/// modes with 0 false negatives across the entire Stage-0 ellipsoid!
-pub fn build_stage0_lut(hs: [ForkHash; 3], ws: [f32; 3], q_max: f32, flat: bool) -> [u32; 2048] {
+/// Each active octave `k` (`ws[k] > 0`) targets circular phase `targets[k] in [0, 1)` mod 1,
+/// with 0 false negatives across the entire Stage-0 ellipsoid `sum_k ws[k] * d(yo_k, targets[k])^2 < q_max`!
+pub fn build_stage0_lut_targets(hs: [ForkHash; 3], ws: [f32; 3], targets: [f32; 3], q_max: f32) -> [u32; 2048] {
     let qm = q_max as f64;
     let w = [ws[0] as f64, ws[1] as f64, ws[2] as f64];
 
-    let mut min_dist_128 = [0.0f64; 128];
-    for base in 0..128usize {
-        let mut best = 1.0f64;
-        for off in 0..3usize {
-            let bin = (base + off) & 127;
-            let lo = bin as f64 / 128.0;
-            let hi = (bin + 1) as f64 / 128.0;
-            let d = if !flat {
-                if lo <= 0.5 && 0.5 <= hi {
+    let mut min_dist_128 = [[0.0f64; 128]; 3];
+    for k in 0..3usize {
+        let tgt = (targets[k] as f64).rem_euclid(1.0);
+        for base in 0..128usize {
+            let mut best = 1.0f64;
+            for off in 0..3usize {
+                let bin = (base + off) & 127;
+                let lo = bin as f64 / 128.0;
+                let hi = (bin + 1) as f64 / 128.0;
+                let d = if lo <= tgt && tgt <= hi {
                     0.0
                 } else {
-                    (lo - 0.5).abs().min((hi - 0.5).abs())
-                }
-            } else if bin == 0 || bin == 127 {
-                0.0
-            } else {
-                lo.min(1.0 - hi)
-            };
-            if d < best {
-                best = d;
-                if best == 0.0 {
-                    break;
+                    let d_lo = (lo - tgt).abs();
+                    let d_hi = (hi - tgt).abs();
+                    d_lo.min(1.0 - d_lo).min(d_hi.min(1.0 - d_hi))
+                };
+                if d < best {
+                    best = d;
+                    if best == 0.0 {
+                        break;
+                    }
                 }
             }
+            min_dist_128[k][base] = best;
         }
-        min_dist_128[base] = best;
     }
 
     let ha: [usize; 3] = std::array::from_fn(|k| ((hs[k].lo >> 50) & 63) as usize);
@@ -264,21 +272,21 @@ pub fn build_stage0_lut(hs: [ForkHash; 3], ws: [f32; 3], q_max: f32, flat: bool)
                 for &[o0, o1, o2] in &offs {
                     let mut q = 0.0f64;
                     if w[0] > 0.0 {
-                        let d0 = min_dist_128[(b0 + o0) & 127];
+                        let d0 = min_dist_128[0][(b0 + o0) & 127];
                         q += w[0] * d0 * d0;
                         if q > qm {
                             continue;
                         }
                     }
                     if w[1] > 0.0 {
-                        let d1 = min_dist_128[(b1 + o1) & 127];
+                        let d1 = min_dist_128[1][(b1 + o1) & 127];
                         q += w[1] * d1 * d1;
                         if q > qm {
                             continue;
                         }
                     }
                     if w[2] > 0.0 {
-                        let d2 = min_dist_128[(b2 + o2) & 127];
+                        let d2 = min_dist_128[2][(b2 + o2) & 127];
                         q += w[2] * d2 * d2;
                         if q > qm {
                             continue;
@@ -295,6 +303,12 @@ pub fn build_stage0_lut(hs: [ForkHash; 3], ws: [f32; 3], q_max: f32, flat: bool)
         }
     }
     lut
+}
+
+/// Builds an exact 8 KiB Stage-0 lookup table for Extreme (`flat=false`, `yo ≈ 0.5`) or MidBandFlat (`flat=true`, `yo ≈ 0`).
+pub fn build_stage0_lut(hs: [ForkHash; 3], ws: [f32; 3], q_max: f32, flat: bool) -> [u32; 2048] {
+    let t = if flat { 0.0 } else { 0.5 };
+    build_stage0_lut_targets(hs, ws, [t, t, t], q_max)
 }
 
 /// Estimates the true Stage-0 pass rate `P(q_a + q_b < q_max)` for a 2-octave gate,

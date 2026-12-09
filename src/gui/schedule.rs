@@ -306,6 +306,8 @@ impl ScheduleState {
             channel_tuning: channel_tuning.clone(),
             ulb_preset: "whale".to_string(),
             ulb_tuning: None,
+            lava_preset: "balanced".to_string(),
+            lava_tuning: None,
             base_seed,
             range_start: 0,
             range_end: None,
