@@ -1,0 +1,8 @@
+.build/
+__pycache__/
+!results/*.log
+!results/*.gz
+results/depth[0-9][0-9].log
+results/direct[0-9][0-9].log
+results/near[0-9]*.log
+results/corner[0-9].log

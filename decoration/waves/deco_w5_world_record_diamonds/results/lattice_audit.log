@@ -1,0 +1,4 @@
+9f058cd8114cff010f5d7346628c10a751361276eafd465aef83060033447c69  .build/check-classic
+9f058cd8114cff010f5d7346628c10a751361276eafd465aef83060033447c69  .build/check-jump
+9f058cd8114cff010f5d7346628c10a751361276eafd465aef83060033447c69  .build/check-float
+jump=1 refine=dense-solid start=536000000000000000 worlds=1073741824 targets=1 radius=1874998 cutoff=-1 fossilCut=-1 boxes=21806 realizations=13068 primary=13068 near128=0 near256=0 hot=13068 seconds=0.2964

@@ -1,0 +1,7 @@
+TMPDIR=/home/Matthew/claude-code/mycelium/decoration/waves/deco_w5_world_record_diamonds/.build /usr/local/cuda/bin/nvcc -std=c++20 -O3 -arch=sm_120 -Xptxas=-v -I../deco_w1_free_chunk_lattice near_lattice.cu -o .build/near_lattice
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_Z6searchmjmiPKjPKsP3HitPj' for 'sm_120'
+ptxas info    : Function properties for _Z6searchmjmiPKjPKsP3HitPj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 34 registers, used 0 barriers
+ptxas info    : Compile time = 9.569 ms

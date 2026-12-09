@@ -1,0 +1,36 @@
+TMPDIR=/home/Matthew/claude-code/mycelium/decoration/waves/deco_w5_world_record_diamonds/.build /usr/local/cuda/bin/nvcc -std=c++20 -O3 -arch=sm_120 -Xptxas=-v -I../deco_w1_free_chunk_lattice audit_origins.cu -o .build/audit_origins
+ptxas info    : 144 bytes gmem
+ptxas info    : Compiling entry function '_Z13replayOriginsP6Recordj' for 'sm_120'
+ptxas info    : Function properties for _Z13replayOriginsP6Recordj
+    240 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 64 registers, used 0 barriers, 240 bytes cumulative stack size
+ptxas info    : Compile time = 205.028 ms
+ptxas info    : Function properties for __internal_trig_reduction_slowpathd
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function '_Z7recoverPK4PairP6CountsP3Hotiii' for 'sm_120'
+ptxas info    : Function properties for _Z7recoverPK4PairP6CountsP3Hotiii
+    272 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 126 registers, used 0 barriers, 272 bytes cumulative stack size
+ptxas info    : Compile time = 1128.178 ms
+ptxas info    : Function properties for __internal_trig_reduction_slowpathd
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function '_Z9shortlistPK4KeysmjiP4PairP6Counts' for 'sm_120'
+ptxas info    : Function properties for _Z9shortlistPK4KeysmjiP4PairP6Counts
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 38 registers, used 1 barriers
+ptxas info    : Compile time = 5.821 ms
+ptxas info    : Compiling entry function '_Z6screenPKmmPK4KeysmjjP9CandidatePj' for 'sm_120'
+ptxas info    : Function properties for _Z6screenPKmmPK4KeysmjjP9CandidatePj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 2048 bytes smem
+ptxas info    : Compile time = 7.904 ms
+ptxas info    : Compiling entry function '_Z7preparePK9FragmentsP4Keysmjjlm' for 'sm_120'
+ptxas info    : Function properties for _Z7preparePK9FragmentsP4Keysmjjlm
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 36 registers, used 0 barriers
+ptxas info    : Compile time = 11.754 ms
+ptxas info    : Compiling entry function '_Z9fragmentsP9Fragmentsmj' for 'sm_120'
+ptxas info    : Function properties for _Z9fragmentsP9Fragmentsmj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 22 registers, used 0 barriers
+ptxas info    : Compile time = 1.869 ms

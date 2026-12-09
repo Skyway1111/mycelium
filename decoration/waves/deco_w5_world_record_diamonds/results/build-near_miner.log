@@ -1,0 +1,13 @@
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_Z8nearMinemjP3HitPji' for 'sm_120'
+ptxas info    : Function properties for _Z8nearMinemjP3HitPji
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 58 registers, used 0 barriers
+ptxas info    : Compile time = 60.946 ms
+ptxas info    : Function properties for _Z6weightmii3Pos
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function '_Z10originMinemjP3HitPji' for 'sm_120'
+ptxas info    : Function properties for _Z10originMinemjP3HitPji
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 50 registers, used 0 barriers
+ptxas info    : Compile time = 75.382 ms

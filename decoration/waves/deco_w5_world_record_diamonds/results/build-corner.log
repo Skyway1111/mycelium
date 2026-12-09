@@ -1,0 +1,7 @@
+TMPDIR=/home/Matthew/claude-code/mycelium/decoration/waves/deco_w5_world_record_diamonds/.build /usr/local/cuda/bin/nvcc -std=c++20 -O3 -arch=sm_120 -Xptxas=-v -I../deco_w1_free_chunk_lattice corner_miner.cu -o .build/corner_miner
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_Z4minemjPmPj' for 'sm_120'
+ptxas info    : Function properties for _Z4minemjPmPj
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 27 registers, used 0 barriers
+ptxas info    : Compile time = 27.834 ms

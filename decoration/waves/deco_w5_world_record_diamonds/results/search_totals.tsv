@@ -1,0 +1,11 @@
+track	seeds	candidates	seconds	worlds	boxes	realizations	primary	near128	hot	pairs	near256	hotRealizations	twoLargeWorlds	fossilOnlyWorlds	nearHits	originRealizations	retained
+corner	6001000000000	29556483	125.335														
+pilot			0.173	536870912	272665	164316	6602	0	21	13421772800							
+depth			2147.889	4123168604160	3078285803	1845047500	50295481	10	443258	151268748165120	33						
+direct			1386.508	35500000000000				1			0	64476	2622573965	2645312238	1		
+twoLargePilot			1.228	25000000000								23	1872346				
+nearDirect			949.213	32000000000000					1959312								
+nearDirectPilot			0.118	5000000000					41								
+nearOriginPilot			3.184	100000000000					96								
+nearLattice			0.984	20000000000		0											
+originReplay																29551638	2582671
