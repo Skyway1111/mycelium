@@ -15,8 +15,8 @@ use crate::engine_control::ChannelTuning;
 use crate::mc_verify::{coarse_area, coarse_multi, init_mc_lut, measure_exact_capped, DIM_OVERWORLD};
 use crate::noise::ImprovedNoise;
 use crate::rng::{
-    build_stage0_lut, estimate_stage0_pass_rate, octave_yo_mod1_direct, step_fork_state, Xrsr,
-    XRSR_GOLDEN_RATIO, XRSR_MIX1, XRSR_MIX2, XRSR_SILVER_RATIO,
+    build_stage0_lut_n, estimate_stage0_pass_rate, octave_yo_mod1_direct, step_fork_state, Xrsr,
+    HASH_OCTAVE, XRSR_GOLDEN_RATIO, XRSR_MIX1, XRSR_MIX2, XRSR_SILVER_RATIO,
 };
 use crate::sniper::SniperClimate;
 
@@ -262,11 +262,31 @@ pub fn build_dual_channels(focus: Option<&[String]>, large: bool) -> Vec<DualCha
     out
 }
 
-/// Stage-0 LUT of a 2-octave gate on `noise` (weights `w`, or flat-zero `yo` when `flat_w`).
+/// Stage-0 LUT of a gate on `noise` (weights `w`, or flat-zero `yo` when `flat_w`),
+/// folding zero-cost higher-octave `yo` coupling (`oct 2..4`) into the same 8 KiB LUT.
 pub fn build_dual_stage0_lut(noise: NoiseKind, flat_w: bool, q_max: f32, w: (f32, f32), large: bool) -> [u32; 2048] {
     let (h0, h1) = noise.stage0_hashes(large);
-    let ws = if flat_w { [1.0f32, 1.0, 0.0] } else { [w.0, w.1, 0.0] };
-    build_stage0_lut([h0, h1, h0], ws, q_max, flat_w)
+    let t = if flat_w { 0.0 } else { 0.5 };
+    let (w0, w1) = if flat_w { (1.0f32, 1.0) } else { w };
+    let first = (noise.first_octave(large) + 12) as usize;
+    let oct = |k: usize| step_fork_state(HASH_OCTAVE[first + k]);
+    match (noise, flat_w, large) {
+        // LB Continentalness: oct 3 & 4 quiet near 0.0 cuts LUT 2.00x at 100% WR recall.
+        (NoiseKind::Continentalness, false, true) if q_max <= 0.001 => build_stage0_lut_n(
+            &[(h0, w0, 0.5), (h1, w1, 0.5), (oct(3), 0.002, 0.0), (oct(4), 0.002, 0.0)],
+            q_max,
+        ),
+        // Flat Weirdness (rivers): oct 2 is algebraically pulled to 0.5 while oct 3/4 stay quiet.
+        (NoiseKind::Weirdness, true, false) if q_max <= 0.005 => build_stage0_lut_n(
+            &[(h0, w0, 0.0), (h1, w1, 0.0), (oct(2), 0.02, 0.5), (oct(3), 0.02, 0.0), (oct(4), 0.015, 0.0)],
+            q_max,
+        ),
+        (NoiseKind::Weirdness, true, true) if q_max <= 0.008 => build_stage0_lut_n(
+            &[(h0, w0, 0.0), (h1, w1, 0.0), (oct(2), 0.05, 0.5), (oct(4), 0.03, 0.0)],
+            q_max,
+        ),
+        _ => build_stage0_lut_n(&[(h0, w0, t), (h1, w1, t)], q_max),
+    }
 }
 
 /// True Stage-0 pass rate `P(q < q_max)` for one 2-octave gate (accounts for Xoroshiro correlation).

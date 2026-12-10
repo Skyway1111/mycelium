@@ -23,7 +23,9 @@ use crate::engine_control::{
 };
 use crate::kernels::{flatten_kernel_4col, KERNEL_0A, KERNEL_0B};
 use crate::noise::{ExactClimate, INPUT_FACTOR_B};
-use crate::rng::{step_fork_state, HASH_OCTAVE, XRSR_GOLDEN_RATIO, XRSR_MIX1, XRSR_MIX2, XRSR_SILVER_RATIO};
+use crate::rng::{
+    build_stage0_lut_n, step_fork_state, HASH_OCTAVE, XRSR_GOLDEN_RATIO, XRSR_MIX1, XRSR_MIX2, XRSR_SILVER_RATIO,
+};
 use crate::crt::{dedup_candidates, CrtCandidate, SeedScratch, StageCounters};
 use crate::ulb_crt::{process_ulb_pair_seed, UlbConfig};
 use crate::verifier::{verify_ulb_3tier, UlbRecord, VerifiedIsland, VerifierScratch};
@@ -42,113 +44,24 @@ pub fn engine_fingerprint() -> u64 {
 /// Current ULB Mushroom Fields world record (blocks^2).
 const ULB_WR: u64 = 211_308_216;
 
-/// Builds an exact 8 KiB (64 × 32 × 32 bit) Stage-0 lookup table indexed by:
-///   a = (L >> 50) & 63, b = (L >> 34) & 31, c = (H >> 34) & 31 = (hxa >> 6) & 31.
-/// Jointly checks all three Stack-A octaves (0A, 1A, 2A) over the exact 5-bit coupled
-/// shared-bit offsets (L49, L33, H33, L32, H32) with conservative carry intervals. For
-/// `q_max <= 1.25` the 0A/1A boxes are shrunk to 0.90 for speed (LUT pass 3.52% vs 3.61%),
-/// which drops ~2.8e-6 of exact passers (e.g. LB seed -721297629476368770 at q = 1.1306).
+/// Builds the 8 KiB Stage-0 LUT for ULB Mushroom Fields, folding quiet `oct3`/`oct4` (`yo ≈ 0`)
+/// into the shared 16-bit LUT index when `q_max <= 1.55` (1.34x tighter LUT, 40/40 ULB recall).
 fn build_ulb_stage0_lut(q_max: f32, w0: f32, w1: f32, w2: f32) -> [u32; 2048] {
-    let hs = [
-        step_fork_state(HASH_OCTAVE[1]), // octave_-11 (LB 0A)
-        step_fork_state(HASH_OCTAVE[2]), // octave_-10 (LB 1A)
-        step_fork_state(HASH_OCTAVE[3]), // octave_-9  (LB 2A)
-    ];
-    let ws = [w0 as f64, w1 as f64, w2 as f64];
-    let qm = q_max as f64;
-    let box_scale = if q_max <= 1.25 { 0.90f64 } else { 1.0f64 };
-    let max_d = [
-        (qm / ws[0]).sqrt() * box_scale,
-        (qm / ws[1]).sqrt() * box_scale,
-        (qm / ws[2]).sqrt(),
-    ];
-
-    let mut min_dist_128 = [0.0f64; 128];
-    for base in 0..128usize {
-        let mut best = 1.0f64;
-        for off in 0..3usize {
-            let bin = (base + off) & 127;
-            let lo = bin as f64 / 128.0;
-            let hi = (bin + 1) as f64 / 128.0;
-            if lo <= 0.5 && 0.5 <= hi {
-                best = 0.0;
-                break;
-            }
-            let d = (lo - 0.5).abs().min((hi - 0.5).abs());
-            if d < best {
-                best = d;
-            }
-        }
-        min_dist_128[base] = best;
+    let oct = |idx: usize| step_fork_state(HASH_OCTAVE[idx]);
+    if q_max <= 1.55 {
+        build_stage0_lut_n(
+            &[
+                (oct(1), w0, 0.5), // octave_-11 (LB 0A)
+                (oct(2), w1, 0.5), // octave_-10 (LB 1A)
+                (oct(3), w2, 0.5), // octave_-9  (LB 2A)
+                (oct(4), 4.0, 0.0), // octave_-8  (quiet high-freq)
+                (oct(5), 3.0, 0.0), // octave_-7  (quiet high-freq)
+            ],
+            q_max,
+        )
+    } else {
+        build_stage0_lut_n(&[(oct(1), w0, 0.5), (oct(2), w1, 0.5), (oct(3), w2, 0.5)], q_max)
     }
-
-    let ha: [usize; 3] = std::array::from_fn(|k| ((hs[k].lo >> 50) & 63) as usize);
-    let hb: [usize; 3] = std::array::from_fn(|k| ((hs[k].lo >> 34) & 31) as usize);
-    let hc: [usize; 3] = std::array::from_fn(|k| ((hs[k].hi >> 34) & 31) as usize);
-    let hl49: [usize; 3] = std::array::from_fn(|k| ((hs[k].lo >> 49) & 1) as usize);
-    let hl33: [usize; 3] = std::array::from_fn(|k| ((hs[k].lo >> 33) & 1) as usize);
-    let hh33: [usize; 3] = std::array::from_fn(|k| ((hs[k].hi >> 33) & 1) as usize);
-    let hl32: [usize; 3] = std::array::from_fn(|k| ((hs[k].lo >> 32) & 1) as usize);
-    let hh32: [usize; 3] = std::array::from_fn(|k| ((hs[k].hi >> 32) & 1) as usize);
-
-    let mut offs: Vec<[usize; 3]> = Vec::with_capacity(32);
-    for bits in 0..32usize {
-        let l49 = (bits >> 4) & 1;
-        let l33 = (bits >> 3) & 1;
-        let h33 = (bits >> 2) & 1;
-        let l32 = (bits >> 1) & 1;
-        let h32 = bits & 1;
-        let triple = std::array::from_fn(|k| {
-            (l49 ^ hl49[k])
-                + (((l33 ^ hl33[k]) + (h33 ^ hh33[k])) << 1)
-                + (l32 ^ hl32[k])
-                + (h32 ^ hh32[k])
-        });
-        if !offs.contains(&triple) {
-            offs.push(triple);
-        }
-    }
-
-    let mut lut = [0u32; 2048];
-    for a in 0..64usize {
-        for b in 0..32usize {
-            let mut word = 0u32;
-            for c in 0..32usize {
-                let b0 = (((a ^ ha[0]) << 1) + (((b ^ hb[0]) + (c ^ hc[0])) << 2)) & 127;
-                let b1 = (((a ^ ha[1]) << 1) + (((b ^ hb[1]) + (c ^ hc[1])) << 2)) & 127;
-                let b2 = (((a ^ ha[2]) << 1) + (((b ^ hb[2]) + (c ^ hc[2])) << 2)) & 127;
-                let mut possible = false;
-                for &[o0, o1, o2] in &offs {
-                    let d0 = min_dist_128[(b0 + o0) & 127];
-                    if d0 > max_d[0] {
-                        continue;
-                    }
-                    let q0 = ws[0] * d0 * d0;
-                    if q0 >= qm {
-                        continue;
-                    }
-                    let d1 = min_dist_128[(b1 + o1) & 127];
-                    if d1 > max_d[1] {
-                        continue;
-                    }
-                    let q1 = q0 + ws[1] * d1 * d1;
-                    if q1 >= qm {
-                        continue;
-                    }
-                    let d2 = min_dist_128[(b2 + o2) & 127];
-                    if q1 + ws[2] * d2 * d2 < qm {
-                        possible = true;
-                        break;
-                    }
-                }
-                if possible {
-                    word |= 1u32 << c;
-                }
-            }
-            lut[(a << 5) | b] = word;
-        }
-    }
-    lut
 }
 
 #[derive(Clone, Copy)]

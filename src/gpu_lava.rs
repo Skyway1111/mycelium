@@ -19,7 +19,7 @@ use crate::lava_verify::{
     WR_VIDEO_LENGTH, WR_VIDEO_OPEN, WR_VIDEO_SQUARE80, WR_VIDEO_VOLUME,
 };
 use crate::rng::{
-    build_stage0_lut_targets, step_fork_state, HASH_OCTAVE, XRSR_GOLDEN_RATIO, XRSR_MIX1,
+    build_stage0_lut_n, build_stage0_lut_targets, step_fork_state, HASH_OCTAVE, XRSR_GOLDEN_RATIO, XRSR_MIX1,
     XRSR_MIX2, XRSR_SILVER_RATIO,
 };
 use crate::web_ui::{snapshot_json, spawn_lava_http_server};
@@ -292,15 +292,21 @@ impl LavaGpu {
         let k_init = prog.kernel("lava_init_01")?;
         let k_scan = prog.kernel("lava_scan_crt")?;
 
-        // octave_-8 (idx 4), octave_-7 (idx 5), octave_-6 (idx 6)
+        // octave_-8 (idx 4), octave_-7 (idx 5), octave_-6 (idx 6), octave_-5 (idx 7)
         let h0s = step_fork_state(HASH_OCTAVE[4]);
         let h1s = step_fork_state(HASH_OCTAVE[5]);
         let h2s = step_fork_state(HASH_OCTAVE[6]);
+        let h3s = step_fork_state(HASH_OCTAVE[7]);
         let targets = [0.6458333333, 0.7916666667, 0.5833333333];
-        let mut lut = build_stage0_lut_targets(
-            [h0s, h1s, h2s],
-            [cfg.w_cc0, cfg.w_cc1, cfg.w_cc2],
-            targets,
+        // Fold oct 2 & oct 3 into the 8 KiB LUT (0 extra GPU ops; 100% recall on all WRs & 631K ref).
+        let lut_w2 = cfg.w_cc2.max(0.12);
+        let mut lut = build_stage0_lut_n(
+            &[
+                (h0s, cfg.w_cc0, targets[0]),
+                (h1s, cfg.w_cc1, targets[1]),
+                (h2s, lut_w2, targets[2]),
+                (h3s, 0.04, 0.1666666667),
+            ],
             cfg.q_max,
         );
         if cfg.core_q_fraction > 0.0 {

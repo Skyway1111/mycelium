@@ -194,15 +194,43 @@ pub const fn step_fork_state(f: ForkHash) -> ForkHash {
 
 /// Builds an exact 8 KiB (64 x 32 x 32 bit) Stage-0 lookup table indexed by:
 ///   a = (L >> 50) & 63, b = (L >> 34) & 31, c = (H >> 34) & 31 = (hxa >> 6) & 31.
-/// Each active octave `k` (`ws[k] > 0`) targets circular phase `targets[k] in [0, 1)` mod 1,
-/// with 0 false negatives across the entire Stage-0 ellipsoid `sum_k ws[k] * d(yo_k, targets[k])^2 < q_max`!
-pub fn build_stage0_lut_targets(hs: [ForkHash; 3], ws: [f32; 3], targets: [f32; 3], q_max: f32) -> [u32; 2048] {
+/// Jointly bounds any slice of `(stepped_hash, weight, target_mod1)` octaves (up to 8 active)
+/// over the exact 5-bit coupled shared-bit offsets (`L49, L33, H33, L32, H32`) with 0 false
+/// negatives across the ellipsoid `sum_k w_k * d(yo_k, target_k)^2 <= q_max`.
+pub fn build_stage0_lut_n(octaves: &[(ForkHash, f32, f32)], q_max: f32) -> [u32; 2048] {
     let qm = q_max as f64;
-    let w = [ws[0] as f64, ws[1] as f64, ws[2] as f64];
+    let mut active = [(ForkHash { lo: 0, hi: 0 }, 0.0f64, 0.0f64); 8];
+    let mut k_cnt = 0usize;
+    for &(h, w, t) in octaves {
+        if w > 0.0 && k_cnt < 8 {
+            active[k_cnt] = (h, w as f64, (t as f64).rem_euclid(1.0));
+            k_cnt += 1;
+        }
+    }
+    if k_cnt == 0 {
+        return [!0u32; 2048];
+    }
 
-    let mut min_dist_128 = [[0.0f64; 128]; 3];
-    for k in 0..3usize {
-        let tgt = (targets[k] as f64).rem_euclid(1.0);
+    let mut min_dist_128 = [[0.0f64; 128]; 8];
+    let mut ha = [0usize; 8];
+    let mut hb = [0usize; 8];
+    let mut hc = [0usize; 8];
+    let mut hl49 = [0usize; 8];
+    let mut hl33 = [0usize; 8];
+    let mut hh33 = [0usize; 8];
+    let mut hl32 = [0usize; 8];
+    let mut hh32 = [0usize; 8];
+
+    for k in 0..k_cnt {
+        let (h, _, tgt) = active[k];
+        ha[k] = ((h.lo >> 50) & 63) as usize;
+        hb[k] = ((h.lo >> 34) & 31) as usize;
+        hc[k] = ((h.hi >> 34) & 31) as usize;
+        hl49[k] = ((h.lo >> 49) & 1) as usize;
+        hl33[k] = ((h.lo >> 33) & 1) as usize;
+        hh33[k] = ((h.hi >> 33) & 1) as usize;
+        hl32[k] = ((h.lo >> 32) & 1) as usize;
+        hh32[k] = ((h.hi >> 32) & 1) as usize;
         for base in 0..128usize {
             let mut best = 1.0f64;
             for off in 0..3usize {
@@ -227,69 +255,50 @@ pub fn build_stage0_lut_targets(hs: [ForkHash; 3], ws: [f32; 3], targets: [f32; 
         }
     }
 
-    let ha: [usize; 3] = std::array::from_fn(|k| ((hs[k].lo >> 50) & 63) as usize);
-    let hb: [usize; 3] = std::array::from_fn(|k| ((hs[k].lo >> 34) & 31) as usize);
-    let hc: [usize; 3] = std::array::from_fn(|k| ((hs[k].hi >> 34) & 31) as usize);
-    let hl49: [usize; 3] = std::array::from_fn(|k| ((hs[k].lo >> 49) & 1) as usize);
-    let hl33: [usize; 3] = std::array::from_fn(|k| ((hs[k].lo >> 33) & 1) as usize);
-    let hh33: [usize; 3] = std::array::from_fn(|k| ((hs[k].hi >> 33) & 1) as usize);
-    let hl32: [usize; 3] = std::array::from_fn(|k| ((hs[k].lo >> 32) & 1) as usize);
-    let hh32: [usize; 3] = std::array::from_fn(|k| ((hs[k].hi >> 32) & 1) as usize);
-
-    let mut offs: Vec<[usize; 3]> = Vec::with_capacity(32);
+    let mut offs: Vec<[usize; 8]> = Vec::with_capacity(32);
     for bits in 0..32usize {
         let l49 = (bits >> 4) & 1;
         let l33 = (bits >> 3) & 1;
         let h33 = (bits >> 2) & 1;
         let l32 = (bits >> 1) & 1;
         let h32 = bits & 1;
-        let triple = std::array::from_fn(|k| {
-            (l49 ^ hl49[k])
+        let mut tuple = [0usize; 8];
+        for k in 0..k_cnt {
+            tuple[k] = (l49 ^ hl49[k])
                 + (((l33 ^ hl33[k]) + (h33 ^ hh33[k])) << 1)
                 + (l32 ^ hl32[k])
-                + (h32 ^ hh32[k])
-        });
-        if !offs.contains(&triple) {
-            offs.push(triple);
+                + (h32 ^ hh32[k]);
+        }
+        if !offs.contains(&tuple) {
+            offs.push(tuple);
         }
     }
 
     let mut lut = [0u32; 2048];
+    let mut a_s = [0usize; 8];
+    let mut ab_s = [0usize; 8];
+    let mut bs = [0usize; 8];
     for a in 0..64usize {
-        let a_s = [(a ^ ha[0]) << 1, (a ^ ha[1]) << 1, (a ^ ha[2]) << 1];
+        for k in 0..k_cnt {
+            a_s[k] = (a ^ ha[k]) << 1;
+        }
         for b in 0..32usize {
-            let ab_s = [
-                a_s[0] + ((b ^ hb[0]) << 2),
-                a_s[1] + ((b ^ hb[1]) << 2),
-                a_s[2] + ((b ^ hb[2]) << 2),
-            ];
+            for k in 0..k_cnt {
+                ab_s[k] = a_s[k] + ((b ^ hb[k]) << 2);
+            }
             let mut word = 0u32;
             for c in 0..32usize {
-                let b0 = ab_s[0] + ((c ^ hc[0]) << 2);
-                let b1 = ab_s[1] + ((c ^ hc[1]) << 2);
-                let b2 = ab_s[2] + ((c ^ hc[2]) << 2);
+                for k in 0..k_cnt {
+                    bs[k] = ab_s[k] + ((c ^ hc[k]) << 2);
+                }
                 let mut ok = false;
-                for &[o0, o1, o2] in &offs {
+                'off: for o in &offs {
                     let mut q = 0.0f64;
-                    if w[0] > 0.0 {
-                        let d0 = min_dist_128[0][(b0 + o0) & 127];
-                        q += w[0] * d0 * d0;
+                    for k in 0..k_cnt {
+                        let d = min_dist_128[k][(bs[k] + o[k]) & 127];
+                        q += active[k].1 * d * d;
                         if q > qm {
-                            continue;
-                        }
-                    }
-                    if w[1] > 0.0 {
-                        let d1 = min_dist_128[1][(b1 + o1) & 127];
-                        q += w[1] * d1 * d1;
-                        if q > qm {
-                            continue;
-                        }
-                    }
-                    if w[2] > 0.0 {
-                        let d2 = min_dist_128[2][(b2 + o2) & 127];
-                        q += w[2] * d2 * d2;
-                        if q > qm {
-                            continue;
+                            continue 'off;
                         }
                     }
                     ok = true;
@@ -303,6 +312,18 @@ pub fn build_stage0_lut_targets(hs: [ForkHash; 3], ws: [f32; 3], targets: [f32; 
         }
     }
     lut
+}
+
+/// 3-octave convenience wrapper around [`build_stage0_lut_n`].
+pub fn build_stage0_lut_targets(hs: [ForkHash; 3], ws: [f32; 3], targets: [f32; 3], q_max: f32) -> [u32; 2048] {
+    build_stage0_lut_n(
+        &[
+            (hs[0], ws[0], targets[0]),
+            (hs[1], ws[1], targets[1]),
+            (hs[2], ws[2], targets[2]),
+        ],
+        q_max,
+    )
 }
 
 /// Builds an exact 8 KiB Stage-0 lookup table for Extreme (`flat=false`, `yo ≈ 0.5`) or MidBandFlat (`flat=true`, `yo ≈ 0`).
