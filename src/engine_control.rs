@@ -320,9 +320,6 @@ pub struct ChannelTuning {
     pub top_k: Option<u32>,
 }
 
-impl ChannelTuning {
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SearchPhase {
     Idle,

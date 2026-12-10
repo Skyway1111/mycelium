@@ -11,7 +11,10 @@ use std::ptr;
 use std::sync::OnceLock;
 
 /// Shared OpenCL C prelude (constants, SplitMix64, Xoroshiro128++, noise helpers) prepended to every program.
-pub const COMMON_CL: &str = include_str!("common.cl");
+pub const COMMON_CL: &str = include_str!("kernels/common.cl");
+
+/// Device-side `ImprovedNoise` layout (256-byte permutation table + 4×`f32` offsets/pad = 272 B).
+pub type NoisePod = [u8; 272];
 
 pub type Result<T> = std::result::Result<T, String>;
 type Raw = *mut c_void;

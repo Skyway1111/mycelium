@@ -10,6 +10,23 @@ pub const WR_VIDEO_OPEN: u64 = 112_000;
 pub const WR_VIDEO_LENGTH: f64 = 1_012.0;
 pub const WR_VIDEO_SQUARE80: i32 = 315;
 
+/// Single source of truth for the 4 Underground Lava Sea leaderboard categories (engine, HTTP API, GUI).
+#[derive(Clone, Copy, Debug)]
+pub struct LavaCategory {
+    pub slug: &'static str,
+    pub name: &'static str,
+    pub ascii_name: &'static str,
+    pub wr_target: u64,
+    pub ref_idx: usize,
+}
+
+pub const LAVA_CATEGORIES: [LavaCategory; 4] = [
+    LavaCategory { slug: "lava_volume", name: "Lava Sea · Volume", ascii_name: "Lava Sea · Volume", wr_target: WR_VIDEO_VOLUME, ref_idx: 0 },
+    LavaCategory { slug: "lava_open", name: "Lava Sea · Open Lava", ascii_name: "Lava Sea · Open Lava", wr_target: WR_VIDEO_OPEN, ref_idx: 0 },
+    LavaCategory { slug: "lava_length", name: "Lava Sea · Length", ascii_name: "Lava Sea · Length", wr_target: WR_VIDEO_LENGTH as u64, ref_idx: 1 },
+    LavaCategory { slug: "lava_square80", name: "Lava Sea · ≥80% Square", ascii_name: "Lava Sea · >=80% Square", wr_target: WR_VIDEO_SQUARE80 as u64, ref_idx: 2 },
+];
+
 pub struct LavaReference {
     pub label: &'static str,
     pub seed: i64,

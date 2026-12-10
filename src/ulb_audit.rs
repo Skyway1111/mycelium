@@ -5,9 +5,9 @@
 
 use std::fs;
 
-use crate::crt::{center_mod_331, eval_01_grid, finish_half_basin_from_01};
+use crate::crt::{eval_01_grid, finish_half_basin_from_01};
 use crate::verifier::{parse_ulb_records, UlbRecord, ULB_RECORDS_TSV};
-use crate::kernels::{scan_octave_tile, KERNEL_0A, KERNEL_0B};
+use crate::kernels::{KERNEL_0A, KERNEL_0B};
 use crate::noise::{make_cont_specs, ImprovedNoise, INPUT_FACTOR_B};
 use crate::rng::{octave_yo_mod1_direct, seed_to_cont_forks, step_fork_state, Xrsr, HASH_OCTAVE};
 
@@ -133,8 +133,6 @@ pub fn run_ulb_audit(path: Option<&str>) -> Result<(), String> {
     let mul = 4i32;
     let cell_a = 512.0 * mul as f64;
     let cell_b = cell_a / INPUT_FACTOR_B;
-    let t_a = 256.0 * cell_a;
-    let t_b = 256.0 * cell_b;
     let h0 = step_fork_state(HASH_OCTAVE[1]);
     let h1 = step_fork_state(HASH_OCTAVE[2]);
     let h2 = step_fork_state(HASH_OCTAVE[3]);
@@ -228,11 +226,6 @@ pub fn run_ulb_audit(path: Option<&str>) -> Result<(), String> {
         let j01 = eval_grid_ab(&octs_a, &octs_b, &spec_a, &spec_b, qx, qz, 128.0 * mul as f64, 2);
         let c10 = eval_grid_ab(&octs_a, &octs_b, &spec_a, &spec_b, qx, qz, 160.0 * mul as f64, 5);
         let c10w = eval_grid_ab(&octs_a, &octs_b, &spec_a, &spec_b, qx, qz, 192.0 * mul as f64, 5);
-
-        // Also check actual tile scan hits (sanity check that CRT finds this peak)
-        let mut peaks_a = Vec::new();
-        scan_octave_tile(&octs_a[0].p, octs_a[0].int_y0, &KERNEL_0A, -12.0, -18.5, &mut peaks_a);
-        let _ = (t_a, t_b, center_mod_331(0));
 
         println!(
             "{:2} {:6.2} {:5.2} | {:5.2} {:6.2} {:6.2} {:6.2} | {:3} {:3} {:3} {:3} | {:6.2} {:6.2} {:6.2} | {:3} {:3} {:3} | {:3} | {:3} {:3} {:3}",

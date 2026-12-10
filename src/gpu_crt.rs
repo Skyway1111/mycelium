@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use crate::biomes::{find_biome, BiomeSpec, GateMode, NoiseKind, ALL_BIOMES};
-use crate::cl::{self, Buffer, Context, Kernel, Program, Queue};
+use crate::cl::{self, Buffer, Context, Kernel, NoisePod as Oct, Program, Queue};
 use crate::connectivity;
 use crate::engine_control::ChannelTuning;
 use crate::mc_verify::{coarse_area, coarse_multi, init_mc_lut, measure_exact_capped, DIM_OVERWORLD};
@@ -20,17 +20,14 @@ use crate::rng::{
 };
 use crate::sniper::SniperClimate;
 
-pub const CRT_DUAL_CL: &str = include_str!("crt_dual.cl");
-pub const LATTICE_CL: &str = include_str!("lattice.cl");
-pub const FUSED5_CL: &str = include_str!("fused5.cl");
+pub const CRT_DUAL_CL: &str = include_str!("kernels/crt_dual.cl");
+pub const LATTICE_CL: &str = include_str!("kernels/lattice.cl");
+pub const FUSED5_CL: &str = include_str!("kernels/fused5.cl");
 
 /// Per-slot capacity of Stage-0 survivors and of GPU outputs (collisions / lattice hits).
 pub const MAX_CRUNCHY: u32 = 1 << 17;
 pub const MAX_OUT: u32 = 1 << 16;
 const SCAN_GWS: usize = 1024 * 256;
-
-/// Device image of one `ImprovedNoise` octave (`uchar p[256]` + 4 floats).
-type Oct = [u8; 272];
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]

@@ -13,6 +13,7 @@ mod gpu_lava;
 mod gpu_mushroom;
 mod gpu_ulb;
 #[cfg(feature = "gui")]
+#[path = "../frontend/gui/mod.rs"]
 mod gui;
 mod kernels;
 mod lava_verify;

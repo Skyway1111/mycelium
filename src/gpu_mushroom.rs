@@ -6,7 +6,6 @@
 //! slots with overflow split-and-replay; CPU workers finish A04/B04 + Mod-331 CRT + exact verify.
 
 use std::collections::HashMap;
-use std::io::Write;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::sync_channel;
 use std::sync::Mutex;
@@ -17,11 +16,10 @@ use crate::cl::{self, Buffer, Context, Kernel, Program, Queue};
 use crate::crt::{dedup_candidates, process_gpu_a_hits, CrtCandidate, SearchConfig, SeedScratch, StageCounters};
 use crate::engine_control::lock;
 use crate::kernels::KERNEL_0A;
-use crate::noise::ExactClimate;
 use crate::rng::{step_fork_state, HASH_OCTAVE, W_L2_0, W_L2_1, W_L2_2, XRSR_GOLDEN_RATIO, XRSR_SILVER_RATIO};
-use crate::verifier::{verify_exact_island_with_climate, VerifiedIsland};
+use crate::verifier::{verify_and_log_mushroom_candidates, VerifiedIsland};
 
-const MUSHROOM_CL: &str = include_str!("mushroom.cl");
+const MUSHROOM_CL: &str = include_str!("kernels/mushroom.cl");
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -275,37 +273,16 @@ pub fn run_gpu_hunt(cfg: SearchConfig, start_seed: u64, cpu_threads: usize, max_
                     a04.fetch_add(c.passed_a04_seeds, Relaxed);
                     b04.fetch_add(c.passed_b04_seeds, Relaxed);
                     crt.fetch_add(cands.len() as u64, Relaxed);
-                    let mut climate: Option<(u64, ExactClimate)> = None;
-                    for cand in &cands {
-                        if climate.as_ref().map_or(true, |c| c.0 != cand.seed) {
-                            climate = Some((cand.seed, ExactClimate::from_seed(cand.seed, cfg.large_biomes)));
-                        }
-                        let Some((_, cl)) = climate.as_ref() else { continue };
-                        let Some(isl) = verify_exact_island_with_climate(cand.seed, cl, cand.block_x, cand.block_z, cfg.large_biomes, cfg.min_report_area) else { continue };
-                        if !cfg.unbounded && !isl.is_bounded {
-                            continue;
-                        }
-                        best.fetch_max(isl.area_blocks, Relaxed);
-                        if isl.area_blocks < cfg.min_report_area {
-                            continue;
-                        }
-                        let tag = match (isl.large_biomes, isl.is_bounded) {
-                            (false, true) => "SB ",
-                            (false, false) => "USB",
-                            (true, true) => "LB ",
-                            (true, false) => "ULB",
-                        };
-                        println!(
-                            "[HIT {}] seed={} pos=({}, {}) area={:.3}m ({} blocks^2) dims={}x{}",
-                            tag, isl.seed, isl.centroid_x, isl.centroid_z, isl.area_blocks as f64 / 1e6, isl.area_blocks, isl.width_blocks, isl.height_blocks
-                        );
-                        if let Some(f) = &out_file {
-                            if let Err(e) = writeln!(lock(f), "{} {} {} {} {}", tag.trim(), isl.seed, isl.centroid_x, isl.centroid_z, isl.area_blocks) {
-                                eprintln!("[GPU] could not append hit {} to log: {}", isl.seed, e);
-                            }
-                        }
-                        lock(&finds).push(isl);
-                    }
+                    verify_and_log_mushroom_candidates(
+                        &cands,
+                        cfg.large_biomes,
+                        cfg.unbounded,
+                        cfg.min_report_area,
+                        None,
+                        &best,
+                        out_file.as_ref(),
+                        &finds,
+                    );
                 }
             });
         }

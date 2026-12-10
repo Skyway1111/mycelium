@@ -421,6 +421,14 @@ impl Fleet {
     }
 
     /// `(WRs broken, unbeaten biomes at >= 85% of WR)` over the Overworld.
+    fn has_crt_owner(&self, bidx: usize) -> bool {
+        let slug = ALL_BIOMES[bidx].slug;
+        self.channels.iter().any(|c| {
+            c.spec.kind != DualChannelKind::Lattice
+                && (c.spec.pos_biomes.iter().chain(&c.spec.neg_biomes)).any(|b| b.slug == slug)
+        })
+    }
+
     fn wr_progress(&self) -> (usize, usize) {
         let (mut broken, mut hot) = (0, 0);
         for (bidx, spec) in ALL_BIOMES.iter().enumerate().filter(|(_, b)| b.dim == DIM_OVERWORLD) {
@@ -447,7 +455,7 @@ impl Fleet {
                 continue;
             }
             any_unb = true;
-            if is_lat && !is_lattice_primary(spec.slug) {
+            if is_lat && self.has_crt_owner(bidx) {
                 continue;
             }
             let pct = self.world.best[bidx].load(Relaxed) as f64 * 100.0 / spec.wr_target(self.large, false).max(1) as f64;
@@ -805,15 +813,6 @@ pub fn parse_log_line(line: &str) -> Option<LoggedFind> {
         height,
         t: kv.get("t").and_then(|v| v.trim_end_matches('s').parse().ok()).unwrap_or(0.0),
     })
-}
-
-/// Pure mid-band biomes whose primary channel is `LATTICE` (its scheduling weight tracks only these).
-fn is_lattice_primary(slug: &str) -> bool {
-    matches!(
-        slug,
-        "ocean" | "cold_ocean" | "lukewarm_ocean" | "forest" | "plains" | "savanna" | "taiga" | "jungle"
-            | "old_growth_birch_forest" | "birch_forest" | "sparse_jungle" | "beach"
-    )
 }
 
 /// CPU verify pool worker: scores collisions / lattice hits and runs exact verifications. Exits

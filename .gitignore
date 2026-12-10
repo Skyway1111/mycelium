@@ -7,3 +7,5 @@ mycelium_gui_history.json.tmp
 .mycelium_wrs.tsv.tmp
 logs/
 releases/
+runpod_logs/
+runpod_logs_lb/

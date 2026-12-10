@@ -166,6 +166,63 @@ pub fn verify_exact_island_with_climate(
     })
 }
 
+/// Verifies a batch of Mushroom Fields CRT candidates, updating `best_area`, printing hits,
+/// appending to `out_file`, and recording to `finds`. Shared by `cpu_engine` and `gpu_mushroom`.
+#[allow(clippy::too_many_arguments)]
+pub fn verify_and_log_mushroom_candidates(
+    candidates: &[crate::crt::CrtCandidate],
+    large_biomes: bool,
+    unbounded: bool,
+    min_report_area: u64,
+    verified_hits: Option<&std::sync::atomic::AtomicU64>,
+    best_area: &std::sync::atomic::AtomicU64,
+    out_file: Option<&std::sync::Mutex<std::fs::File>>,
+    finds: &std::sync::Mutex<Vec<VerifiedIsland>>,
+) {
+    use std::io::Write;
+    use std::sync::atomic::Ordering::Relaxed;
+
+    let mut climate: Option<(u64, ExactClimate)> = None;
+    for cand in candidates {
+        if climate.as_ref().map_or(true, |c| c.0 != cand.seed) {
+            climate = Some((cand.seed, ExactClimate::from_seed(cand.seed, large_biomes)));
+        }
+        let Some((_, cl)) = climate.as_ref() else { continue };
+        let Some(isl) = verify_exact_island_with_climate(
+            cand.seed, cl, cand.block_x, cand.block_z, large_biomes, min_report_area,
+        ) else { continue };
+        if !unbounded && !isl.is_bounded {
+            continue;
+        }
+        if let Some(vh) = verified_hits {
+            vh.fetch_add(1, Relaxed);
+        }
+        best_area.fetch_max(isl.area_blocks, Relaxed);
+        if isl.area_blocks < min_report_area {
+            continue;
+        }
+        let tag = match (isl.large_biomes, isl.is_bounded) {
+            (false, true) => "SB ",
+            (false, false) => "USB",
+            (true, true) => "LB ",
+            (true, false) => "ULB",
+        };
+        println!(
+            "[HIT {}] seed={} pos=({}, {}) area={:.3}m ({} blocks^2) dims={}x{}",
+            tag, isl.seed, isl.centroid_x, isl.centroid_z,
+            isl.area_blocks as f64 / 1e6, isl.area_blocks, isl.width_blocks, isl.height_blocks
+        );
+        if let Some(f) = out_file {
+            if let Ok(mut guard) = f.lock() {
+                if let Err(e) = writeln!(guard, "{} {} {} {} {}", tag.trim(), isl.seed, isl.centroid_x, isl.centroid_z, isl.area_blocks) {
+                    eprintln!("[MUSH] could not append hit {} to log: {}", isl.seed, e);
+                }
+            }
+        }
+        crate::engine_control::lock(finds).push(isl);
+    }
+}
+
 pub fn verify_exact_island(
     seed: u64,
     block_x: i64,
@@ -213,7 +270,7 @@ pub struct UlbRecord {
     pub area: u64,
 }
 
-pub const ULB_RECORDS_TSV: &str = include_str!("../ulb_records.tsv");
+pub const ULB_RECORDS_TSV: &str = include_str!("../docs/records/ulb_records.tsv");
 
 pub fn load_ulb_records() -> Vec<UlbRecord> {
     parse_ulb_records(ULB_RECORDS_TSV)

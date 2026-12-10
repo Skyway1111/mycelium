@@ -535,31 +535,72 @@ pub fn finish_seed_from_a_basins(
     }
     counters.passed_b04_seeds += 1;
 
+    pair_basins_crt(
+        seed, octs_a, &octs_b, spec_a, spec_b, t_a, t_b, mul,
+        cfg.unbounded, cfg.min_ab_sum, cfg.min_coll_cnt,
+        scratch, counters, out_candidates,
+    );
+}
+
+/// Exact Phase-Lattice Mod-331 CRT (`6^-1 ≡ 276 mod 331`) + 16×16 shifted-grid fast-gate + 10-octave
+/// collision scoring. Shared by both standard Mushroom CRT (`crt.rs`) and ULB Stage-6 (`ulb_crt.rs`).
+#[allow(clippy::too_many_arguments)]
+pub fn pair_basins_crt(
+    seed: u64,
+    octs_a: &[ImprovedNoise; 5],
+    octs_b: &[ImprovedNoise; 5],
+    spec_a: &[OctaveSpec; 9],
+    spec_b: &[OctaveSpec; 9],
+    t_a: f64,
+    t_b: f64,
+    mul: i32,
+    unbounded: bool,
+    min_ab_sum: u32,
+    min_coll_cnt: u32,
+    scratch: &mut SeedScratch,
+    counters: &mut StageCounters,
+    out_candidates: &mut Vec<CrtCandidate>,
+) {
     scratch.basins_a.sort_unstable_by(|a, b| b.cnt_04.cmp(&a.cnt_04));
     scratch.basins_b.sort_unstable_by(|a, b| b.cnt_04.cmp(&a.cnt_04));
 
     let step = 128.0 * mul as f64;
     let inv_step = 1.0 / step;
+    let inv_t_a = 1.0 / t_a;
+    let inv_t_b = 1.0 / t_b;
+    let scale_337_inv_ta = 337.0 * inv_t_a;
     let border_blocks = 30_000_000.0f64;
     let shift_halo_q = 10.0f64; // proven Bernstein shift bound < 9.673 quarts
-    let use_fast_gate = cfg.min_coll_cnt > 22;
+    let use_fast_gate = min_coll_cnt > 22;
+
+    #[inline(always)]
+    fn wrap_pos(v: f64, period: f64, inv_period: f64) -> f64 {
+        v - (v * inv_period).floor() * period
+    }
+
+    #[inline(always)]
+    fn wrap_signed(v: f64, period: f64, inv_period: f64) -> f64 {
+        v - (v * inv_period).round() * period
+    }
 
     for ba in &scratch.basins_a {
-        let xa = ba.cx.rem_euclid(t_a);
-        let za = ba.cz.rem_euclid(t_a);
+        let xa = wrap_pos(ba.cx, t_a, inv_t_a);
+        let za = wrap_pos(ba.cz, t_a, inv_t_a);
+        let dx_a_signed = ba.cx - ba.grid_cx;
+        let dz_a_signed = ba.cz - ba.grid_cz;
 
         for bb in &scratch.basins_b {
-            if ba.cnt_04 + bb.cnt_04 < cfg.min_ab_sum {
+            if ba.cnt_04 + bb.cnt_04 < min_ab_sum {
                 break;
             }
-            let xb = bb.cx.rem_euclid(t_b);
-            let zb = bb.cz.rem_euclid(t_b);
+            let xb = wrap_pos(bb.cx, t_b, inv_t_b);
+            let zb = wrap_pos(bb.cz, t_b, inv_t_b);
 
             // Exact phase-lattice enumeration: |k - 337*(x_B - x_A)/T_A| <= ceil(337*(r_A + r_B + halo)/T_A)
-            let phi_x = 337.0 * (xb - xa) / t_a;
-            let phi_z = 337.0 * (zb - za) / t_a;
-            let rad_kx = (337.0 * (ba.rx + bb.rx + shift_halo_q) / t_a).ceil() as i64;
-            let rad_kz = (337.0 * (ba.rz + bb.rz + shift_halo_q) / t_a).ceil() as i64;
+            let phi_x = (xb - xa) * scale_337_inv_ta;
+            let phi_z = (zb - za) * scale_337_inv_ta;
+            let rad_kx = ((ba.rx + bb.rx + shift_halo_q) * scale_337_inv_ta).ceil() as i64;
+            let rad_kz = ((ba.rz + bb.rz + shift_halo_q) * scale_337_inv_ta).ceil() as i64;
             let kx_lo = (phi_x.floor() as i64) - rad_kx;
             let kx_hi = (phi_x.ceil() as i64) + rad_kx;
             let kz_lo = (phi_z.floor() as i64) - rad_kz;
@@ -567,67 +608,66 @@ pub fn finish_seed_from_a_basins(
 
             for kx in kx_lo..=kx_hi {
                 let tx = center_mod_331(276 * kx);
-                let world_x_biome = xa + (tx as f64) * t_a;
-                let dx_ab = (world_x_biome - bb.cx).rem_euclid(t_b);
-                let dx_ab_signed = if dx_ab > 0.5 * t_b { dx_ab - t_b } else { dx_ab };
-                let mid_x_biome = world_x_biome - 0.5 * dx_ab_signed;
+                let world_x_biome = (tx as f64).mul_add(t_a, xa);
+                let dx_ab_signed = wrap_signed(world_x_biome - bb.cx, t_b, inv_t_b);
+                let mid_x_biome = (-0.5f64).mul_add(dx_ab_signed, world_x_biome);
                 let bx_bounded = (mid_x_biome * 4.0).abs() <= border_blocks + (ba.rx + bb.rx) * 4.0;
-                if !cfg.unbounded && !bx_bounded {
+                if !unbounded && !bx_bounded {
                     continue;
                 }
 
-                let dx_b = (world_x_biome - bb.grid_cx).rem_euclid(t_b);
-                let dx_b_signed = if dx_b > 0.5 * t_b { dx_b - t_b } else { dx_b };
-                let dx_a_signed = ba.cx - ba.grid_cx;
+                let dx_b_signed = wrap_signed(world_x_biome - bb.grid_cx, t_b, inv_t_b);
                 let shift_ix = ((dx_b_signed - dx_a_signed) * inv_step).round() as i32;
+                let ix_lo = (-shift_ix).max(0);
+                let ix_hi = (16 - shift_ix).min(16);
+                if use_fast_gate && ix_lo >= ix_hi {
+                    continue;
+                }
 
                 for kz in kz_lo..=kz_hi {
                     let tz = center_mod_331(276 * kz);
-                    let world_z_biome = za + (tz as f64) * t_a;
-                    let dz_ab = (world_z_biome - bb.cz).rem_euclid(t_b);
-                    let dz_ab_signed = if dz_ab > 0.5 * t_b { dz_ab - t_b } else { dz_ab };
-                    let mid_z_biome = world_z_biome - 0.5 * dz_ab_signed;
+                    let world_z_biome = (tz as f64).mul_add(t_a, za);
+                    let dz_ab_signed = wrap_signed(world_z_biome - bb.cz, t_b, inv_t_b);
+                    let mid_z_biome = (-0.5f64).mul_add(dz_ab_signed, world_z_biome);
                     let is_bounded = bx_bounded && (mid_z_biome * 4.0).abs() <= border_blocks + (ba.rz + bb.rz) * 4.0;
-                    if !cfg.unbounded && !is_bounded {
+                    if !unbounded && !is_bounded {
                         continue;
                     }
 
                     counters.crt_pairs_checked += 1;
 
                     let pass_fast = if use_fast_gate {
-                        let dz_b = (world_z_biome - bb.grid_cz).rem_euclid(t_b);
-                        let dz_b_signed = if dz_b > 0.5 * t_b { dz_b - t_b } else { dz_b };
-                        let dz_a_signed = ba.cz - ba.grid_cz;
+                        let dz_b_signed = wrap_signed(world_z_biome - bb.grid_cz, t_b, inv_t_b);
                         let shift_iz = ((dz_b_signed - dz_a_signed) * inv_step).round() as i32;
-                        let mut fast_cnt = 0u32;
-                        for iz in 0..16i32 {
-                            let jz = iz + shift_iz;
-                            if jz < 0 || jz >= 16 {
-                                continue;
-                            }
-                            let row_a = (iz * 16) as usize;
-                            let row_b = (jz * 16) as usize;
-                            for ix in 0..16i32 {
-                                let jx = ix + shift_ix;
-                                if jx < 0 || jx >= 16 {
-                                    continue;
+                        let iz_lo = (-shift_iz).max(0);
+                        let iz_hi = (16 - shift_iz).min(16);
+                        if iz_lo >= iz_hi {
+                            false
+                        } else {
+                            let mut fast_cnt = 0u32;
+                            for iz in iz_lo..iz_hi {
+                                let row_a = (iz as usize) << 4;
+                                let row_b = ((iz + shift_iz) as usize) << 4;
+                                let ra = &ba.grid[row_a..row_a + 16];
+                                let rb = &bb.grid[row_b..row_b + 16];
+                                for ix in ix_lo..ix_hi {
+                                    if ra[ix as usize] + rb[(ix + shift_ix) as usize] < -1.05 {
+                                        fast_cnt += 1;
+                                    }
                                 }
-                                if ba.grid[row_a + ix as usize] + bb.grid[row_b + jx as usize] < -1.05 {
-                                    fast_cnt += 1;
-                                }
                             }
+                            fast_cnt + 22 >= min_coll_cnt
                         }
-                        fast_cnt + 22 >= cfg.min_coll_cnt
                     } else {
                         true
                     };
 
                     if pass_fast {
                         let coll_cnt = eval_10oct_grid(
-                            octs_a, &octs_b, spec_a, spec_b,
+                            octs_a, octs_b, spec_a, spec_b,
                             mid_x_biome, mid_z_biome, mul,
                         );
-                        if coll_cnt >= cfg.min_coll_cnt {
+                        if coll_cnt >= min_coll_cnt {
                             counters.passed_coll += 1;
                             out_candidates.push(CrtCandidate {
                                 seed,

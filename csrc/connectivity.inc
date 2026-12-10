@@ -43,10 +43,7 @@ static int site_class(ComponentMap *m, int i, const Generator *g, int dim, int t
             m->weird[i] = (int16_t)np[5];
             np[5] = 0;
             m->river_land[i] = (lut_biome_263(np) == target);
-        } else if (BRIDGE[target] && b != target && llabs(np[5]) <= 500 &&
-                   (b == river || b == frozen_river ||
-                    (target == grove && (b == snowy_taiga || b == taiga)) ||
-                    (target == snowy_slopes && (b == snowy_tundra || b == ice_spikes)))) {
+        } else if (b != target && llabs(np[5]) <= 500 && mc_is_bridge_biome(target, b)) {
             np[5] = np[5] >= 0 ? 501 : -501;
             bridge = lut_biome_263(np) == target;
         }

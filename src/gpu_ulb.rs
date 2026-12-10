@@ -31,7 +31,7 @@ use crate::ulb_crt::{process_ulb_pair_seed, UlbConfig};
 use crate::verifier::{verify_ulb_3tier, UlbRecord, VerifiedIsland, VerifierScratch};
 use crate::web_ui::{json_escape, spawn_ulb_http_server};
 
-pub const ULB_CL_SRC: &str = include_str!("ulb.cl");
+pub const ULB_CL_SRC: &str = include_str!("kernels/ulb.cl");
 
 /// Changes whenever the ULB kernels change (gates are fingerprinted from the config).
 pub fn engine_fingerprint() -> u64 {

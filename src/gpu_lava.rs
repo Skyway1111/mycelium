@@ -9,22 +9,22 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::cl::{self, Buffer, Context, Device, Kernel, Pinned, Queue};
+use crate::cl::{self, Buffer, Context, Device, Kernel, NoisePod, Pinned, Queue};
 use crate::engine_control::{
     lock, total_covered_seeds, ChannelIntervalCursor, Fnv, LiveBiomeRow, LiveChannelInfo,
     LiveFindEvent, LiveGpuInfo, LiveSearchSnapshot, SearchControl, SearchPhase, SearchScope,
 };
 use crate::lava_verify::{
-    coarse_check, measure_exact, measure_exact_all_copies, LavaExactResult, VIDEO_RECORDS, VOLUME_REFERENCE,
-    WR_VIDEO_LENGTH, WR_VIDEO_OPEN, WR_VIDEO_SQUARE80, WR_VIDEO_VOLUME,
+    coarse_check, measure_exact, measure_exact_all_copies, LavaExactResult, LAVA_CATEGORIES, VIDEO_RECORDS,
+    VOLUME_REFERENCE, WR_VIDEO_LENGTH, WR_VIDEO_OPEN, WR_VIDEO_SQUARE80, WR_VIDEO_VOLUME,
 };
 use crate::rng::{
-    build_stage0_lut_n, build_stage0_lut_targets, step_fork_state, HASH_OCTAVE, XRSR_GOLDEN_RATIO, XRSR_MIX1,
-    XRSR_MIX2, XRSR_SILVER_RATIO,
+    build_stage0_lut_n, build_stage0_lut_targets, step_fork_state, HASH_CAVE_CHEESE, HASH_CAVE_LAYER, HASH_OCTAVE,
+    XRSR_GOLDEN_RATIO, XRSR_MIX1, XRSR_MIX2, XRSR_SILVER_RATIO,
 };
 use crate::web_ui::{snapshot_json, spawn_lava_http_server};
 
-pub const LAVA_CL_SRC: &str = include_str!("lava.cl");
+pub const LAVA_CL_SRC: &str = include_str!("kernels/lava.cl");
 
 /// Changes whenever the Lava Sea OpenCL kernels change (gates are fingerprinted from config).
 pub fn engine_fingerprint() -> u64 {
@@ -212,24 +212,15 @@ impl LavaConfig {
     }
 }
 
-#[allow(dead_code)]
-struct ImprovedNoisePod([u8; 272]);
-impl Copy for ImprovedNoisePod {}
-impl Clone for ImprovedNoisePod {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
 struct Bank {
     seeds: Buffer<u64>,
     seeds_len: Buffer<u32>,
-    n_0a: Buffer<ImprovedNoisePod>,
-    n_0b: Buffer<ImprovedNoisePod>,
-    n_1a: Buffer<ImprovedNoisePod>,
-    n_1b: Buffer<ImprovedNoisePod>,
-    n_cla: Buffer<ImprovedNoisePod>,
-    n_clb: Buffer<ImprovedNoisePod>,
+    n_0a: Buffer<NoisePod>,
+    n_0b: Buffer<NoisePod>,
+    n_1a: Buffer<NoisePod>,
+    n_1b: Buffer<NoisePod>,
+    n_cla: Buffer<NoisePod>,
+    n_clb: Buffer<NoisePod>,
     hits: Buffer<GpuLavaHit>,
     hits_len: Buffer<u32>,
     stats: Buffer<u32>,
@@ -283,8 +274,23 @@ impl LavaGpu {
     fn new(dev: &Device, cfg: &LavaConfig, profiling: bool) -> cl::Result<Self> {
         let ctx = Context::new(dev)?;
         let q = ctx.queue_with(profiling)?;
+        let cc = HASH_CAVE_CHEESE;
+        let cl_h = HASH_CAVE_LAYER;
         let opts = format!(
-            "-cl-mad-enable -cl-no-signed-zeros -DW_CC0={:.6}f -DW_CC1={:.6}f -DW_CC2={:.6}f -DW_CL={:.6}f -DCRT_RAD={} -DCORE_Q_FRACTION={:.6}f",
+            "-cl-mad-enable -cl-no-signed-zeros \
+             -DCC_LO=0x{:016x}UL -DCC_HI=0x{:016x}UL \
+             -DCC_LO_LO=0x{:08x} -DCC_LO_HI=0x{:08x} -DCC_HI_LO=0x{:08x} -DCC_HI_HI=0x{:08x} \
+             -DCL_LO=0x{:016x}UL -DCL_HI=0x{:016x}UL \
+             -DOCT_M8_LO=0x{:016x}UL -DOCT_M8_HI=0x{:016x}UL \
+             -DOCT_M7_LO=0x{:016x}UL -DOCT_M7_HI=0x{:016x}UL \
+             -DOCT_M6_LO=0x{:016x}UL -DOCT_M6_HI=0x{:016x}UL \
+             -DW_CC0={:.6}f -DW_CC1={:.6}f -DW_CC2={:.6}f -DW_CL={:.6}f -DCRT_RAD={} -DCORE_Q_FRACTION={:.6}f",
+            cc.lo, cc.hi,
+            cc.lo as u32, (cc.lo >> 32) as u32, cc.hi as u32, (cc.hi >> 32) as u32,
+            cl_h.lo, cl_h.hi,
+            HASH_OCTAVE[4].lo, HASH_OCTAVE[4].hi,
+            HASH_OCTAVE[5].lo, HASH_OCTAVE[5].hi,
+            HASH_OCTAVE[6].lo, HASH_OCTAVE[6].hi,
             cfg.w_cc0, cfg.w_cc1, cfg.w_cc2, cfg.w_cl, cfg.crt_rad, cfg.core_q_fraction
         );
         let prog = ctx.program(LAVA_CL_SRC, &opts)?;
@@ -751,11 +757,12 @@ fn lava_snapshot(
             min_area_rule: None,
         }
     };
+    let [c_vol, c_open, c_len, c_sq] = LAVA_CATEGORIES;
     let rows = vec![
-        make_row("lava_volume", "Lava Sea · Volume", WR_VIDEO_VOLUME, best.vol, |r| (r.volume, r.best_x as i64, r.best_z as i64), best_t[0]),
-        make_row("lava_open", "Lava Sea · Open Lava", WR_VIDEO_OPEN, best.open, |r| (r.open_lava, r.best_x as i64, r.best_z as i64), best_t[1]),
-        make_row("lava_length", "Lava Sea · Length", WR_VIDEO_LENGTH as u64, best.diam, |r| (r.diameter.round() as u64, r.best_x as i64, r.best_z as i64), best_t[2]),
-        make_row("lava_square80", "Lava Sea · ≥80% Square", WR_VIDEO_SQUARE80 as u64, best.sq80, |r| (r.square80 as u64, r.sq_x as i64, r.sq_z as i64), best_t[3]),
+        make_row(c_vol.slug, c_vol.name, c_vol.wr_target, best.vol, |r| (r.volume, r.best_x as i64, r.best_z as i64), best_t[0]),
+        make_row(c_open.slug, c_open.name, c_open.wr_target, best.open, |r| (r.open_lava, r.best_x as i64, r.best_z as i64), best_t[1]),
+        make_row(c_len.slug, c_len.name, c_len.wr_target, best.diam, |r| (r.diameter.round() as u64, r.best_x as i64, r.best_z as i64), best_t[2]),
+        make_row(c_sq.slug, c_sq.name, c_sq.wr_target, best.sq80, |r| (r.square80 as u64, r.sq_x as i64, r.sq_z as i64), best_t[3]),
     ];
     let populated = rows.iter().filter(|r| r.area > 0).count();
     let wr_broken = rows.iter().filter(|r| r.is_wr).count();

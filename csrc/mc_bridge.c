@@ -148,6 +148,21 @@ void mc_biome_grid(uint64_t seed, int large, int dim, int qx0, int qz0, int qy, 
             out[(size_t)j * w + i] = sample_q(&g, dim, qx0 + i * step, qy, qz0 + j * step);
 }
 
+// Single source of truth for MC-Measure river-bridging eligibility (including grove / snowy_slopes).
+static inline void mc_bridge_rules(int dim, int target, int *bridge, int *b0, int *b1) {
+    *bridge = (dim == DIM_OVERWORLD && target >= 0 && target < 256) ? BRIDGE[target] : 0;
+    *b0 = river;
+    *b1 = frozen_river;
+    if (target == grove) { *b0 = snowy_taiga; *b1 = taiga; }
+    else if (target == snowy_slopes) { *b0 = snowy_tundra; *b1 = ice_spikes; }
+}
+
+static inline int mc_is_bridge_biome(int target, int b) {
+    int bridge, b0, b1;
+    mc_bridge_rules(DIM_OVERWORLD, target, &bridge, &b0, &b1);
+    return bridge && (b == river || b == frozen_river || b == b0 || b == b1);
+}
+
 #include "connectivity.inc"
 
 // Fast open-addressed hash set of 64-bit packed (qx, qz) coordinates for coarse flood
@@ -229,6 +244,53 @@ static inline int is_match_or_bridge(const Generator *g, int dim, int target, in
     return 0;
 }
 
+// Shared 4-connected VisSet flood-fill used by both mc_coarse_area and mc_coarse_multi.
+static uint64_t coarse_flood_vis(
+    const Generator *g,
+    int dim,
+    int target,
+    int bridge,
+    int b0,
+    int b1,
+    int step_q,
+    int qy,
+    uint32_t max_cells,
+    int32_t sx,
+    int32_t sz,
+    VisSet *vis,
+    int32_t *qx_stk,
+    int32_t *qz_stk
+) {
+    static const int DX[4] = {1, -1, 0, 0};
+    static const int DZ[4] = {0, 0, 1, -1};
+    size_t sp = 0;
+    qx_stk[sp] = sx;
+    qz_stk[sp] = sz;
+    sp++;
+
+    uint64_t real_cnt = 1;
+    uint64_t total_steps = 1;
+    while (sp > 0 && total_steps < max_cells) {
+        sp--;
+        int32_t cx = qx_stk[sp], cz = qz_stk[sp];
+        for (int k = 0; k < 4; k++) {
+            int32_t nx = cx + DX[k], nz = cz + DZ[k];
+            if (!vs_insert(vis, pack_i32(nx, nz))) continue;
+            int is_real = 0;
+            if (is_match_or_bridge(g, dim, target, bridge, b0, b1, nx * step_q, qy, nz * step_q, &is_real)) {
+                if (is_real) real_cnt++;
+                total_steps++;
+                if (sp < max_cells) {
+                    qx_stk[sp] = nx;
+                    qz_stk[sp] = nz;
+                    sp++;
+                }
+            }
+        }
+    }
+    return real_cnt;
+}
+
 // Fast coarse 2D flood-fill on step_q 1:4 grid (finds largest component in a small search neighborhood,
 // returns estimated blocks^2 and writes guaranteed in-biome seed coordinate to out_bx/out_bz).
 uint64_t mc_coarse_area(
@@ -253,10 +315,8 @@ uint64_t mc_coarse_area(
     int qy = sample_y >> 2;
     int cqx = (center_bx >> 2) / step_q;
     int cqz = (center_bz >> 2) / step_q;
-    int bridge = (dim == DIM_OVERWORLD && target >= 0 && target < 256) ? BRIDGE[target] : 0;
-    int b0 = river, b1 = frozen_river;
-    if (target == grove) { b0 = snowy_taiga; b1 = taiga; }
-    else if (target == snowy_slopes) { b0 = snowy_tundra; b1 = ice_spikes; }
+    int bridge, b0, b1;
+    mc_bridge_rules(dim, target, &bridge, &b0, &b1);
 
     VisSet vis;
     vs_init(&vis, 4096);
@@ -276,43 +336,14 @@ uint64_t mc_coarse_area(
             int bm = sample_q(g, dim, sx * step_q, qy, sz * step_q);
             if (bm != target) continue;
 
-            size_t sp = 0;
-            qx_stk[sp] = sx;
-            qz_stk[sp] = sz;
-            sp++;
-
-            uint64_t real_cnt = 1;
-            uint64_t total_steps = 1;
-            int32_t seed_x = sx * step_q * 4;
-            int32_t seed_z = sz * step_q * 4;
-
-            while (sp > 0 && total_steps < max_cells) {
-                sp--;
-                int32_t cx = qx_stk[sp], cz = qz_stk[sp];
-                static const int DX[4] = {1, -1, 0, 0};
-                static const int DZ[4] = {0, 0, 1, -1};
-                for (int k = 0; k < 4; k++) {
-                    int32_t nx = cx + DX[k], nz = cz + DZ[k];
-                    if (!vs_insert(&vis, pack_i32(nx, nz))) continue;
-                    int is_real = 0;
-                    if (is_match_or_bridge(g, dim, target, bridge, b0, b1, nx * step_q, qy, nz * step_q, &is_real)) {
-                        if (is_real) real_cnt++;
-                        total_steps++;
-                        if (sp < max_cells) {
-                            qx_stk[sp] = nx;
-                            qz_stk[sp] = nz;
-                            sp++;
-                        }
-                    }
-                }
-            }
-
+            uint64_t real_cnt = coarse_flood_vis(
+                g, dim, target, bridge, b0, b1, step_q, qy, max_cells, sx, sz, &vis, qx_stk, qz_stk
+            );
             if (real_cnt > best_real) {
                 best_real = real_cnt;
-                best_x = seed_x;
-                best_z = seed_z;
+                best_x = sx * step_q * 4;
+                best_z = sz * step_q * 4;
             }
-            // If we already found a massive component covering most of the center, no need to keep scanning
             if (best_real >= (uint64_t)max_cells / 2) goto done;
         }
     }
@@ -413,52 +444,22 @@ void mc_coarse_multi(
             vis.len = 0;
             vis.has_minus_one = 0;
             int target = target_ids[ti];
-            int bridge = (dim == DIM_OVERWORLD && target >= 0 && target < 256) ? BRIDGE[target] : 0;
-            int b0 = river, b1 = frozen_river;
-            if (target == grove) { b0 = snowy_taiga; b1 = taiga; }
-            else if (target == snowy_slopes) { b0 = snowy_tundra; b1 = ice_spikes; }
+            int bridge, b0, b1;
+            mc_bridge_rules(dim, target, &bridge, &b0, &b1);
 
             for (int pi = 0; pi < n_p; pi++) {
                 if (p_ti[pi] != ti) continue;
                 int32_t sx = p_sx[pi], sz = p_sz[pi];
                 if (!vs_insert(&vis, pack_i32(sx, sz))) continue;
 
-                size_t sp = 0;
-                qx_stk[sp] = sx;
-                qz_stk[sp] = sz;
-                sp++;
-
-                uint64_t real_cnt = 1;
-                uint64_t total_steps = 1;
-                int32_t seed_x = sx * step_q * 4;
-                int32_t seed_z = sz * step_q * 4;
-
-                while (sp > 0 && total_steps < max_cells) {
-                    sp--;
-                    int32_t cx = qx_stk[sp], cz = qz_stk[sp];
-                    static const int DX[4] = {1, -1, 0, 0};
-                    static const int DZ[4] = {0, 0, 1, -1};
-                    for (int k = 0; k < 4; k++) {
-                        int32_t nx = cx + DX[k], nz = cz + DZ[k];
-                        if (!vs_insert(&vis, pack_i32(nx, nz))) continue;
-                        int is_real = 0;
-                        if (is_match_or_bridge(g, dim, target, bridge, b0, b1, nx * step_q, qy, nz * step_q, &is_real)) {
-                            if (is_real) real_cnt++;
-                            total_steps++;
-                            if (sp < max_cells) {
-                                qx_stk[sp] = nx;
-                                qz_stk[sp] = nz;
-                                sp++;
-                            }
-                        }
-                    }
-                }
-
+                uint64_t real_cnt = coarse_flood_vis(
+                    g, dim, target, bridge, b0, b1, step_q, qy, max_cells, sx, sz, &vis, qx_stk, qz_stk
+                );
                 uint64_t area = real_cnt * cell_area;
                 if (area > out_areas[ti]) {
                     out_areas[ti] = area;
-                    out_bx[ti] = seed_x;
-                    out_bz[ti] = seed_z;
+                    out_bx[ti] = sx * step_q * 4;
+                    out_bz[ti] = sz * step_q * 4;
                 }
                 if (real_cnt >= (uint64_t)max_cells / 2) break;
             }
@@ -618,10 +619,8 @@ uint64_t mc_measure_exact(
         if (!found) return 0;
     }
 
-    int bridge = (dim == DIM_OVERWORLD && target >= 0 && target < 256) ? BRIDGE[target] : 0;
-    int b0 = river, b1 = frozen_river;
-    if (target == grove) { b0 = snowy_taiga; b1 = taiga; }
-    else if (target == snowy_slopes) { b0 = snowy_tundra; b1 = ice_spikes; }
+    int bridge, b0, b1;
+    mc_bridge_rules(dim, target, &bridge, &b0, &b1);
 
     PageSet ps;
     ps_init(&ps);

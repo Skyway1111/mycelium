@@ -51,12 +51,10 @@ pub const HASH_OFFSET: ForkHash = ForkHash {
     lo: 0x080518cf6af25384,
     hi: 0x3f3dfb40a54febd5,
 };
-#[allow(dead_code)]
 pub const HASH_CAVE_CHEESE: ForkHash = ForkHash {
     lo: 0xb159093bc7baaa50,
     hi: 0x53abc45424417c20,
 };
-#[allow(dead_code)]
 pub const HASH_CAVE_LAYER: ForkHash = ForkHash {
     lo: 0x4dfe67be2ef51a83,
     hi: 0x5a4ae8c4423e7206,

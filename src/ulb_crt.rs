@@ -6,8 +6,8 @@
 //! and 10-octave 16x16 AVX-512 collision scoring.
 
 use crate::crt::{
-    center_mod_331, eval_01_grid, eval_10oct_grid, finish_half_basin_from_01, push_or_upgrade_basin, Cached01Hit,
-    CrtCandidate, SeedScratch, StageCounters,
+    eval_01_grid, finish_half_basin_from_01, pair_basins_crt, push_or_upgrade_basin, Cached01Hit, CrtCandidate,
+    SeedScratch, StageCounters,
 };
 use crate::kernels::{scan_octave_tile, KERNEL_0A, KERNEL_0B};
 use crate::noise::{make_cont_specs, ImprovedNoise, INPUT_FACTOR_B};
@@ -239,108 +239,10 @@ pub fn process_ulb_pair_seed(
     }
     counters.passed_b04_seeds += 1;
 
-    scratch.basins_a.sort_unstable_by(|a, b| b.cnt_04.cmp(&a.cnt_04));
-    scratch.basins_b.sort_unstable_by(|a, b| b.cnt_04.cmp(&a.cnt_04));
-
-    const STEP: f64 = 128.0 * 4.0;
-    const INV_STEP: f64 = 1.0 / STEP;
-    const INV_T_A: f64 = 1.0 / T_A;
-    const INV_T_B: f64 = 1.0 / T_B;
-    const SCALE_337_INV_TA: f64 = 337.0 * INV_T_A;
-    const SHIFT_HALO_Q: f64 = 10.0;
-
-    #[inline(always)]
-    fn wrap_pos(v: f64, period: f64, inv_period: f64) -> f64 {
-        v - (v * inv_period).floor() * period
-    }
-
-    #[inline(always)]
-    fn wrap_signed(v: f64, period: f64, inv_period: f64) -> f64 {
-        v - (v * inv_period).round() * period
-    }
-
-    // 3. Exact Phase-Lattice Mod-331 CRT across ALL 331x331 unbounded alignments (zero fmod/div!)
-    for ba in &scratch.basins_a {
-        let xa = wrap_pos(ba.cx, T_A, INV_T_A);
-        let za = wrap_pos(ba.cz, T_A, INV_T_A);
-        let dx_a_signed = ba.cx - ba.grid_cx;
-        let dz_a_signed = ba.cz - ba.grid_cz;
-
-        for bb in &scratch.basins_b {
-            if ba.cnt_04 + bb.cnt_04 < cfg.min_ab_sum {
-                break;
-            }
-            let xb = wrap_pos(bb.cx, T_B, INV_T_B);
-            let zb = wrap_pos(bb.cz, T_B, INV_T_B);
-
-            let phi_x = (xb - xa) * SCALE_337_INV_TA;
-            let phi_z = (zb - za) * SCALE_337_INV_TA;
-            let rad_kx = ((ba.rx + bb.rx + SHIFT_HALO_Q) * SCALE_337_INV_TA).ceil() as i64;
-            let rad_kz = ((ba.rz + bb.rz + SHIFT_HALO_Q) * SCALE_337_INV_TA).ceil() as i64;
-            let kx_lo = (phi_x.floor() as i64) - rad_kx;
-            let kx_hi = (phi_x.ceil() as i64) + rad_kx;
-            let kz_lo = (phi_z.floor() as i64) - rad_kz;
-            let kz_hi = (phi_z.ceil() as i64) + rad_kz;
-
-            for kx in kx_lo..=kx_hi {
-                let tx = center_mod_331(276 * kx);
-                let world_x_biome = (tx as f64).mul_add(T_A, xa);
-                let dx_ab_signed = wrap_signed(world_x_biome - bb.cx, T_B, INV_T_B);
-                let mid_x_biome = (-0.5f64).mul_add(dx_ab_signed, world_x_biome);
-
-                let dx_b_signed = wrap_signed(world_x_biome - bb.grid_cx, T_B, INV_T_B);
-                let shift_ix = ((dx_b_signed - dx_a_signed) * INV_STEP).round() as i32;
-                let ix_lo = (-shift_ix).max(0);
-                let ix_hi = (16 - shift_ix).min(16);
-                if ix_lo >= ix_hi {
-                    continue;
-                }
-
-                for kz in kz_lo..=kz_hi {
-                    let tz = center_mod_331(276 * kz);
-                    let world_z_biome = (tz as f64).mul_add(T_A, za);
-                    let dz_ab_signed = wrap_signed(world_z_biome - bb.cz, T_B, INV_T_B);
-                    let mid_z_biome = (-0.5f64).mul_add(dz_ab_signed, world_z_biome);
-
-                    counters.crt_pairs_checked += 1;
-
-                    let dz_b_signed = wrap_signed(world_z_biome - bb.grid_cz, T_B, INV_T_B);
-                    let shift_iz = ((dz_b_signed - dz_a_signed) * INV_STEP).round() as i32;
-                    let iz_lo = (-shift_iz).max(0);
-                    let iz_hi = (16 - shift_iz).min(16);
-                    if iz_lo >= iz_hi {
-                        continue;
-                    }
-
-                    let mut fast_cnt = 0u32;
-                    for iz in iz_lo..iz_hi {
-                        let row_a = (iz as usize) << 4;
-                        let row_b = ((iz + shift_iz) as usize) << 4;
-                        let ra = &ba.grid[row_a..row_a + 16];
-                        let rb = &bb.grid[row_b..row_b + 16];
-                        for ix in ix_lo..ix_hi {
-                            if ra[ix as usize] + rb[(ix + shift_ix) as usize] < -1.05 {
-                                fast_cnt += 1;
-                            }
-                        }
-                    }
-
-                    if fast_cnt + 22 >= cfg.min_coll_cnt {
-                        let coll_cnt = eval_10oct_grid(&octs_a, &octs_b, &spec_a, &spec_b, mid_x_biome, mid_z_biome, MUL);
-                        if coll_cnt >= cfg.min_coll_cnt {
-                            counters.passed_coll += 1;
-                            out_candidates.push(CrtCandidate {
-                                seed,
-                                block_x: (mid_x_biome * 4.0).round() as i64,
-                                block_z: (mid_z_biome * 4.0).round() as i64,
-                                coll_cnt,
-                                a_cnt: ba.cnt_04,
-                                b_cnt: bb.cnt_04,
-                            });
-                        }
-                    }
-                }
-            }
-        }
-    }
+    // 3. Exact Phase-Lattice Mod-331 CRT across ALL 331x331 unbounded alignments
+    pair_basins_crt(
+        seed, &octs_a, &octs_b, &spec_a, &spec_b, T_A, T_B, MUL,
+        true, cfg.min_ab_sum, cfg.min_coll_cnt,
+        scratch, counters, out_candidates,
+    );
 }

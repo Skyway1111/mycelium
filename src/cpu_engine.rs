@@ -7,9 +7,8 @@ use std::time::{Duration, Instant};
 
 use crate::engine_control::lock;
 use crate::crt::{dedup_candidates, process_crunchy_seed, CrtCandidate, SearchConfig, SeedScratch, StageCounters};
-use crate::noise::ExactClimate;
 use crate::rng::{check_seed_l2_scalar, filter_seeds_l2_avx512_golden, XRSR_GOLDEN_RATIO, XRSR_SILVER_RATIO};
-use crate::verifier::{verify_exact_island_with_climate, VerifiedIsland};
+use crate::verifier::{verify_and_log_mushroom_candidates, VerifiedIsland};
 
 pub struct CpuRunStats {
     pub raw_seeds: AtomicU64,
@@ -131,62 +130,16 @@ pub fn run_cpu_hunt(
                 stats.crt_pairs.fetch_add(local_c.crt_pairs_checked, Ordering::Relaxed);
                 stats.passed_coll.fetch_add(local_c.passed_coll, Ordering::Relaxed);
 
-                // Share ExactClimate across nearby candidates of the same seed
-                let mut cached_climate: Option<(u64, ExactClimate)> = None;
-                for cand in &candidates {
-                    if cached_climate.as_ref().map_or(true, |c| c.0 != cand.seed) {
-                        cached_climate = Some((cand.seed, ExactClimate::from_seed(cand.seed, cfg.large_biomes)));
-                    }
-                    let Some((_, climate)) = cached_climate.as_ref() else { continue };
-                    if let Some(isl) = verify_exact_island_with_climate(
-                        cand.seed,
-                        climate,
-                        cand.block_x,
-                        cand.block_z,
-                        cfg.large_biomes,
-                        cfg.min_report_area,
-                    ) {
-                        if !cfg.unbounded && !isl.is_bounded {
-                            continue;
-                        }
-                        stats.verified_hits.fetch_add(1, Ordering::Relaxed);
-                        stats.best_area.fetch_max(isl.area_blocks, Ordering::Relaxed);
-                        if isl.area_blocks >= cfg.min_report_area {
-                            let tag = match (isl.large_biomes, isl.is_bounded) {
-                                (false, true) => "SB ",
-                                (false, false) => "USB",
-                                (true, true) => "LB ",
-                                (true, false) => "ULB",
-                            };
-                            println!(
-                                "[HIT {}] seed={} pos=({}, {}) area={:.3}m ({} blocks^2) dims={}x{}",
-                                tag,
-                                isl.seed,
-                                isl.centroid_x,
-                                isl.centroid_z,
-                                isl.area_blocks as f64 / 1e6,
-                                isl.area_blocks,
-                                isl.width_blocks,
-                                isl.height_blocks
-                            );
-                            if let Some(ref f) = out_file {
-                                use std::io::Write;
-                                if let Ok(mut guard) = f.lock() {
-                                    let _ = writeln!(
-                                        guard,
-                                        "{} {} {} {} {}",
-                                        tag.trim(),
-                                        isl.seed,
-                                        isl.centroid_x,
-                                        isl.centroid_z,
-                                        isl.area_blocks
-                                    );
-                                }
-                            }
-                            lock(&finds).push(isl);
-                        }
-                    }
-                }
+                verify_and_log_mushroom_candidates(
+                    &candidates,
+                    cfg.large_biomes,
+                    cfg.unbounded,
+                    cfg.min_report_area,
+                    Some(&stats.verified_hits),
+                    &stats.best_area,
+                    out_file.as_deref(),
+                    &finds,
+                );
             }
         }));
     }

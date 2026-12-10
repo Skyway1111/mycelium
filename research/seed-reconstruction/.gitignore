@@ -1,0 +1,13 @@
+# Compiled binaries & libraries
+dump_world
+crlb_test
+biome_box_test
+blind_xz
+blind_xz_gpu
+lifter
+verify_gpu
+libmc.a
+*.o
+
+# Generated world dumps & lifted subspace binaries
+*.bin
